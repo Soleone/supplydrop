@@ -118,9 +118,10 @@ class PlaceTest(unittest.TestCase):
         middles = one_place.cells(one_place.FINE)
         # A spike past the mark, one that goes on for much longer than the mark is big, and a change far from it.
         after = one_place.reached(marks, look, picture(), picture((124, 40, 132, 100), (124, 0, 132, 40), (10, 200, 60, 250)), wall + 9, facing)
-        self.assertTrue(after[place].all())
+        self.assertTrue(after[place & (middles[..., 0].abs() < .04)].all())
+        self.assertFalse(after[middles[..., 0].abs() > .08].any(), "what the painter left alone stays, also in the mark")
         # On the front of a body, its back is left alone.
-        body = one_place.reached(marks, look, picture(), picture(), wall, facing)
+        body = one_place.reached(marks, look, picture(), picture((98, 48, 158, 106)), wall, facing)
         self.assertTrue(body[place & (middles[..., 1] < .05)].all())
         self.assertLess(float(middles[body][:, 1].max()), .05)
         # A mark behind the body reaches no further than its ball, whatever is drawn in front.
@@ -151,7 +152,7 @@ class PlaceTest(unittest.TestCase):
         facing = torch.tensor([[0, -1., 0]], device=one_place.DEVICE).expand(len(post), 3)
         place = one_place.reached(marks, look, picture(64), picture(40), post, facing, size, shift)
         heights = (one_place.cells(one_place.FINE)[place][:, 2] - shift[2]) / size
-        self.assertAlmostEqual(float(heights.min()), .35, delta=.02)
+        self.assertAlmostEqual(float(heights.min()), .43, delta=.02)  # a little into the post
         self.assertGreater(float(heights.max()), .68)
 
     def test_a_picture_gets_a_border_where_something_new_would_reach_its_edge(self):

@@ -248,11 +248,11 @@ def room_for(marks, look, before, after, points):
 
 
 def reached(marks, look, before, after, points, normals, size=1., shift=0.):
-    """Which cells of the unit cube change, when the mesh lies in it as room_for() says: those in the marks, and what the
-    painter drew past them, pixels that changed and hang together with them. That goes up to twice as far out as a mark,
-    and no deeper than it, since the picture doesn't say how deep. Into a body it goes half as deep, or a mark on the
-    back would change the front too, and the picture says nothing about what it hides. points and normals are the surface
-    of the mesh."""
+    """Which cells of the unit cube change, when the mesh lies in it as room_for() says: those in the marks where the picture
+    changed, and what the painter drew past them, pixels that changed and hang together with them. That goes up to twice
+    as far out as a mark, and no deeper than it, since the picture doesn't say how deep. Into a body it goes half as
+    deep, or a mark on the back would change the front too, and the picture says nothing about what it hides. points and
+    normals are the surface of the mesh."""
     width = 256
     was, now = (cv2.GaussianBlur(np.asarray(cutout.resize((width, width), Image.Resampling.BOX), np.float32) / 255, (0, 0), 1)
                 for cutout in (before, after))
@@ -262,21 +262,28 @@ def reached(marks, look, before, after, points, normals, size=1., shift=0.):
     changed = cv2.dilate(cv2.morphologyEx(changed.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)), np.ones((3, 3), np.uint8))
     tint = tint_of(marks, look, width)
     _, parts = cv2.connectedComponents(changed | tint)
-    connected = torch.tensor(np.isin(parts, np.unique(parts[tint > 0])), device=DEVICE)
+    changed *= np.isin(parts, np.unique(parts[tint > 0])).astype(np.uint8)
+    # With some room for the new to join the old.
+    near = torch.tensor(cv2.dilate(changed, np.ones((15, 15), np.uint8)) > 0, device=DEVICE)
+    changed = torch.tensor(changed > 0, device=DEVICE)
     middles = (cells(FINE).reshape(-1, 3) - shift) / size
     pixels, depth = look(middles, width)
     pixels = pixels.long()
     shown = ((pixels >= 0) & (pixels < width)).all(1)
     column, row = pixels.clamp(0, width - 1).T
     behind = depth - side_view.nearest(*look(points, width), width)[row, column]
-    drawn = shown & connected[row, column]
+    drawn = shown & changed[row, column]
     place = torch.zeros(len(middles), dtype=torch.bool, device=DEVICE)
     for *middle, radius in marks:
         middle = torch.tensor(middle, dtype=torch.float32, device=DEVICE)
         away = ((middles - middle) ** 2).sum(1)
         level = (depth - look(middle[None], width)[1]).abs() < radius
         shallow = (middles - middle) @ outward(middle, radius, look, points, normals) > -radius / 2
-        place |= shallow & ((away < radius ** 2) | drawn & level & (behind < radius / 2) & (away < (2 * radius) ** 2))
+        marked = away < radius ** 2
+        # What goes around something is marked behind it too, and there the picture can't say what changes.
+        if behind[away.argmin()] < radius / 2:
+            marked &= shown & near[row, column]
+        place |= shallow & (marked | drawn & level & (behind < radius / 2) & (away < (2 * radius) ** 2))
     return place.reshape((FINE,) * 3)
 
 
