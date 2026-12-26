@@ -62,6 +62,7 @@ import {
   nextWaiting,
   pickedTake,
   reachedStep,
+  takeBefore,
   usualSeconds,
 } from "@/mesh-jobs";
 import { ModelField } from "@/ModelField";
@@ -194,6 +195,7 @@ export function AssetPage({
   const goesOn = current && after && !draft.pick[after];
   const checking = state.checking.includes(draft.id);
   const following = nextWaiting(draft, state);
+  const before3d = current && takeBefore(draft, current);
   const labels = takeLabels(choices, step, state);
   // The game mesh on screen no longer matches the fields beside it.
   const outdated =
@@ -402,6 +404,7 @@ export function AssetPage({
                           <TakeView
                             key={current.id}
                             url={takeUrl(draft.id, current.id, "scene")}
+                            before={before3d && takeUrl(draft.id, before3d.id, "scene")}
                             clips={current.clips}
                             marking={
                               marks && !locked

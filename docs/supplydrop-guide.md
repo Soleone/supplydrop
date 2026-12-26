@@ -97,6 +97,8 @@ It stops for you after Picture and Mesh. **Go on without stopping**, or **Build 
 - **Remove**, for a lump or a second tail. It takes off what is red and what that cuts loose, so for a whole part it is enough to mark where it is attached.
 - **Smooth**, for a bump.
 
+Afterwards **Before**, in the corner of the viewer, shows the mesh as it was, from the same side.
+
 Removing and smoothing take well under a minute and stop at the Mesh step: mark more, or make the game mesh. Do them last, because **Change** starts from the mesh as it was built. What went wrong only in the game mesh, such as a bad animation, isn't on that mesh and can't be fixed there.
 
 **Language model**, at the top of the form for props and creatures, builds without a mesh model or a graphics card. Claude or ChatGPT writes Blender code from your description, looks at what it makes and improves it. Give it a picture to go by if you like, of a prop or a creature; without one it looks at the example pictures of your project. It needs Claude Code or Codex, signed in, and Blender, which the app installs on Windows. It is best at hard surfaces, moving parts such as a lid or a wheel, and animals with their own movements. Mesh models are still better at faces and skulls. A prop takes 5 to 30 minutes, a creature 15 to 60, and it uses a good part of your plan's limit; when that is reached, trying again later goes on from there. **Fix something** has it change its code. Its code runs shut in its own folder without the network. How well each model does is in [mesh/llm/README.md](../mesh/llm/README.md).

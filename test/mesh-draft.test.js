@@ -369,17 +369,17 @@ test('generate.spot: a marked spot changes in the picture and in the mesh, and t
   let { error, takes, pick } = asset();
   assert.equal(error, undefined);
   assert.deepEqual([takes.image.at(-1).changes, takes.image.at(-1).place], [['a brass lock'], { mesh: finished.mesh, marks }]);
-  assert.deepEqual([takes.mesh.length, takes.mesh[1].placeOf, takes.mesh[1].from], [2, finished.mesh, pick.cutout]);
+  assert.deepEqual([takes.mesh.length, takes.mesh[1].before, takes.mesh[1].from], [2, finished.mesh, pick.cutout]);
   assert.deepEqual([pick.mesh, pick.finish], [takes.mesh[1].id, takes.finish[1].id]);
   assert.ok(meshes.list().jobs[0].steps.every(({ endedAt }) => endedAt), 'nothing it planned is left over');
 
   // Another mesh from that picture holds on to the same one, and a change of the whole picture lets go of it.
   await meshes.draft({ action: 'run', id, step: 'mesh' });
   await meshes.wait();
-  assert.equal(asset().takes.mesh[2].placeOf, finished.mesh);
+  assert.equal(asset().takes.mesh[2].before, finished.mesh);
   await meshes.draft({ action: 'change', id, change: 'all in silver', auto: true });
   await meshes.wait();
-  assert.equal(asset().takes.mesh[3].placeOf, undefined);
+  assert.equal(asset().takes.mesh[3].before, undefined);
 
   // A spot the picture doesn't show leaves what there was, and trying again does the same.
   ({ pick } = asset());

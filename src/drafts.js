@@ -262,7 +262,7 @@ export function draftStore(root) {
         const { warnings, seconds, touched = [], headChoices, headOf, head: _, ...before } = picked(draft, 'mesh');
         const id = randomUUID();
         await run(['touch', join(dir, 'mesh', before.id), join(dir, 'mesh', id), touch.mode, JSON.stringify(touch.marks)]);
-        return [{ ...before, id, scene: `mesh/${id}.glb`, touched: [...touched, touch.mode], review: undefined }];
+        return [{ ...before, id, before: before.id, scene: `mesh/${id}.glb`, touched: [...touched, touch.mode], review: undefined }];
       }
       const cutout = picked(draft, 'cutout');
       const { triangles } = draft.settings;
@@ -293,7 +293,7 @@ export function draftStore(root) {
             : draft.skinOf ? skinArgs(draft, dir) : ['--model', meshModel, '--quality', quality, '--triangles', triangles, ...(closeUp ? ['--build', closeUp] : []), ...(cutout.back && meshModels[meshModel].back ? ['--back', join(dir, cutout.back)] : [])])]);
         const holes = warned(openEdges);
         built.push({ id, from: cutout.id, model: meshModel, quality, seed, seconds: (Date.now() - started) / 1000, scene: `mesh/${id}.glb`,
-          openEdges, ...(before && { placeOf: before.id, ...(head !== undefined && { head, headChoices }) }), ...holes });
+          openEdges, ...(before && { before: before.id, ...(head !== undefined && { head, headChoices }) }), ...holes });
         // Nobody looks at it before the game mesh, so the most closed of a few goes on. Where only a place changes, most
         // holes are in what stays.
         if (!through || before || !holes || built.length === mostBuilds) break;

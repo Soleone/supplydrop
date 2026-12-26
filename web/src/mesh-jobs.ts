@@ -72,6 +72,15 @@ export const chosenModel = (
 export const pickedTake = (draft: Draft, step: DraftStep) =>
   draft.takes[step].find((take) => take.id === draft.pick[step]);
 
+/** What a take was like before marked spots of its mesh changed: that mesh, or the game mesh made from it. */
+export function takeBefore({ takes }: Draft, take: DraftTake) {
+  const mesh = takes.mesh.find(({ id }) => id === take.id || id === take.from);
+  if (!mesh?.before) return;
+  return mesh === take
+    ? takes.mesh.find(({ id }) => id === mesh.before)
+    : takes.finish.findLast(({ from }) => from === mesh.before);
+}
+
 /** The last step that has something to look at, and the first that has nothing yet. */
 export const reachedStep = (draft: Draft) =>
   stepsOf(draft).findLast((step) => draft.pick[step]) ?? stepsOf(draft)[0];
@@ -143,7 +152,7 @@ export function usualSeconds(drafts: Draft[], step: DraftStep, like: Partial<Dra
   return middle(
     drafts
       .flatMap((draft) => draft.takes[step])
-      .filter((take) => take.model === like.model && take.quality === like.quality)
+      .filter((take) => take.model === like.model && take.quality === like.quality && !take.before)
       .flatMap((take) => take.seconds ?? []),
   );
 }

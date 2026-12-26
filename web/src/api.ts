@@ -346,6 +346,8 @@ export type DraftTake = {
   headChoices?: number;
   /** The mesh whose body it has, when its head was swapped. */
   headOf?: string;
+  /** The mesh it was before marked spots of it changed. */
+  before?: string;
   /** The animations in its file. */
   clips?: string[];
   /** Latest Unreal 5.9 MetaHuman preview rendered for an MH Garment take. */

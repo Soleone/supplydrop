@@ -13,6 +13,7 @@ import {
   type Vector3,
 } from "three";
 import type { Mark } from "@/api";
+import { Button } from "@/components/ui/button";
 import { IconButton } from "@/Tip";
 import { ClipSelect } from "@/viewers/ClipSelect";
 import { Fit, Studio } from "@/viewers/ModelView";
@@ -32,16 +33,22 @@ const activeTakes = new Map<string, number>();
 /** A mesh that isn't in the catalog yet, straight from its file, lit like Browse's viewer. It draws only when something changes, or while a clip plays. */
 export default function TakeView({
   url,
+  before,
   clips,
   marking,
 }: {
   url: string;
+  /** What it was before a change, to look at from the same side. */
+  before?: string;
   clips?: string[];
   marking?: Marking;
 }) {
   const [clip, setClip] = useState(clips?.[0]);
   const [wireframe, setWireframe] = useState(false);
   const [contextLost, setContextLost] = useState(false);
+  const [showsBefore, setShowsBefore] = useState(false);
+  // Stays loaded once it was shown, so switching back and forth is instant.
+  const [hasBefore, setHasBefore] = useState(false);
   return (
     <div className="relative size-full">
       <Canvas
@@ -52,9 +59,23 @@ export default function TakeView({
         <WebGLContextGuard onLost={setContextLost} />
         <Suspense fallback={null}>
           <Fit refit={`${url}|${clip}`} still={!clip}>
-            <Take url={url} clip={clip} wireframe={wireframe} marking={marking} />
+            <group visible={!showsBefore}>
+              <Take
+                url={url}
+                clip={clip}
+                wireframe={wireframe}
+                marking={showsBefore ? undefined : marking}
+              />
+            </group>
           </Fit>
         </Suspense>
+        {before && hasBefore && (
+          <Suspense fallback={null}>
+            <group visible={showsBefore}>
+              <Take url={before} clip={clip} wireframe={wireframe} />
+            </group>
+          </Suspense>
+        )}
         <Studio />
         {/* A view that keeps turning after a drag would move the spot away from the pointer. */}
         <OrbitControls makeDefault enableDamping={!marking} />
@@ -77,6 +98,20 @@ export default function TakeView({
           <Grid3x3 />
         </IconButton>
       </div>
+      {before && (
+        <Button
+          size="sm"
+          variant={showsBefore ? "default" : "outline"}
+          aria-pressed={showsBefore}
+          className="absolute top-2 left-2"
+          onClick={() => {
+            setHasBefore(true);
+            setShowsBefore((on) => !on);
+          }}
+        >
+          Before
+        </Button>
+      )}
       {clips && clip && <ClipSelect clips={clips} value={clip} onChange={setClip} />}
     </div>
   );
@@ -108,7 +143,12 @@ function Take({
   useEffect(() => {
     const action = clip && actions[clip];
     if (!action) return;
-    action.reset().play();
+    // By the clock, so a take and the one before it move alike.
+    const passed = performance.now() / 1000;
+    action
+      .reset()
+      .startAt(action.getMixer().time - passed)
+      .play();
     return () => void action.stop();
   }, [actions, clip]);
   // A take carries 4K textures, about 200 MB once decoded, and the loader would keep every one ever opened.

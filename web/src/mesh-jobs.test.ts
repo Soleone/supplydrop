@@ -15,6 +15,7 @@ import {
   nextStep,
   nextWaiting,
   reachedStep,
+  takeBefore,
   usualSeconds,
 } from "@/mesh-jobs";
 
@@ -58,6 +59,22 @@ test("generate.llm: an asset of a language model has one step", () => {
   expect(draftStatus(built, "waiting")).toBe("Ready to save");
 });
 
+test("generate.spot: a changed mesh is compared with the one before, and a game mesh with the newest made from that", () => {
+  const cut = { id: "c", from: "1" };
+  const mesh = [
+    { id: "old", from: "c" },
+    { id: "new", from: "c2", before: "old" },
+  ];
+  const finish = [
+    { id: "f1", from: "old" },
+    { id: "f2", from: "old" },
+    { id: "f3", from: "new" },
+  ];
+  const changed = draft({ takes: { image: [], cutout: [cut], mesh, finish } });
+  const before = [cut, ...mesh, ...finish].map((take) => takeBefore(changed, take)?.id);
+  expect(before).toEqual([undefined, undefined, "old", undefined, undefined, "f2"]);
+});
+
 test("generate.time: the estimate is the middle time of takes by the same model and quality", () => {
   const take = (seconds: number, change: Partial<DraftTake> = {}): DraftTake => ({
     id: String(seconds),
@@ -68,6 +85,7 @@ test("generate.time: the estimate is the middle time of takes by the same model 
   });
   const mesh = [
     take(90),
+    take(1, { before: "90" }),
     take(20),
     take(70),
     take(600, { model: "pixal3d" }),
