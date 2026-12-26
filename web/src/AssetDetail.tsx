@@ -10,6 +10,7 @@ import { Dialog, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { GrowingDialogContent } from "@/components/variants/dialog";
 import { SoundView } from "@/viewers/SoundView";
 import { TextureView } from "@/viewers/TextureView";
+import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 
 const ModelView = lazy(() => import("@/viewers/ModelView"));
 
@@ -151,8 +152,13 @@ function Preview({
   );
   if (!shows3d(asset)) return thumb;
   return (
-    <Suspense fallback={thumb}>
-      <ModelView asset={asset} neighbours={neighbours} viewDirection={viewDirection} />
-    </Suspense>
+    <ViewerErrorBoundary
+      resetKey={`${asset.pack}\n${asset.path}`}
+      label="Could not load 3D preview"
+    >
+      <Suspense fallback={thumb}>
+        <ModelView asset={asset} neighbours={neighbours} viewDirection={viewDirection} />
+      </Suspense>
+    </ViewerErrorBoundary>
   );
 }

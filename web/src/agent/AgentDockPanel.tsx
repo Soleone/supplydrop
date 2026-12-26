@@ -71,10 +71,12 @@ export default function AgentDockPanel({
       acceptImages
       references={assetReferences(onOpenAsset)}
       renderTool={(tool) =>
-        tool.name === "propose_generation" && tool.status === "complete" ? (
+        tool.name === "propose_generation" &&
+        tool.status === "complete" &&
+        Array.isArray(tool.arguments?.items) ? (
           <GenerationCard
             id={tool.id}
-            items={tool.arguments!.items as Proposal[]}
+            items={tool.arguments.items as Proposal[]}
             library={library}
             state={meshes}
             onStarted={onGenerating}

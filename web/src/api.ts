@@ -124,9 +124,33 @@ async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promi
         }
       : { signal },
   );
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.error);
-  return json;
+  let text = "";
+  let json: unknown = null;
+  if (typeof res.text === "function") {
+    text = await res.text();
+    if (text) {
+      try {
+        json = JSON.parse(text);
+      } catch {
+        if (!res.ok) throw new Error(text.slice(0, 200) || `Request failed (${res.status})`);
+        throw new Error(`Invalid response from server (${res.status})`);
+      }
+    }
+  } else {
+    try {
+      json = await res.json();
+    } catch {
+      json = null;
+    }
+  }
+  if (!res.ok) {
+    const message =
+      json && typeof json === "object" && "error" in json && typeof json.error === "string"
+        ? json.error
+        : text.slice(0, 200) || `Request failed (${res.status})`;
+    throw new Error(message);
+  }
+  return json as T;
 }
 
 import type { ApprovedDirection, Brief, Layer, Personas, Snapshot } from "@/direction";
@@ -777,8 +801,14 @@ export const loadAsset = (pack: string, path: string) =>
   api<Asset>(`/api/asset?${new URLSearchParams({ pack, path })}`);
 
 /** The characters listed first for every animation they fit, as asset keys. */
-export const favoriteMeshes = (): string[] =>
-  JSON.parse(localStorage.getItem("meshCandidates") ?? "[]");
+export const favoriteMeshes = (): string[] => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem("meshCandidates") ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
 /** The mesh animations last played on. Every animation tries it, so stepping through them keeps it wherever it fits. */
 export const lastMesh = () => localStorage.getItem("animationMesh");
 export function selectAnimationMesh(key: string) {
@@ -806,7 +836,10 @@ export const loadScene = (asset: { pack: string; path: string }, mesh: string | 
     scenes.delete(url);
     scenes.set(url, scene);
   } else {
-    scene = api<Scene>(url);
+    scene = api<Scene>(url).catch((error) => {
+      if (scenes.get(url) === scene) scenes.delete(url);
+      throw error;
+    });
     scenes.set(url, scene);
     if (scenes.size > MAX_SCENES) {
       const oldest = scenes.keys().next().value;
@@ -819,7 +852,12 @@ export const loadScene = (asset: { pack: string; path: string }, mesh: string | 
 let mannequin: Promise<string | null> | undefined;
 /** Epic's mannequin model from any pack, null when no pack has one. */
 export const loadMannequin = () =>
-  (mannequin ??= api<{ model: string | null }>("/api/mannequin").then((r) => r.model));
+  (mannequin ??= api<{ model: string | null }>("/api/mannequin")
+    .then((r) => r.model)
+    .catch((error) => {
+      mannequin = undefined;
+      throw error;
+    }));
 
 export const loadPicks = (list: string, signal?: AbortSignal) =>
   api<{ lists: PickList[]; results: Asset[] }>(

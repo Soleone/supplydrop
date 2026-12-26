@@ -16,10 +16,12 @@ import type { Mark } from "@/api";
 import { IconButton } from "@/Tip";
 import { ClipSelect } from "@/viewers/ClipSelect";
 import { Fit, Studio } from "@/viewers/ModelView";
+import { WebGLContextGuard } from "@/viewers/ViewerErrorBoundary";
 
 /** While this is set, a click on the mesh marks a spot. */
 export type Marking = { marks: Mark[]; radius: number; onMark: (mark: Mark) => void };
 const markColor = new Color("red");
+const activeTakes = new Map<string, number>();
 
 /** A mesh that isn't in the catalog yet, straight from its file, lit like Browse's viewer. It draws only when something changes, or while a clip plays. */
 export default function TakeView({
@@ -33,6 +35,7 @@ export default function TakeView({
 }) {
   const [clip, setClip] = useState(clips?.[0]);
   const [wireframe, setWireframe] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
   return (
     <div className="relative size-full">
       <Canvas
@@ -40,6 +43,7 @@ export default function TakeView({
         camera={{ fov: 35 }}
         resize={{ offsetSize: true }}
       >
+        <WebGLContextGuard onLost={setContextLost} />
         <Suspense fallback={null}>
           <Fit refit={`${url}|${clip}`} still={!clip}>
             <Take url={url} clip={clip} wireframe={wireframe} marking={marking} />
@@ -49,6 +53,14 @@ export default function TakeView({
         {/* A view that keeps turning after a drag would move the spot away from the pointer. */}
         <OrbitControls makeDefault enableDamping={!marking} />
       </Canvas>
+      {contextLost && (
+        <div
+          role="status"
+          className="absolute inset-0 flex items-center justify-center bg-muted/90 p-4 text-center text-xs text-muted-foreground"
+        >
+          3D view paused while GPU resets…
+        </div>
+      )}
       <div className="absolute top-2 right-2 rounded-lg bg-background/80 p-0.5">
         <IconButton
           label="Wireframe"
@@ -80,8 +92,10 @@ function Take({
   const invalidate = useThree((state) => state.invalidate);
   useEffect(() => {
     scene.traverse((object) => {
-      const material = (object as Mesh).material as MeshStandardMaterial | undefined;
-      if (material) material.wireframe = wireframe;
+      const material = (object as Mesh).material;
+      if (!material) return;
+      const list = Array.isArray(material) ? material : [material];
+      for (const item of list as MeshStandardMaterial[]) item.wireframe = wireframe;
     });
     invalidate();
   }, [scene, wireframe, invalidate]);
@@ -92,13 +106,21 @@ function Take({
     return () => void action.stop();
   }, [actions, clip]);
   // A take carries 4K textures, about 200 MB once decoded, and the loader would keep every one ever opened.
-  useEffect(
-    () => () => {
-      useGLTF.clear(url);
-      release(scene);
-    },
-    [url, scene],
-  );
+  // Deferring disposal avoids breaking React StrictMode remounts or shared takes.
+  useEffect(() => {
+    activeTakes.set(url, (activeTakes.get(url) ?? 0) + 1);
+    return () => {
+      const next = (activeTakes.get(url) ?? 1) - 1;
+      if (next <= 0) activeTakes.delete(url);
+      else activeTakes.set(url, next);
+      setTimeout(() => {
+        if (!activeTakes.has(url)) {
+          useGLTF.clear(url);
+          release(scene);
+        }
+      }, 0);
+    };
+  }, [url, scene]);
   const marks = marking?.marks;
   useEffect(() => {
     if (!marks?.length) return;

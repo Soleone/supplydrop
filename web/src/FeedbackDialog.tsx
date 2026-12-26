@@ -55,12 +55,16 @@ async function convertToPng(file: File): Promise<string> {
   const image = await createImageBitmap(file).catch(() => {
     throw new Error("Attach a readable PNG, JPEG or WebP image.");
   });
-  const scale = Math.min(1, MAX_LONGEST_SIDE / Math.max(image.width, image.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(image.width * scale);
-  canvas.height = Math.round(image.height * scale);
-  canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
-  return canvas.toDataURL("image/png");
+  try {
+    const scale = Math.min(1, MAX_LONGEST_SIDE / Math.max(image.width, image.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(image.width * scale);
+    canvas.height = Math.round(image.height * scale);
+    canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png");
+  } finally {
+    image.close();
+  }
 }
 
 async function readAttachment(file: File): Promise<PendingAttachment> {

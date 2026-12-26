@@ -28,6 +28,7 @@ import { CardSizeSlider, useCardSize } from "@/CardSize";
 import { CategoryMenu } from "@/CategoryMenu";
 import type { Side } from "@/CharacterBar";
 import { type Chosen, clipUrl, openSet, rigName } from "@/clips";
+import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 import { ClipPanel, type OpenMenu } from "@/ClipPanel";
 import { FilterSelect } from "@/FilterSelect";
 import { type CardHandlers, CategoryRail, MoveGrid, cardVertically } from "@/MoveGrid";
@@ -474,15 +475,20 @@ export function CharacterPage({
           >
             {/* Out of the flow, or the canvas would hold the box at the size it had. */}
             <div className="absolute inset-0 overflow-hidden">
-              <Suspense fallback={<Thumb asset={asset} />}>
-                <ModelView
-                  asset={stage}
-                  playing={stagePlaying}
-                  neighbours={neighbours}
-                  playback={playback}
-                  covered={covered || together}
-                />
-              </Suspense>
+              <ViewerErrorBoundary
+                resetKey={`${assetKey(stage)}|${stagePlaying ? assetKey(stagePlaying) : ""}`}
+                label="Could not load 3D preview"
+              >
+                <Suspense fallback={<Thumb asset={asset} />}>
+                  <ModelView
+                    asset={stage}
+                    playing={stagePlaying}
+                    neighbours={neighbours}
+                    playback={playback}
+                    covered={covered || together}
+                  />
+                </Suspense>
+              </ViewerErrorBoundary>
             </div>
           </div>
           <div

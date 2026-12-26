@@ -245,4 +245,24 @@ describe("feedback worker", () => {
     );
     expect(calls[2]).toEqual(idea);
   });
+
+  test("settings.feedback: cleans up uploaded images and returns CORS 502 if GitHub fetch throws", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw new TypeError("network down");
+      }),
+    );
+    const blobs = new Map<string, ArrayBuffer>();
+    const response = await worker.fetch(
+      post({
+        ...report,
+        attachments: [{ name: "shot.png", type: "image/png", data: PNG_BASE64 }],
+      }),
+      env({ blobs }),
+    );
+    expect(response.status).toBe(502);
+    expect(response.headers.get("Access-Control-Allow-Origin")).toBe("*");
+    expect(blobs.size).toBe(0);
+  });
 });

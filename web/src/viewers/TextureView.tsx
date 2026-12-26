@@ -8,7 +8,9 @@ type RawTexture = { data: Uint8ClampedArray; width: number; height: number };
 // A 2D canvas multiplies color by alpha, which erases packed masks whose alpha is not opacity, so the pixels are
 // read back through WebGL as stored.
 async function rawPixels(src: string, signal: AbortSignal): Promise<RawTexture> {
-  const bitmap = await createImageBitmap(await (await fetch(src, { signal })).blob(), {
+  const res = await fetch(src, { signal });
+  if (!res.ok) throw new Error(`Could not load texture (${res.status})`);
+  const bitmap = await createImageBitmap(await res.blob(), {
     premultiplyAlpha: "none",
     colorSpaceConversion: "none",
   });
@@ -17,14 +19,19 @@ async function rawPixels(src: string, signal: AbortSignal): Promise<RawTexture> 
     if (!gl) throw new Error("WebGL2 is not available");
     const texture = gl.createTexture();
     const framebuffer = gl.createFramebuffer();
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    const data = new Uint8ClampedArray(bitmap.width * bitmap.height * 4);
-    gl.readPixels(0, 0, bitmap.width, bitmap.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
-    gl.getExtension("WEBGL_lose_context")?.loseContext();
-    return { data, width: bitmap.width, height: bitmap.height };
+    try {
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      const data = new Uint8ClampedArray(bitmap.width * bitmap.height * 4);
+      gl.readPixels(0, 0, bitmap.width, bitmap.height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      return { data, width: bitmap.width, height: bitmap.height };
+    } finally {
+      if (texture) gl.deleteTexture(texture);
+      if (framebuffer) gl.deleteFramebuffer(framebuffer);
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    }
   } finally {
     bitmap.close();
   }
@@ -34,9 +41,11 @@ async function rawPixels(src: string, signal: AbortSignal): Promise<RawTexture> 
 export function TextureView({ src }: { src: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [raw, setRaw] = useState<RawTexture | null>(null);
+  const [failed, setFailed] = useState<{ src: string; message: string } | null>(null);
   const [channel, setChannel] = useState<Channel>("RGB");
   const [tiled, setTiled] = useState(false);
   const [actualSize, setActualSize] = useState(false);
+  const error = failed?.src === src ? failed.message : null;
 
   useEffect(() => {
     const request = new AbortController();
@@ -44,8 +53,13 @@ export function TextureView({ src }: { src: string }) {
       .then((pixels) => {
         if (!request.signal.aborted) setRaw(pixels);
       })
-      .catch((error) => {
-        if (!request.signal.aborted) throw error;
+      .catch((problem) => {
+        if (!request.signal.aborted) {
+          setFailed({
+            src,
+            message: problem instanceof Error ? problem.message : "Could not load texture",
+          });
+        }
       });
     return () => request.abort();
   }, [src]);
@@ -86,11 +100,20 @@ export function TextureView({ src }: { src: string }) {
   return (
     <div className="flex flex-col gap-2">
       <div className="aspect-square overflow-auto rounded-lg bg-muted">
-        <canvas
-          ref={canvas}
-          className={actualSize ? "cursor-zoom-out" : "size-full cursor-zoom-in object-contain"}
-          onClick={() => setActualSize((a) => !a)}
-        />
+        {error ? (
+          <div
+            role="alert"
+            className="flex size-full items-center justify-center p-4 text-center text-sm text-destructive"
+          >
+            {error}
+          </div>
+        ) : (
+          <canvas
+            ref={canvas}
+            className={actualSize ? "cursor-zoom-out" : "size-full cursor-zoom-in object-contain"}
+            onClick={() => setActualSize((a) => !a)}
+          />
+        )}
       </div>
       <div className="flex flex-wrap gap-1">
         {CHANNELS.map((name) => (

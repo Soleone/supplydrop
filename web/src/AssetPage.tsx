@@ -1,5 +1,6 @@
 import { ArrowLeft, Box, Check, ChevronRight, LoaderCircle, TriangleAlert } from "lucide-react";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 import {
   type Asset,
   type Draft,
@@ -190,16 +191,17 @@ export function AssetPage({
   // The game mesh on screen no longer matches the fields beside it.
   const outdated =
     step === "finish" &&
+    Boolean(current) &&
     (form.triangles !== current?.triangles ||
-      (form.size ?? null) !== (current.size ?? null) ||
-      (form.underside ?? "") !== (current.underside ?? "") ||
-      (form.pivot ?? "stands") !== (current.pivot ?? "stands") ||
-      Boolean(form.match) !== Boolean(current.match) ||
-      form.build !== current.build ||
-      (form.heads ?? 1) !== (current.heads ?? 1) ||
+      (form.size ?? null) !== (current?.size ?? null) ||
+      (form.underside ?? "") !== (current?.underside ?? "") ||
+      (form.pivot ?? "stands") !== (current?.pivot ?? "stands") ||
+      Boolean(form.match) !== Boolean(current?.match) ||
+      form.build !== current?.build ||
+      (form.heads ?? 1) !== (current?.heads ?? 1) ||
       (draft.kind === "character" &&
         (form.assembly ?? "freeform") !== (current?.assembly ?? "freeform")) ||
-      !sameGlow(form.glow, current.glow));
+      !sameGlow(form.glow, current?.glow));
   const seconds =
     step === "mesh"
       ? usualSeconds(state.drafts, "mesh", {
@@ -379,23 +381,25 @@ export function AssetPage({
                 <div className="relative grid aspect-square max-h-[70vh] w-full place-items-center overflow-hidden rounded-xl bg-muted">
                   {current?.scene ? (
                     visible && (
-                      <Suspense fallback={<LoaderCircle className="motion-safe:animate-spin" />}>
-                        <TakeView
-                          key={current.id}
-                          url={takeUrl(draft.id, current.id, "scene")}
-                          clips={current.clips}
-                          marking={
-                            marks && !locked
-                              ? {
-                                  marks,
-                                  radius: markSize / 100,
-                                  onMark: (mark) =>
-                                    setMarked({ take: current.id, marks: [...marks, mark] }),
-                                }
-                              : undefined
-                          }
-                        />
-                      </Suspense>
+                      <ViewerErrorBoundary resetKey={current.id} label="Could not load 3D mesh">
+                        <Suspense fallback={<LoaderCircle className="motion-safe:animate-spin" />}>
+                          <TakeView
+                            key={current.id}
+                            url={takeUrl(draft.id, current.id, "scene")}
+                            clips={current.clips}
+                            marking={
+                              marks && !locked
+                                ? {
+                                    marks,
+                                    radius: markSize / 100,
+                                    onMark: (mark) =>
+                                      setMarked({ take: current.id, marks: [...marks, mark] }),
+                                  }
+                                : undefined
+                            }
+                          />
+                        </Suspense>
+                      </ViewerErrorBoundary>
                     )
                   ) : current ? (
                     <div className="absolute inset-0 flex">

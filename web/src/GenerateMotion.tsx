@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { DirectionPreview, DirectionProvenance } from "@/DirectionBar";
+import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 import {
   type Brief,
   type Layer,
@@ -351,9 +352,11 @@ function OpenMotion({
               return (
                 <li key={take.id} className="flex flex-col gap-2 text-sm">
                   <div className="aspect-square overflow-hidden rounded-xl bg-muted">
-                    <Suspense fallback={null}>
-                      <MotionView url={motionTakeUrl(motion.id, take.id)} />
-                    </Suspense>
+                    <ViewerErrorBoundary resetKey={take.id} label="Could not load motion take">
+                      <Suspense fallback={null}>
+                        <MotionView url={motionTakeUrl(motion.id, take.id)} />
+                      </Suspense>
+                    </ViewerErrorBoundary>
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <p className="font-medium">Take {index + 1}</p>

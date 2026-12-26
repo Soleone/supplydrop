@@ -475,23 +475,25 @@ export function App() {
     setCatalog((prev) => ({ ...next, lists: prev.lists.length ? prev.lists : next.lists }));
   }, []);
   useEffect(() => {
-    void loadCatalog().then(applyCatalog);
+    void loadCatalog().then(applyCatalog, () => {});
   }, [applyCatalog]);
   useEffect(() => {
     const request = new AbortController();
-    void refreshPicks(request.signal).catch((error) => {
-      if (!request.signal.aborted) throw error;
-    });
+    void refreshPicks(request.signal).catch(() => {});
     return () => request.abort();
   }, [refreshPicks]);
   useEffect(() => {
-    void loadProjects().then((next) => {
-      setProjects(next);
-      if (SHOWCASE) setProject((chosen) => chosen || next.projects[0].name);
-      // A linked project may have been removed from the list.
-      if (!next.projects.some((p) => p.name === params.get("project"))) setShowProject(false);
-    });
-    if (!SHOWCASE) void openPersonas().then(setPersonas);
+    void loadProjects().then(
+      (next) => {
+        setProjects(next);
+        if (SHOWCASE && next.projects.length)
+          setProject((chosen) => chosen || next.projects[0].name);
+        // A linked project may have been removed from the list.
+        if (!next.projects.some((p) => p.name === params.get("project"))) setShowProject(false);
+      },
+      () => {},
+    );
+    if (!SHOWCASE) void openPersonas().then(setPersonas, () => {});
   }, []);
   useEffect(() => {
     // The whole catalog would flash by before the project has been read.
@@ -577,6 +579,7 @@ export function App() {
     if (!linked) return;
     const split = linked.indexOf("/");
     const linkedPack = params.get("assetPack");
+    if (!linkedPack && split < 0) return;
     // An asset since removed from the catalog opens nothing.
     loadAsset(linkedPack ?? linked.slice(0, split), linkedPack ? linked : linked.slice(split)).then(
       showLinkedAsset,
