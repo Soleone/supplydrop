@@ -15,10 +15,13 @@ function gemmaEmbedder() {
       const llama = await getLlama({ logLevel: LlamaLogLevel.error, ...(desktop && { gpu: false, build: 'never' }) });
       const loaded = await llama.loadModel({ modelPath: await resolveModelFile(model, { cli: false }) });
       return loaded.createEmbeddingContext();
-    })();
+    })().catch(error => {
+      context = undefined;
+      throw error;
+    });
     const full = (await (await context).getEmbeddingFor(text)).vector.slice(0, dims);
     const norm = Math.hypot(...full);
-    return Float32Array.from(full, value => value / norm);
+    return Float32Array.from(full, value => norm ? value / norm : 0);
   };
   // One context evaluates one input at a time; queue callers from parallel vision lanes.
   const serial = texts => {

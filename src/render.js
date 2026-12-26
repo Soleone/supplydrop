@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { renderTargets, saveRenders, scene, store } from './catalog.js';
@@ -13,7 +14,13 @@ export async function openRenderer(site, executablePath) {
   const browser = await chromium.launch({ executablePath, channel: executablePath ? undefined : 'msedge',
     // Without a usable GPU, as in WSL, Chromium draws WebGL in software.
     args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: { width: 512, height: 512 } });
+  let page;
+  try {
+    page = await browser.newPage({ viewport: { width: 512, height: 512 } });
+  } catch (error) {
+    await browser.close().catch(() => {});
+    throw error;
+  }
   const decode = dataUrl => dataUrl && {
     webp: dataUrl.startsWith('data:image/webp;'),
     bytes: Buffer.from(dataUrl.split(',')[1], 'base64'),
@@ -36,7 +43,9 @@ export async function openRenderer(site, executablePath) {
           await page.goto(`${site}/?${new URLSearchParams({ render: '', pack, path })}`);
           mounted = true;
         }
-        const handle = await Promise.race([page.waitForFunction(() => window.rendered, null, { timeout: 60_000 }), crashed]);
+        const waiting = page.waitForFunction(() => window.rendered, null, { timeout: 60_000 });
+        waiting.catch(() => {});
+        const handle = await Promise.race([waiting, crashed]);
         const { still, poses, ...rest } = await handle.jsonValue();
         return { ...rest, still: decode(still), poses: decode(poses) };
       } catch (error) {
@@ -99,7 +108,10 @@ export async function renderAssets(db, previewDir, { pack, limit, executablePath
         };
         const entries = [await entry('render', shot.still), ...shot.poses ? [{ ...await entry('poses', shot.poses), travel: shot.travel }] : []];
         const thumbnail = JSON.parse(asset.previews)[0];
-        const shown = asset.kind === 'animation' || !thumbnail || missesMaterial(await colorfulness(join(previewDir, thumbnail)), await colorfulness(shot.still.bytes));
+        const oldColor = thumbnail && existsSync(join(previewDir, thumbnail))
+          ? await colorfulness(join(previewDir, thumbnail)).catch(() => null)
+          : null;
+        const shown = asset.kind === 'animation' || oldColor === null || missesMaterial(oldColor, await colorfulness(shot.still.bytes));
         if (saveRenders(db, asset, entries, shown)) {
           done.rendered++;
           onRendered?.();
@@ -114,7 +126,7 @@ export async function renderAssets(db, previewDir, { pack, limit, executablePath
       }
     }
   } finally {
-    await renderer?.close();
+    await renderer?.close().catch(() => {});
     server?.close();
   }
   return done;

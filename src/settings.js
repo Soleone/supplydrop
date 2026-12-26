@@ -47,13 +47,21 @@ function check(config, file) {
   }
 }
 
-export function readConfig(file) {
+export function readConfig(file, { recover = false } = {}) {
   if (!existsSync(file)) return {};
-  let config;
-  try { config = JSON.parse(readFileSync(file, 'utf8')); }
-  catch (error) { throw new Error(`Could not read ${file}: ${error.message}`); }
-  check(config, file);
-  return config;
+  try {
+    let config;
+    try { config = JSON.parse(readFileSync(file, 'utf8')); }
+    catch (error) { throw new Error(`Could not read ${file}: ${error.message}`); }
+    check(config, file);
+    return config;
+  } catch (error) {
+    if (!recover) throw error;
+    const backup = `${file}.corrupt-${Date.now()}`;
+    try { renameSync(file, backup); } catch { /* ignore if file cannot be moved */ }
+    console.error(`supplydrop: ${file} was invalid (${error.message}); moved to ${backup} and started with defaults`);
+    return {};
+  }
 }
 
 /** Validates prospective settings changes without touching disk. */

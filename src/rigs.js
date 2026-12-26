@@ -12,9 +12,17 @@ function gltfNodes(file) {
   const fd = openSync(file, 'r');
   try {
     const header = Buffer.alloc(20);
-    readSync(fd, header, 0, 20, 0);
-    const chunk = Buffer.alloc(header.readUInt32LE(12));
-    readSync(fd, chunk, 0, chunk.length, 20);
+    if (readSync(fd, header, 0, 20, 0) < 20) {
+      throw new RangeError(`Truncated GLB header in ${file}`);
+    }
+    const chunkLength = header.readUInt32LE(12);
+    if (chunkLength === 0 || chunkLength > 64 * 1024 * 1024) {
+      throw new RangeError(`Invalid GLB JSON chunk length in ${file}`);
+    }
+    const chunk = Buffer.alloc(chunkLength);
+    if (readSync(fd, chunk, 0, chunk.length, 20) < chunk.length) {
+      throw new RangeError(`Truncated GLB JSON chunk in ${file}`);
+    }
     return JSON.parse(chunk.toString()).nodes ?? [];
   } finally {
     closeSync(fd);
@@ -49,7 +57,7 @@ export function readRigs(db, previewDir) {
     try {
       nodes = gltfNodes(join(previewDir, file));
     } catch (error) {
-      if (error.code === 'ENOENT') continue;
+      if (error.code === 'ENOENT' || error instanceof SyntaxError || error instanceof RangeError) continue;
       throw error;
     }
     const { rig, legs } = mannequinRig(nodes);

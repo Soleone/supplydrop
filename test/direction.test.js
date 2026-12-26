@@ -111,6 +111,19 @@ test('suggestDirection verifies confirmed prompt, passes only locked-down CLI ar
     () => suggestDirection({ agent: 'pi', snapshot, confirmedPrompt: 'tampered' }, async () => '{}'),
     /Review the current direction/,
   );
+  const fenced = await suggestDirection({ agent: 'pi', snapshot, confirmedPrompt }, async () =>
+    '```json\n{"use":["Project"],"cue":"Stone echo."}\n```',
+  );
+  assert.deepEqual(fenced, {
+    effective: 'Draw sidearm.\nStone echo.',
+    use: ['Project'],
+  });
+
+  await assert.rejects(
+    () => suggestDirection({ agent: 'pi', snapshot, confirmedPrompt }, async () => 'not json at all'),
+    /Unexpected reply/,
+  );
+
   await assert.rejects(
     () =>
       suggestDirection({ agent: 'pi', snapshot, confirmedPrompt }, async () =>

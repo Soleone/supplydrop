@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -66,8 +66,22 @@ export async function collection(args, root, defaultPort, api, readPicture, { de
     const [plan, look] = decide ? [decide, decide] : ['smart', 'small'].map(role => patient(askFirst(values.vision ?? llms[role])));
     const state = existsSync(file) ? load() : { ...spec, id, items: [] };
     function save() {
-      writeFileSync(`${file}.tmp`, JSON.stringify(state, null, 2) + '\n');
-      renameSync(`${file}.tmp`, file);
+      const part = `${file}.${process.pid}.${randomUUID()}.tmp`;
+      try {
+        writeFileSync(part, JSON.stringify(state, null, 2) + '\n');
+        for (let attempt = 0; attempt < 5; attempt++) {
+          try {
+            renameSync(part, file);
+            return;
+          } catch (error) {
+            if (attempt === 4 || (error.code !== 'EPERM' && error.code !== 'EBUSY')) throw error;
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (attempt + 1));
+          }
+        }
+      } catch (error) {
+        rmSync(part, { force: true });
+        throw error;
+      }
     }
     async function projectOf(name) {
       const found = (await api(port, 'projects')).projects.find(project => project.name === name);
@@ -106,9 +120,10 @@ export async function collection(args, root, defaultPort, api, readPicture, { de
     }
     async function run({ id }, step) {
       await post({ ...step, id });
-      const { error } = await find(id);
+      const draft = await find(id);
+      if (!draft) throw new Error(`Draft ${id} was removed before ${step.action} finished`);
       // A game mesh that can't be finished is the mesh's fault, so another one is tried.
-      if (error && error.step !== 'finish') throw new Error(error.message);
+      if (draft.error && draft.error.step !== 'finish') throw new Error(draft.error.message);
     }
     // Any failure to draw with OpenAI counts as its usage limit: a message we don't recognize must not fail every
     // remaining design.
@@ -117,10 +132,11 @@ export async function collection(args, root, defaultPort, api, readPicture, { de
         await post({ action: 'set', id: item.draft, imageModel, prompt: item.redraw || item.prompt });
         await post({ action: 'run', id: item.draft, step: 'image' });
       } else await post({ action: 'new', id: item.draft, partOf: item.whole && await wholes.get(item.whole)(), kind, prompt: item.prompt, size: item.size, pivot: item.pivot, underside: item.underside, build: item.build, heads: item.heads, parts: item.parts, style: state.style, ...settings, imageModel, ...(item.glows && { glow: { strength: glowStrength } }) });
-      const { error } = await find(item.draft);
-      if (error?.step !== 'image') { item.rounds = (item.rounds ?? 0) + 1; save(); return; }
-      if (imageModel !== 'openai') throw new Error(error.message);
-      console.error(`${error.message}; treating it as a usage limit`);
+      const draft = await find(item.draft);
+      if (!draft) throw new Error(`Draft ${item.draft} was removed while drawing`);
+      if (draft.error?.step !== 'image') { item.rounds = (item.rounds ?? 0) + 1; save(); return; }
+      if (imageModel !== 'openai') throw new Error(draft.error.message);
+      console.error(`${draft.error.message}; treating it as a usage limit`);
       throw new UsageLimit('OpenAI');
     })));
     const tools = name => ({ find, post, run, draw, picture: (draft, take) => readPicture(port, draft.id, take.id), decide: stage => measure(look, stage, name) });

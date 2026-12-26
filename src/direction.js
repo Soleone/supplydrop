@@ -80,14 +80,14 @@ async function runCli(agent, args, prompt) {
       const child = execFile(
         command,
         [...first, ...args],
-        { cwd, timeout: 90000, maxBuffer: 65536 },
+        { cwd, timeout: 90000, maxBuffer: 65536, windowsHide: true },
         (error, out) => (error ? reject(error) : resolve(out)),
       );
       child.stdin.on('error', reject);
       child.stdin.end(prompt);
     });
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await rm(cwd, { recursive: true, force: true }).catch(() => {});
   }
 }
 
@@ -100,7 +100,15 @@ export async function suggestDirection({ agent, snapshot, confirmedPrompt }, inv
   if (confirmedPrompt !== expected) {
     throw new Error('Review the current direction before sending.');
   }
-  const reply = JSON.parse(await invoke(agent, args, confirmedPrompt));
+  const raw = String(await invoke(agent, args, confirmedPrompt));
+  let reply;
+  try {
+    const start = raw.indexOf('{');
+    const end = raw.lastIndexOf('}');
+    reply = JSON.parse(start >= 0 && end >= start ? raw.slice(start, end + 1) : raw);
+  } catch {
+    throw new Error('Unexpected reply');
+  }
   if (!reply || typeof reply !== 'object' || Array.isArray(reply) || 'request' in reply || 'action' in reply) {
     throw new Error('Unexpected reply');
   }

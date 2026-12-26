@@ -371,7 +371,7 @@ async function main([command, ...args]) {
   if (command === 'labels' && !project) throw new Error('labels needs --project');
   if (command === 'fetch' && !project && !values.status) throw new Error('fetch needs --project or --status');
   if (command === 'fetch' && values.status && Object.keys(values).some(key => !['status', 'server'].includes(key))) throw new Error('fetch --status only accepts --server');
-  const config = readConfig(configFile());
+  const config = readConfig(configFile(), { recover: command === 'serve' && process.env.SUPPLYDROP_DESKTOP === '1' });
   if (command === 'config') {
     console.log(JSON.stringify({ file: configFile(), settings: config }, null, 2));
     return;
@@ -577,7 +577,7 @@ async function main([command, ...args]) {
             reopenAgain = false;
             do await sleep(200); while (server.busy() && !stopping);
             if (stopping) return;
-            const config = readConfig(configFile());
+            const config = readConfig(configFile(), { recover: command === 'serve' && process.env.SUPPLYDROP_DESKTOP === '1' });
             const closed = new Promise(done => server.once('close', done));
             await close(server);
             server.closeAllConnections();

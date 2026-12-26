@@ -422,7 +422,8 @@ export function saveSoundCaption(db, asset, producer, caption) {
 
 export function saveSoundVector(db, asset, vector) {
   return transaction(db, () => {
-    if (!db.prepare('UPDATE assets SET soundVector = ? WHERE id = ? AND media = ?').run(new Uint8Array(vector.buffer), asset.id, asset.media).changes) return false;
+    const bytes = new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength);
+    if (!db.prepare('UPDATE assets SET soundVector = ? WHERE id = ? AND media = ?').run(bytes, asset.id, asset.media).changes) return false;
     record(db, 'similar', asset, steps.similar.version);
     return true;
   });

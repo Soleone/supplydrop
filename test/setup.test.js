@@ -188,4 +188,9 @@ test('settings.save: rejects non-object config sections, relative folders, white
   assert.deepEqual(editedSettings({ storage: '   ' }), { scratch: null, cache: null });
   assert.throws(() => editedSettings({ scratch: 'relative/path' }), /absolute path/);
   assert.throws(() => editedSettings({ metahumanProject: join(dir, 'Missing.uproject') }), /No Unreal project/);
+
+  writeFileSync(file, '{truncated');
+  assert.throws(() => readConfig(file), /Could not read/);
+  assert.deepEqual(readConfig(file, { recover: true }), {});
+  assert.equal(existsSync(file), false);
 });

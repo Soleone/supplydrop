@@ -335,7 +335,7 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
   if (url.pathname === '/api/projects') {
     const change = req.method === 'POST' ? await readJson(req) : {};
     const listed = change.add ? addProject(db, change.add) : change.remove ? removeProject(db, change.remove)
-      : change.brief ? briefs.saveProject(change.brief) : projects(db);
+      : change.brief && briefs ? briefs.saveProject(change.brief) : projects(db);
     return sendJson(res, 200, { projects: listed, canApply: Boolean(fetching) });
   }
   if (req.method === 'POST' && url.pathname === '/api/projects/scan') {

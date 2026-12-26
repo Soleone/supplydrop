@@ -68,7 +68,7 @@ async function probe(kind, file) {
     const { width, height } = await sharp(file, { limitInputPixels: false }).metadata();
     return { width, height };
   }
-  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]);
+  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { windowsHide: true, timeout: 30_000 });
   return Number.isFinite(parseFloat(stdout)) ? { durationSeconds: Math.round(parseFloat(stdout) * 10) / 10 } : {};
 }
 
