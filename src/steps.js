@@ -140,3 +140,24 @@ export function redo(db, step, pack = null) {
   return db.prepare('DELETE FROM asset_steps WHERE step = ? AND asset IN (SELECT id FROM assets WHERE ? IS NULL OR pack = ?)')
     .run(step, pack, pack).changes;
 }
+
+// Forgets the results of steps for these assets, given as { pack, path }, and returns their ids.
+export function redoAssets(db, names, assets) {
+  const ids = db.prepare(`SELECT a.id FROM assets a JOIN json_each(?) chosen
+    ON a.pack = chosen.value ->> '$.pack' AND a.path = chosen.value ->> '$.path'`).all(JSON.stringify(assets)).map(row => row.id);
+  db.prepare('DELETE FROM asset_steps WHERE step IN (SELECT value FROM json_each(?)) AND asset IN (SELECT value FROM json_each(?))')
+    .run(JSON.stringify(names), JSON.stringify(ids));
+  return ids;
+}
+
+// How many of these assets have each of the steps done, failed or still to do, not counting those a step doesn't apply to.
+export function outcomeOf(db, names, ids) {
+  const total = { done: 0, failed: 0, left: 0 };
+  for (const step of names) {
+    for (const { state, n } of db.prepare(`SELECT ${stateOf(step)} AS state, count(*) AS n FROM assets a
+      WHERE a.id IN (SELECT value FROM json_each(?)) GROUP BY state`).all(JSON.stringify(ids))) {
+      if (state !== 'none') total[state in total ? state : 'left'] += n;
+    }
+  }
+  return total;
+}

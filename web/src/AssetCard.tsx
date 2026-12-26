@@ -81,7 +81,7 @@ export const AssetCard = memo(function AssetCard({
     </>
   );
   return (
-    <div className="group relative" onPointerEnter={engage} onFocus={engage}>
+    <div className="group relative" data-asset-card={key} onPointerEnter={engage} onFocus={engage}>
       <button
         type="button"
         aria-pressed={selected}

@@ -535,15 +535,18 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
   if (importing && req.method === 'GET' && url.pathname === '/api/import/failures') return sendJson(res, 200, { failures: importing.failures(url.searchParams.get('pack') ?? '') });
   if (importing && req.method === 'GET' && url.pathname === '/api/import/events') return importing.follow(res);
   if (importing && req.method === 'POST' && url.pathname === '/api/import/start') {
-    const { stage, list, packs } = await readJson(req);
+    const { stage, list, packs, regenerate } = await readJson(req);
     if (packs !== undefined && !(Array.isArray(packs) && packs.length)) throw new Error('Choose at least one pack');
+    if (regenerate !== undefined && !(regenerate.assets?.length && regenerate.steps?.length && regenerate.steps.every(step => ['render', 'label', 'listen'].includes(step)))) {
+      throw new Error('Choose at least one asset and what to regenerate');
+    }
     if (generation?.busy()) throw new Error('Wait for the sound model to load or stop generation before starting an import');
     if (meshes?.busy()) throw new Error('Wait for mesh generation to finish before starting an import');
     await generation?.unload();
     await meshes?.unload();
     if (generation?.busy()) throw new Error('Wait for the sound model to load or stop generation before starting an import');
     sounds?.registerExisting();
-    return sendJson(res, 200, { job: importing.start({ stage, list, packs }) });
+    return sendJson(res, 200, { job: importing.start({ stage, list, packs, regenerate }) });
   }
   if (importing && req.method === 'POST' && url.pathname === '/api/import/stop') {
     await importing.stop();

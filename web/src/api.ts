@@ -1107,6 +1107,8 @@ export type ImportJob = {
   stage: boolean;
   /** It only looks which packs the Fab library has. */
   listing: boolean;
+  /** It only does steps again for these many assets. At its end, how many results were made, failed or are left. */
+  regenerating?: { assets: number; done?: number; failed?: number; left?: number };
   startedAt: number;
   endedAt?: number;
   error?: string;
@@ -1227,6 +1229,11 @@ export const loadImportDetails = () => api<ImportOverview>("/api/import");
 /** Does every import step still missing. stage also downloads all waiting Fab packs, packs only those, and list only looks which there are. */
 export const startImport = (what: { stage?: boolean; packs?: string[]; list?: boolean }) =>
   api<{ job: ImportJob }>("/api/import/start", what);
+/** Does import steps again for these assets, and nothing else. */
+export const regenerateAssets = (steps: string[], assets: { pack: string; path: string }[]) =>
+  api<{ job: ImportJob }>("/api/import/start", {
+    regenerate: { steps, assets: assets.map(({ pack, path }) => ({ pack, path })) },
+  });
 export const loadFailures = (pack: string) =>
   api<{ failures: StepFailure[] }>(`/api/import/failures?${new URLSearchParams({ pack })}`);
 export const loadImportQueue = () => api<ImportQueue>("/api/import/queue");

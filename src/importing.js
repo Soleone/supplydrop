@@ -1,7 +1,7 @@
 import { closeSync, existsSync, fstatSync, openSync, readSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { packQueue, queueDiscard, queueFirst, queueMove, queueSkip, redoStep, runQueue } from './queue.js';
-import { packFailures } from './steps.js';
+import { outcomeOf, packFailures, redoAssets } from './steps.js';
 import { usageWindows } from './usage.js';
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -46,7 +46,7 @@ export function importJob(db, embedder, settings) {
       queueDiscard(db, id, settings.stage.scratchRoot);
     },
   };
-  const view = () => run && { state: run.state, stage: run.stage, listing: run.listing, startedAt: run.startedAt, endedAt: run.endedAt,
+  const view = () => run && { state: run.state, stage: run.stage, listing: run.listing, regenerating: run.regenerating, startedAt: run.startedAt, endedAt: run.endedAt,
     error: run.error, status: run.status, live: run.live, updatedAt: run.updatedAt, fab: run.fab };
   const frame = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   const send = (event, data) => {
@@ -96,15 +96,18 @@ export function importJob(db, embedder, settings) {
       packActions[action](id, index);
     },
     // list only looks which packs the Fab library has; packs downloads those of them, instead of all that wait.
-    start({ stage: all, list: listing, packs }) {
+    // regenerate, { steps, assets }, does those steps again on those assets and nothing else.
+    start({ stage: all, list: listing, packs, regenerate }) {
       const stage = Boolean(all || listing || packs);
       if (run?.state === 'running' || run?.state === 'stopping') throw new Error('The import is already running');
       if (stage && !settings.stage) throw new Error('Fab is not connected yet. Choose Unreal and a storage folder in Settings');
+      if (regenerate?.steps.includes('label') && !settings.visions.length) throw new Error('Choose an agent to describe assets in Settings first');
+      const again = regenerate && { steps: regenerate.steps, ids: redoAssets(db, regenerate.steps, regenerate.assets) };
       const stop = new AbortController();
-      run = { state: 'running', stage, listing: Boolean(listing), only: packs && new Set(packs), startedAt: Date.now(), status: [], stop };
+      run = { state: 'running', stage, listing: Boolean(listing), regenerating: again && { assets: again.ids.length }, only: packs && new Set(packs), startedAt: Date.now(), status: [], stop };
       const current = run;
       const agents = describing.signal;
-      current.done = runQueue(db, settings.file, { ...settings, ...(stage && settings.stage), sync: stage && !packs, listOnly: listing, only: run.only, usage, signal: stop.signal, agents, busy,
+      current.done = runQueue(db, settings.file, { ...settings, ...(stage && settings.stage), sync: stage && !packs, listOnly: listing, only: run.only, regenerate: again, usage, signal: stop.signal, agents, busy,
         onLog: line => send('log', `${today()} ${line}`), onStatus: ({ lines, live, fab }) => {
           Object.assign(current, { status: lines, live, updatedAt: Date.now(), fab });
           send('job', view());
@@ -112,10 +115,11 @@ export function importJob(db, embedder, settings) {
         .then(() => { current.state = 'done'; },
           error => Object.assign(current, stop.signal.aborted ? { state: 'stopped' } : { state: 'failed', error: error.message }))
         .finally(() => {
+          if (again) Object.assign(current.regenerating, outcomeOf(db, again.steps, again.ids));
           current.endedAt = Date.now();
           send('job', view());
           // An agent chosen meanwhile describes what this run brought in.
-          if (agents.aborted && settings.visions.length && !listing && current.state === 'done' && !stop.signal.aborted) this.start({});
+          if (agents.aborted && settings.visions.length && !listing && !again && current.state === 'done' && !stop.signal.aborted) this.start({});
         });
       send('job', view());
       return view();

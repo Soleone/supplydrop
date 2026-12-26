@@ -15,6 +15,8 @@ type ImportSummary = {
   imported: number;
   folderFiles: number;
   endedAt: number | undefined;
+  /** The last run once it ended, if it regenerated assets. */
+  regenerated: ImportJob | undefined;
 };
 
 const EMPTY_FETCH: FetchJob[] = [];
@@ -31,6 +33,7 @@ const EMPTY_IMPORT_SUMMARY: ImportSummary = {
   imported: 0,
   folderFiles: 0,
   endedAt: undefined,
+  regenerated: undefined,
 };
 const EMPTY_SOUND = { state: null as GenerationSnapshot | null, connected: false };
 
@@ -82,6 +85,7 @@ function summarizeImport(feed: ImportFeed): ImportSummary {
     imported,
     folderFiles,
     endedAt,
+    regenerated: endedAt && job?.regenerating ? job : undefined,
   };
 }
 

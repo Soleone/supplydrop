@@ -57,11 +57,13 @@ import {
   setLabels,
   setPick,
   undoRemoval,
+  regenerateAssets,
   savePersonas,
 } from "@/api";
 import { AgentDock, type AgentEvent } from "@/agent/AgentDock";
 import { AssetCard, useCardHandlers } from "@/AssetCard";
 import type { AssetHandlers } from "@/AssetAbout";
+import { AssetMenu } from "@/AssetMenu";
 import { BrowsePreviewLayer } from "@/BrowsePreview";
 import { useCardSize } from "@/CardSize";
 import { CharacterBar, type Side } from "@/CharacterBar";
@@ -93,6 +95,7 @@ import { DEFAULT_IN, SEARCH_ALL, SearchIn } from "@/SearchIn";
 import { Sidebar } from "@/Sidebar";
 import type { SettingsTab } from "@/Settings";
 import { useImportFeed, useImportSummary } from "@/import-job";
+import { type Regenerated, regenerateOutcome, stepsFor } from "@/regenerate";
 import { ViewMenu } from "@/ViewMenu";
 import { TagFilter, TagsDialog } from "@/Tags";
 import { IconButton, Tip } from "@/Tip";
@@ -207,6 +210,7 @@ export function App() {
   const selection = useAssetSelection(page.results);
   const { box, pointerHandlers } = useBoxSelection(selection.replace);
   const [listed, setListed] = useState("");
+  const [regenerating, setRegenerating] = useState<Asset[]>([]);
   const dragged = useRef<{ pack: string; path: string }[]>([]);
   const [picked, setPicked] = useState(new Set<string>());
   const [open, setOpen] = useState<Asset | null>(null);
@@ -516,6 +520,11 @@ export function App() {
     void loadCatalog().then(applyCatalog, () => {});
     // Results someone is looking at stay as they are.
     if (!page.results.length) void load();
+    if (importSummary.regenerated && regenerating.length) {
+      setListed(regenerateOutcome(importSummary.regenerated));
+      setRegenerating([]);
+      void showRegenerated(regenerating);
+    }
   });
   useEffect(() => {
     if (brought || importEnded) showBrought();
@@ -657,6 +666,27 @@ export function App() {
     const { labels, results } = await setLabels(activeProject, changes);
     setCatalog((c) => ({ ...c, labels }));
     showChanged(results);
+  };
+  const regenerate = async (what: Regenerated[]) => {
+    const steps = stepsFor(what, selectedAssets);
+    setRegenerating(selectedAssets);
+    setListed("Regenerating…");
+    try {
+      await regenerateAssets(steps, selectedAssets);
+    } catch (failed) {
+      setRegenerating([]);
+      setListed((failed as Error).message);
+    }
+  };
+  const showRegenerated = async (assets: Asset[]) => {
+    const loaded = await Promise.all(assets.map(({ pack, path }) => loadAsset(pack, path)));
+    const now = new Map(loaded.map((asset) => [assetKey(asset), asset]));
+    const update = (asset: Asset) => ({ ...asset, ...now.get(assetKey(asset)) });
+    setPage((p) => ({
+      ...p,
+      results: p.results.map((a) => (now.has(assetKey(a)) ? update(a) : a)),
+    }));
+    setOpen((o) => o && update(o));
   };
   const showChanged = (
     results: Pick<Asset, "pack" | "path" | "userTags" | "labels" | "text">[],
@@ -1391,55 +1421,70 @@ export function App() {
               />
             </Suspense>
           )}
-          <main
-            ref={cards}
-            tabIndex={-1}
-            {...pointerHandlers}
-            className={`relative flex-1 p-4 outline-none ${
-              !listing || welcome
-                ? "hidden"
-                : view === "grid"
-                  ? `grid ${cardSize.columns} content-start gap-3`
-                  : "flex flex-col gap-2"
-            }`}
+          <AssetMenu
+            assets={selectedAssets}
+            list={list}
+            onOpen={(key) => {
+              if (!key) return selection.count > 0;
+              if (!selection.keys.has(key)) selection.replace(new Set([key]));
+              return true;
+            }}
+            onCopy={() => void selection.copy()}
+            onAddToList={() => void addToList(list, selection.assets)}
+            onTag={() => setTagging(true)}
+            onLabel={() => (activeProject ? setLabeling(true) : setManaging(true))}
+            onRegenerate={(what) => void regenerate(what)}
           >
-            {box && (
-              <svg
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-0 z-2 size-full"
-              >
-                <rect {...box.rect} className="fill-primary/10 stroke-primary" />
-              </svg>
-            )}
-            {page.kindCounts && !page.results.length && (
-              <div className="col-span-full flex flex-col items-center gap-3 py-12 text-sm text-muted-foreground">
-                {showPicks ? `Nothing from "${list}" matches here.` : "Nothing here matches."}
-                {showPicks && showProject && (
-                  <Button variant="outline" onClick={() => browseProject(false)}>
-                    Show "{list}" in everything
-                  </Button>
-                )}
-              </div>
-            )}
-            {page.results.map((asset) => {
-              const key = assetKey(asset);
-              return (
-                <AssetCard
-                  key={key}
-                  asset={asset}
-                  view={view}
-                  packTitle={packTitle(asset.pack)}
-                  selected={selection.keys.has(key)}
-                  highlighted={highlighted.has(key)}
-                  picked={picked.has(key)}
-                  list={list}
-                  project={activeProject}
-                  markInProject={!showProject}
-                  handlers={cardHandlers}
-                />
-              );
-            })}
-          </main>
+            <main
+              ref={cards}
+              tabIndex={-1}
+              {...pointerHandlers}
+              className={`relative flex-1 p-4 outline-none ${
+                !listing || welcome
+                  ? "hidden"
+                  : view === "grid"
+                    ? `grid ${cardSize.columns} content-start gap-3`
+                    : "flex flex-col gap-2"
+              }`}
+            >
+              {box && (
+                <svg
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-2 size-full"
+                >
+                  <rect {...box.rect} className="fill-primary/10 stroke-primary" />
+                </svg>
+              )}
+              {page.kindCounts && !page.results.length && (
+                <div className="col-span-full flex flex-col items-center gap-3 py-12 text-sm text-muted-foreground">
+                  {showPicks ? `Nothing from "${list}" matches here.` : "Nothing here matches."}
+                  {showPicks && showProject && (
+                    <Button variant="outline" onClick={() => browseProject(false)}>
+                      Show "{list}" in everything
+                    </Button>
+                  )}
+                </div>
+              )}
+              {page.results.map((asset) => {
+                const key = assetKey(asset);
+                return (
+                  <AssetCard
+                    key={key}
+                    asset={asset}
+                    view={view}
+                    packTitle={packTitle(asset.pack)}
+                    selected={selection.keys.has(key)}
+                    highlighted={highlighted.has(key)}
+                    picked={picked.has(key)}
+                    list={list}
+                    project={activeProject}
+                    markInProject={!showProject}
+                    handlers={cardHandlers}
+                  />
+                );
+              })}
+            </main>
+          </AssetMenu>
           <div ref={more} />
           {listing && (selection.count > 0 || undoable || listed) && (
             <FloatingBar>

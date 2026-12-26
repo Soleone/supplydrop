@@ -430,26 +430,33 @@ export function saveSoundVector(db, asset, vector) {
 }
 
 // A redone pack goes first, then the pack with the fewest left, so packs finish one by one.
-export function renderTargets(db, { pack = null, limit = -1 } = {}) {
+export function renderTargets(db, { pack = null, limit = -1, ids = null } = {}) {
   return db.prepare(`SELECT id, pack, path, kind, previews, previewKey, media, ${inputOf('render')} FROM assets a
-    WHERE (? IS NULL OR pack = ?) AND ${pending('render')}
-    ORDER BY ${redoneFirst('a.pack')}, count(*) OVER (PARTITION BY pack), pack, path LIMIT ?`).all(pack, pack, limit);
+    WHERE (?1 IS NULL OR pack = ?1) AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2))) AND ${pending('render')}
+    ORDER BY ${redoneFirst('a.pack')}, count(*) OVER (PARTITION BY pack), pack, path LIMIT ?3`).all(pack, ids && JSON.stringify(ids), limit);
 }
 
-// Adds renders to an asset's media, unless an ingest replaced its media since it was read. shown puts the render
-// before Unreal's thumbnail, for the grid and the labelers. An animation is labeled from its poses, so the label input
-// (previewKey) changes and the asset is labeled again; so is one whose shown picture changed.
+// An asset's media and previews as they were before it was rendered.
+export function beforeRender(asset) {
+  const media = JSON.parse(asset.media);
+  const drawn = media.filter(entry => entry.role === 'render').map(entry => entry.file);
+  return { media: media.filter(entry => !['render', 'poses'].includes(entry.role)),
+    previews: JSON.parse(asset.previews).filter(file => !drawn.includes(file)) };
+}
+
+// Puts renders in an asset's media in place of earlier ones, unless an ingest replaced its media since it was read. shown
+// puts the render before Unreal's thumbnail, for the grid and the labelers. An animation is labeled from its poses, so the
+// label input (previewKey) changes and the asset is labeled again; so is one whose shown picture changed. It keeps its
+// caption until then.
 export function saveRenders(db, asset, entries, shown) {
-  const previews = JSON.parse(asset.previews);
+  const { media, previews } = beforeRender(asset);
   if (shown) previews.unshift(entries[0].file);
   const poses = entries.find(entry => entry.role === 'poses');
   const previewKey = poses && asset.kind === 'animation' ? poses.file : previews.join(':');
   return transaction(db, () => {
-    const row = db.prepare(`UPDATE assets SET media = ?, previews = ?, previewKey = ?,
-      caption = CASE WHEN previewKey = ?3 THEN caption ELSE '' END, tags = CASE WHEN previewKey = ?3 THEN tags ELSE '[]' END,
-      analyzer = CASE WHEN previewKey = ?3 THEN analyzer END, embedder = CASE WHEN previewKey = ?3 THEN embedder END
+    const row = db.prepare(`UPDATE assets SET media = ?, previews = ?, previewKey = ?
       WHERE id = ? AND media = ? RETURNING *`)
-      .get(JSON.stringify([...JSON.parse(asset.media), ...entries]), JSON.stringify(previews), previewKey, asset.id, asset.media);
+      .get(JSON.stringify([...media, ...entries]), JSON.stringify(previews), previewKey, asset.id, asset.media);
     if (row) refreshSearch(db, row);
     return Boolean(row);
   });
