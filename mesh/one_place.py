@@ -225,7 +225,7 @@ def tint_of(marks, look, width):
 def reached(marks, look, before, after):
     """Which cells of the unit cube change: those in the marks, and what the painter drew past them, pixels that changed and
     hang together with them. That goes up to twice as far out as a mark, and no deeper than it, since the picture doesn't say
-    how deep. Behind a mark it is half as deep, or the front of a body would change with its back."""
+    how deep."""
     size = 256
     was, now = (cv2.GaussianBlur(np.asarray(cutout.resize((size, size), Image.Resampling.BOX), np.float32) / 255, (0, 0), 1)
                 for cutout in (before, after))
@@ -244,8 +244,9 @@ def reached(marks, look, before, after):
     for *middle, radius in marks:
         middle = torch.tensor(middle, dtype=torch.float32, device=DEVICE)
         away = ((middles - middle) ** 2).sum(1)
-        behind = depth - look(middle[None], size)[1]
-        place |= ((away < radius ** 2) | drawn & (away < (2 * radius) ** 2)) & (behind > -radius) & (behind < radius / 2)
+        level = (depth - look(middle[None], size)[1]).abs() < radius
+        place |= away < radius ** 2
+        place |= drawn & level & (away < (2 * radius) ** 2)
     return place.reshape((FINE,) * 3)
 
 

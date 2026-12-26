@@ -111,11 +111,9 @@ class PlaceTest(unittest.TestCase):
         marks = [[0, 0, .2, .1]]
         place = one_place.place_of(marks)
         middles = one_place.cells(one_place.FINE)
-        front = middles[..., 1] < .04
         # A spike past the mark, one that goes on for much longer than the mark is big, and a change far from it.
         after = one_place.reached(marks, look, picture(), picture((124, 40, 132, 100), (124, 0, 132, 40), (10, 200, 60, 250)))
-        self.assertTrue(after[place & front].all())
-        self.assertLess(float(middles[after][:, 1].max()), .051, "half as deep behind the mark")
+        self.assertTrue(after[place].all())
         middles = middles[after & ~place]
         self.assertAlmostEqual(float(middles[:, 2].max()), .4, delta=.02)
         self.assertLess(float(middles[:, 0].abs().max()), .11)
