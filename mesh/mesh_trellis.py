@@ -191,7 +191,7 @@ def find_steps(steps_of, image, back):
         reconstruct(pipeline, image, back, before["seed"], before["pipeline_type"], follow=follow)
     share = one_place.share_same(notes, trimesh.load(steps_of.with_name(f"{steps_of.name}.ply"), process=False).vertices)
     print(f"{share:.1%} of the mesh came out the same", file=sys.stderr)
-    if share > .995:
+    if share > .998:
         one_place.save(steps_file(steps_of), notes, one_place.frame_of(Image.open(image)))
 
 
