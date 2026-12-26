@@ -13,7 +13,7 @@ signed in. On Linux also bubblewrap.
 - `src/llm-builder.js` starts the agent. It gets `brief.md`, the asset, and a folder for `build.py`. It can only read and write files
   there and call one tool, `look`, which `src/llm-look.js` serves. No shell, no web, none of the user's own settings.
 - Pictures to go by, a reference or the examples of the project, come through `look` too, so they work the same with every agent.
-- `judgeBuilt` in `src/checks.js` is the check: a small model looks at the four sides and the clips. What it rejects is corrected once.
+- `judgeBuilt` in `src/checks.js` is the check: a small model looks at the four sides and the clips. What it rejects twice is corrected once.
 - `check.py` builds, measures and photographs the scene. `final` bakes one texture set, joins everything into one mesh and writes
   `asset.glb`. It also measures how fast planted feet slide back in a loop, which is how fast the game has to move the creature.
   Objects that clips move, such as a lid, get a bone each. `stage.py` is its camera and light.
@@ -45,6 +45,11 @@ Opus took 15 to 60 minutes each, Sonnet 4 to 24, with up to seven at a time on a
 - The smallest models are fast and careless: GPT-6 Luna medium put a chest's lid beside its hinge, Haiku 5.5 low made a stool with blotchy
   wood ($0.02).
 - Changing a finished asset is cheap: Sonnet low made a lantern taller and hung it on a chain for $0.21.
+- A picture to go by helps a lot: Sonnet low rebuilt a covered well from one in 5 minutes ($0.51), with the green roof the description asked
+  for instead and a crank that turns.
+- Haiku low made a good folding chair ($0.08), but needs more tries: a chest took 13 minutes ($0.37).
+- The check rejected a chest with its lid beside its hinge and passed a good lantern, shield, toad and well. It can miscount: it once took
+  four legs for six.
 - Creatures are a strength: hair, scales and wing skin read well, loops close exactly, planted feet keep one speed and nothing sinks more
   than 2 mm into the floor. The toad hops, which the app's own creature rig can't do.
 - Hard surfaces, moving parts and thin parts are clearly better than from TRELLIS.2, which is still better at human faces and skulls.

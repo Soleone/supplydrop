@@ -145,7 +145,9 @@ test('generate.llm-check: a build that fails its check is corrected once, and on
   const { directory, meshes, pack } = fixture(t);
   const asked = buildingClaude(t, directory, [{ code: 'Open' }, { code: 'better' }, { code: 'first' }, { code: 'worse' }, { code: 'good' }, { code: 'unseen' }]);
   const verdict = (usable, reason) => ({ design: '', mesh: '', usable, reason });
-  seeingCodex(t, directory, [verdict(false, 'The lid floats'), verdict(true, 'fine'), verdict(false, 'No lid'), verdict(false, 'Two lids'), verdict(true, 'fine')]);
+  seeingCodex(t, directory, [verdict(false, 'junk'), verdict(false, 'The lid floats'), verdict(true, 'fine'), verdict(false, 'junk'), verdict(false, 'No lid'), verdict(false, 'junk'), verdict(false, 'Two lids'),
+    // The second look doesn't agree.
+    verdict(false, 'junk'), verdict(true, 'fine')]);
   // Claude is the one that builds here.
   meshes.useAgents({ small: ['codex:gpt-6-luna:medium'], smart: [] });
   const checked = { ...chest, check: true, auto: true, pack: pack.pack };
