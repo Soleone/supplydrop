@@ -1,0 +1,110 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/SceneComponent.h"
+#include "PursuitTentacleComponent.generated.h"
+
+UENUM(BlueprintType)
+enum class ETentaclePhase : uint8
+{
+    Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTentaclePhaseChanged, ETentaclePhase, Phase, AActor*, Target);
+
+/** Place at the point of emergence. Local +Z points out of the host. All distances are world centimetres. */
+UCLASS(ClassGroup=(Supplydrop), meta=(BlueprintSpawnableComponent))
+class SUPPLYDROPTENTACLES_API UPursuitTentacleComponent : public USceneComponent
+{
+    GENERATED_BODY()
+
+public:
+    UPursuitTentacleComponent();
+
+    /** Track this actor until released or destroyed. Passing None retracts. */
+    UFUNCTION(BlueprintCallable, Category="Tentacle")
+    void Pursue(AActor* Actor);
+
+    /** Wait for this local player and follow their current pawn through respawns. */
+    UFUNCTION(BlueprintCallable, Category="Tentacle")
+    void FollowPlayer(int32 PlayerIndex = 0);
+
+    /** Stop tracking and draw the tip back along its current path. */
+    UFUNCTION(BlueprintCallable, Category="Tentacle")
+    void Retract();
+
+    /** Optional ordered waypoints in the room. Move them to steer the arm during play. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route")
+    TArray<TObjectPtr<AActor>> Guides;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="1", Units="cm/s"))
+    float Speed = 800;
+
+    /** Total budget including bends and the grip. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="1", Units="cm"))
+    float MaxLength = 4000;
+
+    /** Remember the moving target's path while chasing it. Zero aims straight from the last guide. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="0", Units="cm"))
+    float TrailLength = 1200;
+
+    /** Vertical travelling wave along the approach. The mount and coil stay pinned. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="0", Units="cm"))
+    float WaveHeight = 12;
+
+    /** Stop at geometry blocking Visibility. The host and target are ignored. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route")
+    bool bCheckObstacles = true;
+
+    /** Zero uses the target's sphere or capsule, or 40 cm for other actors. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Grip", meta=(ClampMin="0", Units="cm"))
+    float GripRadius = 0;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Grip", meta=(ClampMin="0.5", ClampMax="3"))
+    float Turns = 1.25f;
+
+    /** Adjust the grip centre relative to the target's origin, in world space. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Grip", meta=(Units="cm"))
+    FVector TargetOffset = FVector::ZeroVector;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Skin", meta=(ClampMin="1", Units="cm"))
+    float Thickness = 12;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Skin")
+    TObjectPtr<UMaterialInterface> Skin;
+
+    UPROPERTY(BlueprintAssignable, Category="Tentacle")
+    FTentaclePhaseChanged OnPhaseChanged;
+
+    UPROPERTY(BlueprintReadOnly, Category="Tentacle")
+    ETentaclePhase Phase = ETentaclePhase::Hidden;
+
+    UPROPERTY(BlueprintReadOnly, Category="Tentacle")
+    TObjectPtr<AActor> Target;
+
+    UPROPERTY(BlueprintReadOnly, Category="Tentacle")
+    float Length = 0;
+
+    UFUNCTION(BlueprintPure, Category="Tentacle")
+    FVector GetTipLocation() const;
+
+protected:
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type Reason) override;
+    virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+private:
+    UPROPERTY(Transient)
+    TObjectPtr<class UProceduralMeshComponent> Surface;
+
+    int32 Player = INDEX_NONE;
+    TArray<FVector> Trail;
+    TArray<FVector> Path;
+    FVector Approach = FVector::ZeroVector;
+    double Wrist = 0;
+
+    void SetTarget(AActor* Actor);
+    double BuildRoute(double Step, double Width);
+    ETentaclePhase Advance(double Step);
+    void DrawArm();
+};

@@ -1,0 +1,15 @@
+{
+  "FileVersion": 3,
+  "Version": 1,
+  "VersionName": "1.0",
+  "FriendlyName": "Supplydrop Tentacles",
+  "Description": "Socket-mounted, Blueprint-controlled tentacles that chase and wrap moving actors.",
+  "Category": "Gameplay",
+  "CanContainContent": true,
+  "Modules": [
+    { "Name": "SupplydropTentacles", "Type": "Runtime", "LoadingPhase": "PreDefault" }
+  ],
+  "Plugins": [
+    { "Name": "ProceduralMeshComponent", "Enabled": true }
+  ]
+}

@@ -1,0 +1,332 @@
+#include "PursuitTentacleComponent.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/SphereComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
+#include "UObject/ConstructorHelpers.h"
+
+IMPLEMENT_MODULE(FDefaultModuleImpl, SupplydropTentacles)
+
+UPursuitTentacleComponent::UPursuitTentacleComponent()
+{
+    PrimaryComponentTick.bCanEverTick = true;
+    PrimaryComponentTick.TickGroup = TG_PostPhysics;
+    static ConstructorHelpers::FObjectFinder<UMaterialInterface> Abyss(TEXT("/SupplydropTentacles/M_Abyss.M_Abyss"));
+    Skin = Abyss.Object;
+}
+
+void UPursuitTentacleComponent::BeginPlay()
+{
+    Super::BeginPlay();
+    if (GetNetMode() == NM_DedicatedServer) return;
+
+    Surface = NewObject<UProceduralMeshComponent>(GetOwner());
+    Surface->SetupAttachment(this);
+    Surface->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Surface->SetCanEverAffectNavigation(false);
+    Surface->RegisterComponent();
+}
+
+void UPursuitTentacleComponent::EndPlay(const EEndPlayReason::Type Reason)
+{
+    if (IsValid(Surface)) Surface->DestroyComponent();
+    Surface = nullptr;
+    Super::EndPlay(Reason);
+}
+
+void UPursuitTentacleComponent::SetTarget(AActor* Actor)
+{
+    if (Target == Actor) return;
+    Target = Actor;
+    Trail.Reset();
+    Approach = FVector::ZeroVector;
+    if (Actor) Length = 0;
+}
+
+void UPursuitTentacleComponent::Pursue(AActor* Actor)
+{
+    Player = INDEX_NONE;
+    SetTarget(IsValid(Actor) && Actor != GetOwner() ? Actor : nullptr);
+}
+
+void UPursuitTentacleComponent::FollowPlayer(int32 PlayerIndex)
+{
+    Player = FMath::Max(0, PlayerIndex);
+}
+
+void UPursuitTentacleComponent::Retract()
+{
+    Pursue(nullptr);
+}
+
+FVector UPursuitTentacleComponent::GetTipLocation() const
+{
+    return Length > 0 && Path.Num() ? Path.Last() : GetComponentLocation();
+}
+
+void UPursuitTentacleComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* Tick)
+{
+    Super::TickComponent(DeltaTime, TickType, Tick);
+    if (Player != INDEX_NONE)
+    {
+        APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, Player);
+        SetTarget(IsValid(Pawn) && Pawn != GetOwner() ? Pawn : nullptr);
+    }
+    else if (!IsValid(Target)) SetTarget(nullptr);
+
+    if (!Target && Phase == ETentaclePhase::Hidden) return;
+    ETentaclePhase Next = Advance(DeltaTime * FMath::Max(1.f, Speed));
+    if (Surface) DrawArm();
+    if (Next != Phase)
+    {
+        Phase = Next;
+        OnPhaseChanged.Broadcast(Phase, Target);
+    }
+}
+
+namespace
+{
+    // Round abrupt changes at guides and old pawn positions, keeping both ends fixed.
+    void RoundRoute(TArray<FVector>& Route, const TArray<FVector>& Knots)
+    {
+        Route.Reset();
+        Route.Add(Knots[0]);
+        for (int32 I = 1; I + 1 < Knots.Num(); ++I)
+        {
+            const FVector A = Knots[I] + (Knots[I-1] - Knots[I]) * 0.45;
+            const FVector B = Knots[I] + (Knots[I+1] - Knots[I]) * 0.45;
+            const double Span = FVector::Dist(A, Knots[I]) + FVector::Dist(Knots[I], B);
+            const int32 Steps = FMath::Clamp(FMath::CeilToInt(Span / 50), 2, 32);
+            for (int32 J = 0; J <= Steps; ++J)
+            {
+                const double T = double(J) / Steps;
+                Route.Add(A * FMath::Square(1-T) + Knots[I] * (2*T*(1-T)) + B * (T*T));
+            }
+        }
+        Route.Add(Knots.Last());
+    }
+}
+
+double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
+{
+    const FVector Root = GetComponentLocation();
+    const FVector Center = Target->GetActorLocation() + TargetOffset;
+    const auto* Capsule = Target->FindComponentByClass<UCapsuleComponent>();
+    const auto* Sphere = GripRadius > 0 ? nullptr : Cast<USphereComponent>(Target->GetRootComponent());
+    double Radius = GripRadius > 0 ? GripRadius : 40;
+    if (Sphere) Radius = Sphere->GetScaledSphereRadius();
+    else if (GripRadius <= 0 && Capsule) Radius = Capsule->GetScaledCapsuleRadius();
+    Radius += Width * 0.8;
+    TArray<FVector> Knots{ Root, Root + GetUpVector() * (4 * Width) };
+    for (AActor* Guide : Guides)
+        if (IsValid(Guide)) Knots.Add(Guide->GetActorLocation());
+
+    // Freeze the approach once winding starts. Turning the pawn cannot spin the coil.
+    if (Approach.IsZero())
+    {
+        if (Trail.IsEmpty() || FVector::Dist(Trail.Last(), Center) >= 40)
+            Trail.Add(Center);
+        double Remaining = FMath::Max(0.f, TrailLength);
+        int32 First = Trail.Num();
+        while (First > 0 && Trail.Num() - First < 64)
+        {
+            Remaining -= FVector::Dist(Trail[First-1], Trail.IsValidIndex(First) ? Trail[First] : Center);
+            if (Remaining < 0) break;
+            --First;
+        }
+        Trail.RemoveAt(0, First, EAllowShrinking::No);
+    }
+    int32 Used = Trail.Num();
+    if (Approach.IsZero())
+        while (Used > 0 && FVector::Dist2D(Trail[Used-1], Center) < Radius + 80) --Used;
+    Knots.Append(Trail.GetData(), Used);
+    const FVector Delta = (Center - Knots.Last()).GetSafeNormal2D();
+    const FVector Heading = !Approach.IsZero() ? Approach : Delta.IsZero() ? FVector::ForwardVector : Delta;
+    const FVector Side = FVector::CrossProduct(Heading, FVector::UpVector);
+    const double Count = FMath::Clamp(Turns, 0.5f, 3.f);
+    const double Pitch = Count * Width * 2.3;
+    const double Rise = Sphere ? FMath::Min(Pitch, 1.3 * Radius) : Pitch;
+    auto CoilPoint = [&](double F)
+    {
+        const double Z = (F - 0.5) * Rise;
+        const double R = Sphere ? FMath::Sqrt(Radius * Radius - Z * Z) : Radius;
+        const double Angle = F * Count * UE_TWO_PI;
+        return Center + R * (Side * cos(Angle) + Heading * sin(Angle)) + FVector::UpVector * Z;
+    };
+    const FVector Entry = CoilPoint(0);
+    Knots.Add(Entry - Heading * FMath::Min(Radius * 1.5, FVector::Dist(Knots.Last(), Entry) * 0.45));
+    Knots.Add(Entry);
+    RoundRoute(Path, Knots);
+    const int32 Start = Path.Num() - 1;
+    const int32 Segments = FMath::CeilToInt(24 * Count);
+    for (int32 I = 1; I <= Segments; ++I)
+        Path.Add(CoilPoint(double(I) / Segments));
+
+    if (WaveHeight > 0)
+    {
+        double Along = 0;
+        FVector Previous = Root;
+        for (int32 I = 1; I < Start; ++I)
+        {
+            Along += FVector::Dist(Previous, Path[I]);
+            Previous = Path[I];
+            const double Edge = FMath::Min(Along, FVector::Dist(Path[I], Entry));
+            const double Fade = FMath::SmoothStep(60., 350., Edge);
+            Path[I].Z += WaveHeight * Fade * sin(Along / 135 - 3 * GetWorld()->GetTimeSeconds());
+        }
+    }
+
+    double NewWrist = 0;
+    for (int32 I = 1; I <= Start; ++I)
+        NewWrist += FVector::Dist(Path[I-1], Path[I]);
+    // A moving victim carries the already wound part of the arm with it.
+    const double Growth = Length + Step + (Approach.IsZero() ? 0 : NewWrist - Wrist);
+    Wrist = NewWrist;
+    const double Budget = FMath::Min(Growth, FMath::Max(1.f, MaxLength));
+    if (Budget > Wrist)
+    {
+        Approach = Heading;
+        Trail.SetNum(Used, EAllowShrinking::No);
+    }
+    else Approach = FVector::ZeroVector;
+    return Budget;
+}
+
+ETentaclePhase UPursuitTentacleComponent::Advance(double Step)
+{
+    const double Width = FMath::Max(1.f, Thickness);
+    const double Budget = Target ? BuildRoute(Step, Width) : FMath::Max(0., Length - Step);
+    if (!Target && Path.Num()) Path[0] = GetComponentLocation();
+
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(Tentacle), false, GetOwner());
+    Query.AddIgnoredActor(Target);
+    double Distance = 0;
+    bool Blocked = false;
+    bool Complete = true;
+    for (int32 I = 1; I < Path.Num(); ++I)
+    {
+        const FVector A = Path[I-1];
+        const FVector B = Path[I];
+        const double Segment = FVector::Dist(A, B);
+        const double Available = FMath::Max(0., Budget - Distance);
+        const bool Cut = Segment > Available + 0.001;
+        if (Cut) Path[I] = A + (B - A).GetSafeNormal() * Available;
+
+        // The socket can be flush with a floor. Start the first sweep outside it.
+        const FVector From = I == 1 ? A + (Path[I] - A).GetClampedToMaxSize(Width + 1) : A;
+        FHitResult Hit;
+        if (Target && bCheckObstacles && !From.Equals(Path[I]) &&
+            GetWorld()->SweepSingleByChannel(Hit, From, Path[I], FQuat::Identity, ECC_Visibility,
+                FCollisionShape::MakeSphere(Width), Query))
+        {
+            Path[I] = Hit.Location;
+            Blocked = true;
+        }
+        Distance += FVector::Dist(A, Path[I]);
+        if (Blocked || Cut)
+        {
+            Complete = false;
+            Blocked |= Target && Budget >= MaxLength;
+            Path.SetNum(I+1, EAllowShrinking::No);
+            break;
+        }
+    }
+    Length = Distance;
+    if (!Target)
+    {
+        if (Length >= 0.01) return ETentaclePhase::Retracting;
+        Length = 0;
+        return ETentaclePhase::Hidden;
+    }
+    if (Blocked)
+    {
+        Approach = FVector::ZeroVector;
+        return ETentaclePhase::Blocked;
+    }
+    if (Distance <= Wrist) return ETentaclePhase::Pursuing;
+    return Complete ? ETentaclePhase::Holding : ETentaclePhase::Wrapping;
+}
+
+void UPursuitTentacleComponent::DrawArm()
+{
+    Surface->SetVisibility(Length >= 0.01f);
+    if (!Surface->IsVisible() || Path.Num() < 2) return;
+    if (Surface->GetMaterial(0) != Skin) Surface->SetMaterial(0, Skin);
+
+    // Keep fine sampling at the moving grip even on a forty metre extension.
+    constexpr int32 Rings = 193, Sides = 12, Stride = Sides + 1;
+    const double Coil = FMath::Max(0., Length - Wrist);
+    const int32 Split = Rings - 1 - FMath::Min(96, FMath::CeilToInt(Coil / 6));
+    const double Lead = Length - Coil;
+    FVector Centers[Rings];
+    int32 Edge = 1;
+    double Start = 0;
+    double Span = FVector::Dist(Path[0], Path[1]);
+    const FTransform Frame = GetComponentTransform();
+    for (int32 I = 0; I < Rings; ++I)
+    {
+        const double At = I <= Split ? Lead * I / Split : Lead + Coil * (I - Split) / (Rings - 1 - Split);
+        while (Edge + 1 < Path.Num() && At > Start + Span)
+        {
+            Start += Span;
+            ++Edge;
+            Span = FVector::Dist(Path[Edge-1], Path[Edge]);
+        }
+        const double T = Span > 0 ? FMath::Clamp((At - Start) / Span, 0., 1.) : 0;
+        Centers[I] = Frame.InverseTransformPosition(FMath::Lerp(Path[Edge-1], Path[Edge], T));
+    }
+
+    TArray<FVector> Vertices, Normals;
+    TArray<FProcMeshTangent> Tangents;
+    TArray<FColor> Colors;
+    TArray<FVector2D> UVs;
+    Vertices.Reserve(Rings * Stride);
+    Normals.Reserve(Rings * Stride);
+    Tangents.Reserve(Rings * Stride);
+    Colors.Reserve(Rings * Stride);
+    UVs.Reserve(Rings * Stride);
+    FVector Axis = FVector::UpVector, Right = FVector::RightVector;
+    const double Time = GetWorld()->GetTimeSeconds();
+    for (int32 I = 0; I < Rings; ++I)
+    {
+        const FVector Along = Centers[FMath::Min(Rings-1, I+1)] - Centers[FMath::Max(0, I-1)];
+        const FVector Direction = Along.GetSafeNormal(UE_SMALL_NUMBER, Axis);
+        Right = FQuat::FindBetweenNormals(Axis, Direction).RotateVector(Right);
+        Axis = Direction;
+        const FVector Up = FVector::CrossProduct(Axis, Right);
+        const double U = double(I) / (Rings - 1);
+        const double Wave = 0.5 + 0.5 * cos(38 * U - 5 * Time);
+        const double Radius = FMath::Max(1.f, Thickness) * (1 - 0.46 * U) *
+            (1 - FMath::SmoothStep(0.94, 1., U)) * (0.92 + 0.08 * Wave);
+        for (int32 J = 0; J <= Sides; ++J)
+        {
+            const double V = double(J) / Sides;
+            const double Angle = V * UE_TWO_PI + 4 * U;
+            const FVector Normal = Right * cos(Angle) + Up * sin(Angle);
+            const bool Ridge = J % 4 == 0;
+            Vertices.Add(Centers[I] + Normal * Radius * (Ridge ? 1.08 : 1.));
+            Normals.Add(Normal);
+            Tangents.Emplace(Axis, false);
+            UVs.Emplace(U, V);
+            Colors.Add(Ridge ? FColor(85 + 155 * Wave, 9 + 36 * Wave, 20, 220) : FColor(12, 3, 18, 0));
+        }
+    }
+
+    if (Surface->GetNumSections() == 0)
+    {
+        TArray<int32> Triangles;
+        for (int32 I = 0; I < Rings-1; ++I)
+            for (int32 J = 0; J < Sides; ++J)
+            {
+                const int32 A = I * Stride + J;
+                const int32 B = A + Stride;
+                Triangles.Append({ A, B, A+1, A+1, B, B+1 });
+            }
+        Surface->CreateMeshSection(0, Vertices, Triangles, Normals, UVs, Colors, Tangents, false);
+    }
+    else
+        Surface->UpdateMeshSection(0, Vertices, Normals, UVs, Colors, Tangents);
+}

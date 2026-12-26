@@ -28,7 +28,13 @@ Choose **Target room** next to the creature preview. The room has its own barbed
 
 The solver works with the two supplied shapes. It aims for a small clearance between the skin and the target. It reserves the same rings for the coils during a hold, so stretching the approach leaves the contact locations fixed relative to the target. It also pushes intersecting chase rings out of the columns and target. Each ring follows a joint, and additional length comes from increasing joint spacing. This deliberately allows extreme growth without thinning the arm to a thread.
 
-The target follows an authored lift. The room does not simulate weight, friction or contact forces. Tight reversals can fold the skin, cross the arm over itself or clip a barb through a nearby surface. The GLB stores poses. A game that needs to chase new targets at runtime must run a solver of its own. The live example is in [pursuit.ts](../web/src/viewers/pursuit.ts).
+The target follows an authored lift. The room does not simulate weight, friction or contact forces. Tight reversals can fold the skin, cross the arm over itself or clip a barb through a nearby surface. The GLB stores poses. The browser solver is in [pursuit.ts](../web/src/viewers/pursuit.ts).
+
+## Live pursuit in Unreal
+
+For a moving player, install the [Supplydrop Tentacles plugin](../unreal/SupplydropTentacles/README.md) into a UE 5.9 project. Place **BP_PlayerSnare** for a trap or parent **Pursuit Tentacle** to a socket on an existing creature. Pass an actor to **Pursue** or call **Follow Player**. Use Target Point actors to bend the route around scenery. **On Phase Changed** tells the game when a wrap finishes or the arm is blocked.
+
+The plugin builds its own deforming arm at runtime. It runs independently of the exported takes and does not replace bones on a generated octopus. Supplydrop’s pack import leaves game code untouched.
 
 ## Using the pack files
 
