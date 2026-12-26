@@ -260,12 +260,14 @@ class LoadedModel:
         free = f". {self.free} GB of video memory were free when it started" if self.free is not None else ""
         raise ModelStopped(f"The {kind} model stopped, usually because the GPU ran out of memory{free}")
 
-    def ask(self, name, on_line=sys.stderr.write, **request):
+    def ask(self, name, on_line=sys.stderr.write, on_retry=None, **request):
         """A model that stops gets one more try with a fresh start, since what filled the GPU is often gone by then. The
         second try makes everything again, so on_line can hear of the same result twice."""
         try:
             self.request(name, on_line, request)
         except ModelStopped as problem:
+            if on_retry:
+                on_retry()
             print(f"{problem}. Trying once more", file=sys.stderr, flush=True)
             if self.beside:
                 self.beside.close()
@@ -451,7 +453,7 @@ def build_heads(kind, cutout, stem, seed, triangles, build):
     triangles = triangles or KINDS[kind]["tris"]
     step("Drawing its head up close")
     kept = heads_of(stem)
-    kept.mkdir()
+    kept.mkdir(exist_ok=True)
     copy_mesh(stem, kept / "body")
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
@@ -479,7 +481,7 @@ def build_heads(kind, cutout, stem, seed, triangles, build):
 def paint_underside(mesh, look):
     step("Painting the underside")
     folder = mesh.parent / "underside"
-    folder.mkdir()
+    folder.mkdir(exist_ok=True)
     tool = [python_of(TRELLIS / "env"), HERE / "underside.py"]
     run(*tool, "view", mesh, folder / "view.png")
     draw("flux2", out=folder, seeds=[0], pose=folder / "view.png", prompts={"painted": (
@@ -512,7 +514,7 @@ def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside
     # clean and deliver expect the mesh inside their output folder. The short name keeps its textures' paths within the
     # 259 characters Windows allows.
     inputs = out / "mesh"
-    inputs.mkdir(parents=True)
+    inputs.mkdir(parents=True, exist_ok=True)
     for file in stem.parent.glob(f"{stem.name}[._]*"):
         if file.suffix != ".glb":
             shutil.copyfile(file, inputs / f"winner{file.name.removeprefix(stem.name)}")
@@ -781,11 +783,18 @@ def motion(out, body, prompt, duration, takes, seed, loop):
         else:
             relay(line)
 
+    def drain_fits():
+        for key, future in list(fits.items()):
+            try:
+                future.result()
+            except Exception:
+                fits.pop(key, None)
+
     loaded.load("kimodo")
     print("phase: generate", flush=True)
     # Takes go on Manny while the next ones are generated: that needs the CPU, not the GPU.
     with ThreadPoolExecutor(takes) as pool:
-        loaded.ask("kimodo", on_line, out=out, prompt=prompt, duration=duration, takes=takes, seed=seed)
+        loaded.ask("kimodo", on_line, on_retry=drain_fits, out=out, prompt=prompt, duration=duration, takes=takes, seed=seed)
         print("phase: fit", flush=True)
         step("Putting it on Manny")
     for done in fits.values():

@@ -395,7 +395,11 @@ def import_metahuman_garment(item):
         mh_sub.assemble_for_preview(character=character)
         actor = mh_sub.spawn_meta_human_actor(character, keep_transient=True)
         sk_comps = actor.get_components_by_class(unreal.SkeletalMeshComponent)
+        if not sk_comps:
+            raise RuntimeError(f"MetaHuman actor for {char_path} has no SkeletalMeshComponent")
         body_comp = next((c for c in sk_comps if "body" in c.get_name().lower()), sk_comps[0])
+        if body_comp.skeletal_mesh_asset is None:
+            raise RuntimeError(f"MetaHuman body component for {char_path} has no skeletal mesh asset")
         target_skel = body_comp.skeletal_mesh_asset.skeleton
     finally:
         if actor is not None:

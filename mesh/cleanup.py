@@ -128,9 +128,14 @@ high.data.shade_smooth()
 for o in list(bpy.context.scene.objects):
     if o is not high:
         bpy.data.objects.remove(o)
+if not len(high.data.vertices):
+    raise ValueError(f"{args.input} has no vertices")
 corners = np.array([v.co[:] for v in high.data.vertices])
 low_c, high_c = corners.min(0), corners.max(0)
-scale = args.size / longest_side(corners) if args.size else args.height / (high_c[2] - low_c[2])
+span = longest_side(corners) if args.size else float(high_c[2] - low_c[2])
+if not np.isfinite(span) or span <= 1e-8:
+    raise ValueError(f"{args.input} has zero size and cannot be normalized")
+scale = (args.size if args.size else args.height) / span
 height = float(high_c[2] - low_c[2]) * scale
 base = Vector(((low_c[0] + high_c[0]) / 2, (low_c[1] + high_c[1]) / 2, low_c[2]))
 fit = Matrix.Diagonal((scale, scale, scale, 1)) @ Matrix.Translation(-base)
