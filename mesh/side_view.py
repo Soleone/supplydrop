@@ -26,12 +26,18 @@ def framing(points, view):
     return (low + high) / 2, (high - low).max() * MARGIN
 
 
-def in_sight(pixels, depth, size):
-    """Which points nothing is clearly in front of. pixels: across and down in a square picture."""
+def nearest(pixels, depth, size):
+    """How far away the surface is at every spot of a square picture, down and across, infinite where there is none.
+    pixels: across and down."""
     across, down = pixels.long().clamp(0, size - 1).T
-    spot = down * size + across
-    nearest = torch.full((size * size,), torch.inf, device=depth.device).scatter_reduce(0, spot, depth, "amin")
-    return depth < nearest[spot] + .03
+    far = torch.full((size * size,), torch.inf, device=depth.device)
+    return far.scatter_reduce(0, down * size + across, depth, "amin").reshape(size, size)
+
+
+def in_sight(pixels, depth, size):
+    """Which points nothing is clearly in front of."""
+    across, down = pixels.long().clamp(0, size - 1).T
+    return depth < nearest(pixels, depth, size)[down, across] + .03
 
 
 def best_view(points, normals, marked):

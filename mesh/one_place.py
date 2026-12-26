@@ -240,8 +240,8 @@ def outward(middle, radius, look, points, normals):
 def reached(marks, look, before, after, points, normals):
     """Which cells of the unit cube change: those in the marks, and what the painter drew past them, pixels that changed and
     hang together with them. That goes up to twice as far out as a mark, and no deeper than it, since the picture doesn't say
-    how deep. Into a body it goes half as deep, or a mark on the back would change the front too. points and normals are the
-    surface of the mesh."""
+    how deep. Into a body it goes half as deep, or a mark on the back would change the front too, and the picture says
+    nothing about what it hides. points and normals are the surface of the mesh."""
     size = 256
     was, now = (cv2.GaussianBlur(np.asarray(cutout.resize((size, size), Image.Resampling.BOX), np.float32) / 255, (0, 0), 1)
                 for cutout in (before, after))
@@ -257,6 +257,7 @@ def reached(marks, look, before, after, points, normals):
     pixels = pixels.long()
     shown = ((pixels >= 0) & (pixels < size)).all(1)
     column, row = pixels.clamp(0, size - 1).T
+    behind = depth - side_view.nearest(*look(points, size), size)[row, column]
     drawn = shown & connected[row, column]
     place = torch.zeros(len(middles), dtype=torch.bool, device=DEVICE)
     for *middle, radius in marks:
@@ -264,7 +265,7 @@ def reached(marks, look, before, after, points, normals):
         away = ((middles - middle) ** 2).sum(1)
         level = (depth - look(middle[None], size)[1]).abs() < radius
         shallow = (middles - middle) @ outward(middle, radius, look, points, normals) > -radius / 2
-        place |= shallow & ((away < radius ** 2) | drawn & level & (away < (2 * radius) ** 2))
+        place |= shallow & ((away < radius ** 2) | drawn & level & (behind < radius / 2) & (away < (2 * radius) ** 2))
     return place.reshape((FINE,) * 3)
 
 
