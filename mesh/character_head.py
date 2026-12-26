@@ -1,6 +1,6 @@
 """Gives a character the head that was built from a close-up of its picture. Hair, hoods, helmets and collars cover most
 necks, so no one height suits as the cut: the seam goes where the old and the new surface agree best. That can be under a
-collar, or around a face whose hood stays. Under long loose hair, or horns wider than the close-up, only the face is new. mesh_trellis.py runs join() on the body and the head.
+collar, or around a face whose hood stays. Under long loose hair only the face is new. Horns wider than the close-up end as they were. mesh_trellis.py runs join() on the body and the head.
 
 usage: python character_head.py closest <crop> <drawing>...    prints which drawing is most like the crop, from 0
        python character_head.py glow <crop> <drawing>    gives the drawing the glowing eyes of the crop
@@ -144,8 +144,9 @@ class Seam:
     """The cheapest cut through the space around the head: free where neither surface is, dearer the further apart the two
     are in place and color. How far a point is on the head's side of it, below 0 on the body's."""
 
-    def __init__(self, surfaces, frame, only_face=False):
-        """surfaces: points, faces and OKLab colors of the body and of the placed head."""
+    def __init__(self, surfaces, frame, only_face=False, wide=False):
+        """surfaces: points, faces and OKLab colors of the body and of the placed head. wide: what is
+        at the sides of the close-up goes on past them, so only the body has all of it."""
         self.only_face = only_face
         size, cells = frame.size, 64
         self.cell = 1.3 * size / cells
@@ -173,7 +174,7 @@ class Seam:
             face = (np.hypot(x / (.13 * size), (z - frame.at(.43)) / (.23 * size)) < 1) & (y < -.08 * size)
         else:
             face = (z > frame.at(.6)) & (around < .3 * size) & (y < -.02 * size)
-        body = ((z < frame.at(.95)) | (around > .55 * size) & (z < frame.at(.425)) | (y > .6 * size)) & ~face
+        body = ((z < frame.at(.95)) | (around > .55 * size) & (z < frame.at(.425)) | (y > .6 * size) | (wide & (abs(x) > .4 * size))) & ~face
         number = np.arange(cost.size).reshape(shape)
         source, sink, most = cost.size, cost.size + 1, 10 ** 7
         links = [(np.full(face.sum(), source), number[face], np.full(face.sum(), most)),
@@ -285,10 +286,10 @@ def join(body, head, body_cutout, head_cutout, whatever_it_costs=False):
     lab, head_lab = tones.oklab(colors), tones.oklab(head_colors)
     surfaces = [(points, faces, lab), (placed, head_faces, head_lab)]
     wide = cut_off(head_cutout)
-    seam = Seam(surfaces, frame, only_face=wide)
-    if seam.cost > MOST and not wide:
+    seam = Seam(surfaces, frame, wide=wide)
+    if seam.cost > MOST:
         print(f"head: a seam for all of it costs {seam.cost}", file=sys.stderr)
-        seam = Seam(surfaces, frame, only_face=True)
+        seam = Seam(surfaces, frame, only_face=True, wide=wide)
     print(f"head: the seam costs {seam.cost}", file=sys.stderr)
     if seam.cost > MOST and not whatever_it_costs:
         return None

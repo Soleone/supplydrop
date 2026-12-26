@@ -66,13 +66,21 @@ with tempfile.TemporaryDirectory() as folder:
     new = (joined[:, 0] == 7) & (made[:, 2] > .8)
     assert new[made[:, 1] < -.05].any() and not new[made[:, 1] > .03].any(), 'a new face, and the hair it had'
 
-    # A helmet with horns that the close-up cuts off keeps them, and gets the new face.
+    # Horns that the close-up cuts off at its sides end as they did on the body.
     character_head.MOST = 2_500_000
     art[300:400] = [150, 110, 90, 255]
     Image.fromarray(art).save(Path(folder) / 'horns.png')
-    made, _, _, joined = character_head.join(body, (points, faces, colors, materials), body_picture, Path(folder) / 'horns.png')[0]
-    new = (joined[:, 0] == 7) & (made[:, 2] > .8)
-    assert new[made[:, 1] < -.05].any() and not new[made[:, 1] > .03].any(), 'the back of the head is still there'
+    points, faces = stacked(man, nose=.02)
+    horns = trimesh.creation.cylinder(radius=.02, height=.4, sections=40).subdivide_to_size(.01)
+    horns.apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, [0, 1, 0]))
+    horns.apply_translation([0, 0, .93])
+    horned = np.concatenate([points, horns.vertices]), np.concatenate([faces, horns.faces + len(points)])
+    seen = (abs(horned[0][horned[1]][:, :, 0]) < .1).all(1)
+    made, _, _, joined = character_head.join((*horned, *skin(horned[0], 0)), close_up(horned[0], horned[1][seen]), body_picture, Path(folder) / 'horns.png')[0]
+    new = joined[:, 0] == 7
+    assert new[(made[:, 1] < -.05) & (made[:, 2] > .88)].any(), 'a new face'
+    ends = abs(made[:, 0]) > .15
+    assert ends.any() and not new[ends].any() and made[:, 0].min() < -.19 and made[:, 0].max() > .19, 'and whole horns'
 
     # A long beak on the old head, where the new one has none.
     points, faces = stacked(man)
