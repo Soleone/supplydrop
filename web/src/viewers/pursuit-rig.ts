@@ -157,8 +157,8 @@ export function makeRig(trial: Trial) {
     prior = new Vector3(),
     rotation = new Quaternion(),
     inverse = new Quaternion();
-  function pose(path: Vector3[], frame: number) {
-    const { centers, length } = solve(trial, path, frame);
+  function pose(path: Vector3[], frame: number, settings = trial) {
+    const { centers, length } = solve(settings, path, frame);
     target.position.copy(path[frame]);
     prior.copy(up);
     rotation.identity();

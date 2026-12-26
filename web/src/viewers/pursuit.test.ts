@@ -1,4 +1,4 @@
-import { Vector3 } from "three";
+import { MathUtils, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 import {
   demo,
@@ -14,7 +14,7 @@ import {
 } from "./pursuit";
 import { makeRig } from "./pursuit-rig";
 
-const wrap: Trial = { mode: "Wrap", shape: "Orb", turns: 2, radius: 0.8 };
+const wrap: Trial = { mode: "Wrap", shape: "Orb", turns: 2, radius: 0.8, weight: 0.7 };
 const chase: Trial = { ...wrap, mode: "Chase" };
 
 test("generate.target-room: contacts stay at fixed points on either moving surface through a lift", () => {
@@ -136,4 +136,29 @@ test("generate.target-room: a square drag becomes a gradual turn on the skin", (
     }
   }
   expect(peak).toBeLessThan(Math.PI / 4);
+});
+
+test("generate.target-room: a weighted arm trails a sideways pull, swings through and settles", () => {
+  const trial = { ...wrap, weight: 1 };
+  const stop = 5 * fps;
+  const parked = demo("Wrap").map(() => new Vector3(1, 2, 0));
+  const pulled = parked.map((p, i) => p.clone().setZ(MathUtils.clamp((i - stop) / 5, -1, 0)));
+  const offset = (frame: number) => {
+    const moving = solve(trial, pulled, frame).centers;
+    const still = solve(trial, parked, frame).centers;
+    expect(moving[0]).toEqual(still[0]);
+    expect(moving.at(-1)!.distanceTo(still.at(-1)!)).toBeLessThan(0.00001);
+    return moving[30].z - still[30].z;
+  };
+  // Seek out of order to check that playback history cannot change a pose.
+  expect(offset(stop + 10)).toBeGreaterThan(0.02);
+  expect(offset(stop)).toBeLessThan(-0.3);
+  expect(Math.abs(offset(stop + 28))).toBeLessThan(0.01);
+  const direct = { ...wrap, weight: 0 };
+  expect(solve(direct, pulled, stop)).toEqual(solve(direct, parked, stop));
+  const { pose, arm, group } = makeRig(direct);
+  pose(parked, stop, trial);
+  group.updateMatrixWorld(true);
+  const middle = arm.skeleton.bones[30].getWorldPosition(new Vector3());
+  expect(middle.y).toBeLessThan(solve(direct, parked, stop).centers[30].y - 0.2);
 });

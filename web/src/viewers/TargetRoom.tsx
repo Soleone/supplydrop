@@ -8,7 +8,13 @@ import { bake } from "./pursuit-rig";
 import { room } from "./pursuit-room";
 
 export default function TargetRoom() {
-  const [trial, setTrial] = useState<Trial>({ mode: "Wrap", shape: "Orb", radius: 0.8, turns: 2 });
+  const [trial, setTrial] = useState<Trial>({
+    mode: "Wrap",
+    shape: "Orb",
+    radius: 0.8,
+    turns: 2,
+    weight: 0.7,
+  });
   const [path, setPath] = useState(() => demo("Wrap"));
   const [frame, setFrame] = useState(fps * 4);
   const [playing, setPlaying] = useState(true);
@@ -184,6 +190,19 @@ export default function TargetRoom() {
         </Button>
       </div>
       <div className="flex flex-wrap items-center gap-2">
+        <div className="w-36">
+          <span className="flex justify-between font-medium">
+            Weight <span className="tabular-nums">{Math.round(trial.weight * 100)}%</span>
+          </span>
+          <Slider
+            aria-label="Motion weight"
+            min={0}
+            max={1}
+            step={0.05}
+            value={[trial.weight]}
+            onValueChange={(v) => setTrial({ ...trial, weight: [v].flat()[0] })}
+          />
+        </div>
         <p className="min-w-48 flex-1 text-xs text-muted-foreground">
           Drag to steer. Shift-drag to change height. Right-drag to orbit. Scroll to zoom.
         </p>

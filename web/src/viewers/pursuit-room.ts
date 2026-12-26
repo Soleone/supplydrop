@@ -166,7 +166,7 @@ export function room(canvas: HTMLCanvasElement) {
         scene.add(rig.group);
         previous = trial;
       }
-      const length = rig.pose(path, frame);
+      const length = rig.pose(path, frame, trial);
       glow.position.copy(path[frame]);
       marker.position.set(path[frame].x, 0.015, path[frame].z);
       marker.scale.setScalar(trial.radius + 0.15);

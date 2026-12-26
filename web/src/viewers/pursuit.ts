@@ -5,6 +5,7 @@ export type Trial = {
   shape: "Orb" | "Canister";
   radius: number;
   turns: number;
+  weight: number;
 };
 
 export const fps = 24;
@@ -178,6 +179,40 @@ function ripple(points: Vector3[], t: number) {
   });
 }
 
+function arcLength(points: Vector3[]) {
+  return points.reduce((sum, p, i) => sum + (i ? p.distanceTo(points[i - 1]) : 0), 0);
+}
+
+// Sum the damped spring response to recent target steps. Replaying only
+// earlier samples makes a scrubbed or exported pose match live playback.
+function weigh(points: Vector3[], path: Vector3[], frame: number, weight: number) {
+  if (!weight) return points;
+  const lag = new Vector3();
+  const delta = new Vector3();
+  for (let i = frame; i > Math.max(0, frame - 1.5 * fps); i--) {
+    const age = (frame - i + 0.5) / fps;
+    const response = Math.exp(-5 * age) * (cos(6 * age) + (5 / 6) * sin(6 * age));
+    lag.addScaledVector(delta.subVectors(path[i - 1], path[i]), response);
+  }
+  lag.clampLength(0, 0.85);
+  const length = arcLength(points);
+  const sag = Math.min(0.46, 0.064 * length);
+  let remaining = 0;
+  // Work backwards from the grip. The pull is strongest a little way
+  // behind the wrist and dies out before it can drag old bends off course.
+  for (let i = points.length - 1; i > 0; i--) {
+    const point = points[i];
+    const step = point.distanceTo(points[i - 1]);
+    const edge = Math.min(remaining, length - remaining);
+    const influence = weight * smoothstep(edge, 0.18, 2.35);
+    const floor = Math.min(point.y, 0.3);
+    point.addScaledVector(lag, influence * (1 - smoothstep(remaining, 2.2, 7)));
+    point.y = Math.max(floor, point.y - sag * influence);
+    remaining += step;
+  }
+  return points;
+}
+
 function chase(path: Vector3[], frame: number, trial: Trial) {
   const t = frame / fps;
   const target = path[frame];
@@ -201,14 +236,15 @@ function chase(path: Vector3[], frame: number, trial: Trial) {
   trail.push(...lead.getPoints(18).slice(1));
   const lag = 1.95 * smoothstep(-t, -7.35, -6.05);
   const pull = smoothstep(t, 10.3, 12);
-  const result = wind(ripple(trail, t), coil, grip, 44, (length) =>
-    MathUtils.lerp(Math.max(0.32, length - lag), 0.32, pull),
+  const result = wind(
+    weigh(ripple(trail, t), path, frame, trial.weight),
+    coil,
+    grip,
+    44,
+    (length) => MathUtils.lerp(Math.max(0.32, length - lag), 0.32, pull),
   );
   clearObstacles(result.centers, target, trial);
-  result.length = result.centers.reduce(
-    (sum, p, i) => sum + (i ? p.distanceTo(result.centers[i - 1]) : 0),
-    0,
-  );
+  result.length = arcLength(result.centers);
   return result;
 }
 
@@ -245,7 +281,9 @@ function helix({ shape, radius }: Trial, target: Vector3, turns: number, start: 
   };
 }
 
-function wrap(trial: Trial, target: Vector3, t: number) {
+function wrap(trial: Trial, path: Vector3[], frame: number) {
+  const target = path[frame];
+  const t = frame / fps;
   const grip = smoothstep(t, 1.6, 4.5) * smoothstep(-t, -10.6, -8.45);
   const coil = helix(trial, target, trial.turns, 0);
   const entry = coil(0);
@@ -259,8 +297,12 @@ function wrap(trial: Trial, target: Vector3, t: number) {
     handle,
     entry,
   ]).getPoints(64);
-  return wind(points, coil, grip, 54 + trial.turns * 18, (length) =>
-    MathUtils.lerp(restLength, length, fly),
+  return wind(
+    weigh(points, path, frame, trial.weight),
+    coil,
+    grip,
+    54 + trial.turns * 18,
+    (length) => MathUtils.lerp(restLength, length, fly),
   );
 }
 
@@ -271,7 +313,7 @@ function wind(
   links: number,
   reach: (length: number) => number,
 ) {
-  const length = points.reduce((sum, p, i) => sum + (i ? p.distanceTo(points[i - 1]) : 0), 0);
+  const length = arcLength(points);
   if (grip > 0) {
     const n = Math.ceil(grip * links * 3);
     for (let i = 1; i <= n; i++) points.push(coil((grip * i) / n));
@@ -283,7 +325,7 @@ function wind(
 }
 
 export function solve(trial: Trial, path: Vector3[], frame: number) {
-  return trial.mode === "Wrap" ? wrap(trial, path[frame], frame / fps) : chase(path, frame, trial);
+  return trial.mode === "Wrap" ? wrap(trial, path, frame) : chase(path, frame, trial);
 }
 
 export function thickness(u: number) {
