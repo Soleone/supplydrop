@@ -117,6 +117,15 @@ Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_tones_test.py`.
 from straight below, FLUX.2 klein paints over it, and the result goes back onto the high-poly's vertex colors before
 baking. The master keeps the painted surface.
 
+`open_lid.py` turns a finished closed chest into one that opens, in a few seconds and without the GPU:
+`$MESH_MODELS/blender -b --python mesh/open_lid.py -- chest.glb out_dir`. Asked for a lid alone, the mesh models often made a
+whole small chest, and lid and body never had the same proportions. Cut from one chest they fit exactly, also under a new
+skin. It finds the seam and the side with the lock itself (`--seam .6` and `--front=-x` override it), gives both parts walls, a
+rim and an inside in the chest's own wood, and puts the lid's origin on the hinge. The GLB has a clip that opens it. The JSON
+beside it has the hinge and its limits, the inside, where hands lift the lid and hulls for physics. `crossing` is how deep
+the lid cuts into the body on its way: up to 1 cm where the lid sticks out at the back is normal. Not in the app yet. Test
+it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_open_lid_test.py`.
+
 Use Browse or `fetch` to import into Unreal. Dragging the FBX directly into Interchange treats roughness as
 shininess and leaves metallic disconnected. `unreal/import_generated.py` instead puts every import on
 one two-sided material per project, `Generated/M_Generated`, whose texture parameters, `GlowStrength` and switches the
