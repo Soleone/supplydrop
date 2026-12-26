@@ -7,7 +7,7 @@
 UENUM(BlueprintType)
 enum class ETentaclePhase : uint8
 {
-    Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting, Guarding
+    Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting, Guarding, Reached
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTentaclePhaseChanged, ETentaclePhase, Phase, AActor*, Target);
@@ -65,13 +65,29 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="0", Units="cm"))
     float TrailLength = 1200;
 
-    /** Vertical travelling wave along the approach. The mount and coil stay pinned. */
+    /** Preferred radius of a turn. Short adjacent spans limit the available space. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="1", Units="cm"))
+    float BendRadius = 180;
+
+    /** Travelling wave amplitude. Zero leaves the route still. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="0", Units="cm"))
     float WaveHeight = 12;
+
+    /** Horizontal motion relative to Wave Height. Zero keeps the wave vertical. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="0", ClampMax="1"))
+    float WaveSpread = 0.8f;
+
+    /** Offset the motion of arms sharing a socket or moving together. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(Units="deg"))
+    float WavePhase = 0;
 
     /** Stop at geometry blocking Visibility. The host and target are ignored. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route")
     bool bCheckObstacles = true;
+
+    /** Turn off to reach the target point in 3D without winding around it. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Grip")
+    bool bWrapTarget = true;
 
     /** Zero uses the target's sphere or capsule, or 40 cm for other actors. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Grip", meta=(ClampMin="0", Units="cm"))
@@ -128,6 +144,8 @@ private:
     double Wrist = 0;
 
     void SetTarget(AActor* Actor);
+    void ShapeApproach(TArray<FVector>& Knots);
+    void ApplyWave(double Total);
     double BuildRoute(double Step, double Width);
     ETentaclePhase Advance(double Step);
     void DrawArm();

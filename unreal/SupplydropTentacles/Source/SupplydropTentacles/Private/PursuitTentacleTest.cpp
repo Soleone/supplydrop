@@ -129,4 +129,104 @@ bool FTentacleTest::RunTest(const FString&)
     Host->Destroy();
     return true;
 }
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FTentacleCurveTest, "Supplydrop.Tentacles.SpatialReach",
+    EAutomationTestFlags::ClientContext | EAutomationTestFlags::EngineFilter)
+
+bool FTentacleCurveTest::RunTest(const FString&)
+{
+    UWorld* World = nullptr;
+    for (const auto& Context : GEngine->GetWorldContexts())
+        if (Context.WorldType == EWorldType::Game) World = Context.World();
+    if (!TestNotNull(TEXT("Run in game mode"), World)) return false;
+
+    const FVector Root(0, 0, 16000);
+    auto MakePoint = [World](FVector P)
+    {
+        auto* Actor = World->SpawnActor<AActor>();
+        Actor->SetRootComponent(NewObject<USceneComponent>(Actor));
+        Actor->GetRootComponent()->RegisterComponent();
+        Actor->SetActorLocation(P);
+        return Actor;
+    };
+    auto* Host = MakePoint(Root);
+    auto* Arm = NewObject<UPursuitTentacleComponent>(Host);
+    Arm->SetupAttachment(Host->GetRootComponent());
+    Arm->RegisterComponent();
+    Arm->bWrapTarget = false;
+    Arm->TrailLength = 0;
+    Arm->WaveHeight = 0;
+    Arm->BendRadius = 150;
+    const FVector Corner = Root + FVector(650, 0, 72);
+    const FVector Slope(0, 0.8, 0.6);
+    auto* Guide = MakePoint(Corner);
+    auto* Goal = MakePoint(Corner + Slope * 900);
+    Arm->Guides = {Guide, Guide};
+    Arm->Pursue(Goal);
+    auto Step = [Arm](float Seconds)
+    {
+        static_cast<UActorComponent*>(Arm)->TickComponent(Seconds, LEVELTICK_All, &Arm->PrimaryComponentTick);
+    };
+    Step(3);
+    TestTrue(TEXT("Free tip reaches a point in space"), Arm->Phase == ETentaclePhase::Reached &&
+        Arm->GetTipLocation().Equals(Goal->GetActorLocation(), 0.01));
+
+    // Measure the actual skin across a right angle tilted away from the floor.
+    auto* Mesh = Host->FindComponentByClass<UProceduralMeshComponent>();
+    if (TestNotNull(TEXT("Reach skin"), Mesh) && TestNotNull(TEXT("Rings"), Mesh->GetProcMeshSection(0)))
+    {
+        auto Ring = [Mesh](int32 I)
+        {
+            const auto& V = Mesh->GetProcMeshSection(0)->ProcVertexBuffer;
+            return Mesh->GetComponentTransform().TransformPosition((V[13*I+1].Position + V[13*I+7].Position) * 0.5);
+        };
+        const FVector Center = Corner + (Slope - FVector::ForwardVector) * Arm->BendRadius;
+        int32 Samples = 0;
+        double Error = 0;
+        for (int32 I = 0; I < 193; ++I)
+        {
+            const FVector Offset = Ring(I) - Center;
+            if (Offset.X <= 0 || FVector::DotProduct(Offset, Slope) >= 0) continue;
+            Error = FMath::Max(Error, FMath::Abs(Offset.Size() - Arm->BendRadius));
+            ++Samples;
+        }
+        TestTrue(TEXT("Quarter circle follows chosen radius within half a centimetre"), Samples > 20 && Error < 0.5);
+
+        Arm->WaveHeight = 35;
+        Step(0.2f);
+        FBox Travel(ForceInit);
+        for (int32 I = 0; I < 8; ++I)
+        {
+            Arm->WavePhase = I * 45;
+            Step(0.2f);
+            Travel += Ring(85);
+        }
+        TestTrue(TEXT("Body waves in three axes"), Travel.GetSize().GetMin() > 5);
+        TestTrue(TEXT("Wave keeps both endpoints pinned"), Ring(0).Equals(Root, 0.01) &&
+            Ring(192).Equals(Goal->GetActorLocation(), 0.01));
+        const double Length = Arm->Length;
+        Goal->AddActorWorldOffset(FVector(-200, 310, 240));
+        Step(0.1f);
+        TestTrue(TEXT("Moving goal draws out the waving arm at its extension speed"),
+            Arm->Phase == ETentaclePhase::Pursuing && FMath::IsNearlyEqual(Arm->Length - Length, 80., 0.01));
+    }
+    auto* Floor = World->SpawnActor<AActor>();
+    auto* Box = NewObject<UBoxComponent>(Floor);
+    Floor->SetRootComponent(Box);
+    Box->SetBoxExtent(FVector(500, 500, 20));
+    Box->SetCollisionProfileName(TEXT("BlockAll"));
+    Box->RegisterComponent();
+    Floor->SetActorLocation(Root - FVector(0, 0, 20));
+    Arm->Thickness = 45;
+    Arm->Guides.Reset();
+    Goal->SetActorLocation(Root + FVector(0, 0, 1100));
+    Step(3);
+    TestTrue(TEXT("Thick arm clears a flush socket during a vertical reach"),
+        Arm->Phase == ETentaclePhase::Reached && Arm->GetTipLocation().Equals(Goal->GetActorLocation(), 0.01));
+    Floor->Destroy();
+    Goal->Destroy();
+    Guide->Destroy();
+    Host->Destroy();
+    return true;
+}
 #endif

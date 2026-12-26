@@ -44,6 +44,12 @@ Choose one targeting policy on that component.
 
 For several arms, use a separate component per socket. Give them distinct guides and height offsets. Stagger their attack events. A player-controlled host should pursue enemies explicitly, as the arm ignores its own owner.
 
+## Animate a free reach
+
+To draw a shape in the air, turn off **Wrap Target** on a Pursuit Tentacle and set **Trail Length** to 0. Call **Pursue** once with a movable Target Point. Animate the point and optional **Guides** in Sequencer or Blueprint. The tip follows the point plus **Target Offset** on all three axes. It reports **Reached** on arrival and resumes **Pursuing** when the point moves beyond its current reach. It can shorten as a point comes closer. For a floating gesture, use a marker without collision.
+
+For four arms opening together, give each a different point, move them outward at different heights and offset **Wave Phase** by 90° per arm. Try **Speed** 525, **Bend Radius** 260, **Wave Height** 49 and **Wave Spread** 1. Aim each socket out toward its first bend. Leave room for the moving skin around obstacles.
+
 ## Direct the performance
 
 | Control | Effect |
@@ -51,7 +57,9 @@ For several arms, use a separate component per socket. Give them distinct guides
 | Guides | Add Target Point actors to the level, then assign them in order from socket to victim on the instance. Move a guide during play to pull a bend through the scene. Corners are rounded, so leave room around the inside edge. |
 | Trail Length | The arm follows recent pawn positions after the last guide. Zero aims directly. Up to 64 samples spaced at least 40 cm apart are kept. |
 | Speed / Max Length | Extension and withdrawal speed in cm/s and total reach including the coil. Moving the root or a guide reshapes the route. Once winding begins, moving the target carries the grip with it within the length budget. |
-| Wave Height | Vertical travel in the approach. Zero keeps the route still. The wave fades at the socket and coil. |
+| Bend Radius | Preferred circular turn radius in cm, including turns in tilted planes. Short spans limit the radius. Spread adjacent guides apart for broader turns. Avoid doubling back along the same line. |
+| Wave Height | Amplitude in cm of the travelling wave. Zero leaves the route still. The wave fades at the socket, grip, free tip destination and straight guard span. |
+| Wave Spread / Wave Phase | Spread adds side-to-side and forward motion to the vertical wave. Set it to zero for vertical waves alone. Phase shifts the wave in degrees. |
 | Check Obstacles | Visibility sphere sweeps stop at blocking geometry, excluding the host and victim. **Blocked** also signals exhausted reach. Move guides or increase reach to let pursuit resume. |
 | Grip Radius / Target Offset | Zero fits a sphere root or capsule, with a 40 cm cylinder for other actors. A positive override always uses a cylinder. Offset is relative to actor location along world axes. Raise Z for an actor with its pivot at its feet. |
 | Thickness / Turns | Base radius and 0.5 to 3 turns around the vertical axis. Check height clearance for a short target. |

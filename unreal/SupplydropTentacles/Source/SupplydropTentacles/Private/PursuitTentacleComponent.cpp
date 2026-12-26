@@ -163,48 +163,107 @@ void UPursuitTentacleComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     }
 }
 
-namespace
+void UPursuitTentacleComponent::ShapeApproach(TArray<FVector>& Knots)
 {
-    // Round abrupt changes at guides and old pawn positions, keeping both ends fixed.
-    void RoundRoute(TArray<FVector>& Route, const TArray<FVector>& Knots)
+    // Drop duplicate guides and merge straight trail samples so a run of
+    // short steps can contribute its full length to a wide turn.
+    int32 N = 1;
+    for (int32 I = 1; I < Knots.Num(); ++I)
     {
-        Route.Reset();
-        Route.Add(Knots[0]);
-        for (int32 I = 1; I + 1 < Knots.Num(); ++I)
+        const FVector P = Knots[I];
+        if (P.Equals(Knots[N-1], 0.01)) continue;
+        if (N > 1 && FVector::DotProduct((P - Knots[N-1]).GetSafeNormal(),
+            (Knots[N-1] - Knots[N-2]).GetSafeNormal()) > 0.99999) --N;
+        Knots[N++] = P;
+    }
+
+    Path.Reset();
+    Path.Add(Knots[0]);
+    double Total = 0;
+    auto LineTo = [&](const FVector& End)
+    {
+        const FVector Start = Path.Last();
+        const double Distance = FVector::Dist(Start, End);
+        if (Distance < 0.001) return;
+        // Long straight sections also need samples for the travelling wave.
+        const int32 Steps = WaveHeight > 0 ? FMath::Clamp(FMath::CeilToInt(Distance / 28), 1, 256) : 1;
+        for (int32 I = 1; I <= Steps; ++I)
+            Path.Add(FMath::Lerp(Start, End, double(I) / Steps));
+        Total += Distance;
+    };
+    for (int32 I = 1; I + 1 < N; ++I)
+    {
+        const FVector Corner = Knots[I];
+        const FVector In = Corner - Knots[I-1], Out = Knots[I+1] - Corner;
+        const FVector U = In.GetSafeNormal(), V = Out.GetSafeNormal();
+        const double Angle = FMath::Acos(FVector::DotProduct(U, V));
+        // A circular fillet touches both legs at the same distance from the
+        // corner. Share each inner leg with its neighbour. Keep the mount clear.
+        const double Tangent = tan(Angle * 0.5);
+        const double Before = I == 1 ? In.Size() - Thickness - 2 : In.Size() * 0.49;
+        const double After = Out.Size() * (I == N-2 ? 0.99 : 0.49);
+        const double Trim = FMath::Min3(Before, After, Tangent * FMath::Max(1.f, BendRadius));
+        if (Trim < 0.01 || Angle > UE_DOUBLE_PI - 0.001)
         {
-            const FVector A = Knots[I] + (Knots[I-1] - Knots[I]) * 0.45;
-            const FVector B = Knots[I] + (Knots[I+1] - Knots[I]) * 0.45;
-            const double Span = FVector::Dist(A, Knots[I]) + FVector::Dist(Knots[I], B);
-            const int32 Steps = FMath::Clamp(FMath::CeilToInt(Span / 50), 2, 32);
-            for (int32 J = 0; J <= Steps; ++J)
-            {
-                const double T = double(J) / Steps;
-                Route.Add(A * FMath::Square(1-T) + Knots[I] * (2*T*(1-T)) + B * (T*T));
-            }
+            LineTo(Corner);
+            continue;
         }
-        Route.Add(Knots.Last());
+        const FVector Begin = Corner - U * Trim;
+        LineTo(Begin);
+        const FVector Normal = FVector::CrossProduct(U, V).GetSafeNormal();
+        const FVector Radius = FVector::CrossProduct(U, Normal) * (Trim / Tangent);
+        const int32 Steps = FMath::CeilToInt(Angle / 0.105);
+        for (int32 J = 1; J <= Steps; ++J)
+            LineTo(Begin + FQuat(Normal, Angle * J / Steps).RotateVector(Radius) - Radius);
+    }
+    LineTo(Knots[N-1]);
+
+    ApplyWave(Total);
+}
+
+void UPursuitTentacleComponent::ApplyWave(double Total)
+{
+    Wrist = Total;
+    if (WaveHeight <= 0) return;
+    Wrist = 0;
+    double Along = 0;
+    FVector Previous = Path[0];
+    const double Offset = FMath::DegreesToRadians(WavePhase);
+    const double Time = GetWorld()->GetTimeSeconds();
+    const double Spread = FMath::Clamp(WaveSpread, 0.f, 1.f);
+    for (int32 I = 1; I < Path.Num(); ++I)
+    {
+        Along += FVector::Dist(Previous, Path[I]);
+        Previous = Path[I];
+        if (I + 1 < Path.Num())
+        {
+            const double Fade = FMath::SmoothStep(35., 330., FMath::Min(Along, Total - Along));
+            const double A = Along / 135 - 3 * Time + Offset;
+            Path[I] += FVector(Spread * cos(A), Spread * sin(Along / 185 - 2.2 * Time + Offset), sin(A)) * (WaveHeight * Fade);
+        }
+        Wrist += FVector::Dist(Path[I-1], Path[I]);
     }
 }
 
 double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
 {
     const FVector Root = GetComponentLocation();
-    TArray<FVector> Knots{ Root, Root + GetUpVector() * (4 * Width) };
+    TArray<FVector> Knots{ Root, Root + GetUpVector() * (6 * Width) };
     for (AActor* Guide : Guides)
         if (IsValid(Guide)) Knots.Add(Guide->GetActorLocation());
 
     if (bGuardingLane)
     {
         const FVector Axis = (LaneEnd - LaneStart).GetSafeNormal();
-        const double Bend = FMath::Min(Width * 5, FVector::Dist(Knots.Last(), LaneStart) * 0.45);
+        const double Bend = FMath::Min(FMath::Max(5 * Width, double(BendRadius)), FVector::Dist(Knots.Last(), LaneStart) * 0.65);
         Knots.Add(LaneStart - Axis * Bend);
         Knots.Add(LaneStart);
-        RoundRoute(Path, Knots);
+        const double PreviousWrist = Wrist;
+        ShapeApproach(Knots);
         Path.Add(LaneEnd);
-        Wrist = 0;
-        for (int32 I = 1; I + 1 < Path.Num(); ++I)
-            Wrist += FVector::Dist(Path[I-1], Path[I]);
-        return FMath::Min(Length + Step, FMath::Max(1.f, MaxLength));
+        // A wave in the body must not switch collision off on a deployed lane.
+        const double Growth = Length + Step + (Phase == ETentaclePhase::Guarding && Length > 0 ? Wrist - PreviousWrist : 0);
+        return FMath::Min(Growth, FMath::Max(1.f, MaxLength));
     }
 
     const FVector Center = Target->GetActorLocation() + TargetOffset;
@@ -215,6 +274,7 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
     else if (GripRadius <= 0 && Capsule) Radius = Capsule->GetScaledCapsuleRadius();
     Radius += Width * 0.8;
     // Freeze the approach once winding starts. Turning the pawn cannot spin the coil.
+    if (!bWrapTarget) Approach = FVector::ZeroVector;
     if (Approach.IsZero())
     {
         if (Trail.IsEmpty() || FVector::Dist(Trail.Last(), Center) >= 40)
@@ -231,8 +291,14 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
     }
     int32 Used = Trail.Num();
     if (Approach.IsZero())
-        while (Used > 0 && FVector::Dist2D(Trail[Used-1], Center) < Radius + 80) --Used;
+        while (Used > 0 && FVector::Dist(Trail[Used-1], Center) < (bWrapTarget ? Radius + 80 : 80)) --Used;
     Knots.Append(Trail.GetData(), Used);
+    if (!bWrapTarget)
+    {
+        Knots.Add(Center);
+        ShapeApproach(Knots);
+        return FMath::Min(Length + Step, FMath::Max(1.f, MaxLength));
+    }
     const FVector Delta = (Center - Knots.Last()).GetSafeNormal2D();
     const FVector Heading = !Approach.IsZero() ? Approach : Delta.IsZero() ? FVector::ForwardVector : Delta;
     const FVector Side = FVector::CrossProduct(Heading, FVector::UpVector);
@@ -247,34 +313,17 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
         return Center + R * (Side * cos(Angle) + Heading * sin(Angle)) + FVector::UpVector * Z;
     };
     const FVector Entry = CoilPoint(0);
-    Knots.Add(Entry - Heading * FMath::Min(Radius * 1.5, FVector::Dist(Knots.Last(), Entry) * 0.45));
+    const FVector EntryTangent = (CoilPoint(0.001) - Entry).GetSafeNormal();
+    Knots.Add(Entry - EntryTangent * FMath::Min(Radius * 1.5, FVector::Dist(Knots.Last(), Entry) * 0.45));
     Knots.Add(Entry);
-    RoundRoute(Path, Knots);
-    const int32 Start = Path.Num() - 1;
+    const double PreviousWrist = Wrist;
+    ShapeApproach(Knots);
     const int32 Segments = FMath::CeilToInt(24 * Count);
     for (int32 I = 1; I <= Segments; ++I)
         Path.Add(CoilPoint(double(I) / Segments));
 
-    if (WaveHeight > 0)
-    {
-        double Along = 0;
-        FVector Previous = Root;
-        for (int32 I = 1; I < Start; ++I)
-        {
-            Along += FVector::Dist(Previous, Path[I]);
-            Previous = Path[I];
-            const double Edge = FMath::Min(Along, FVector::Dist(Path[I], Entry));
-            const double Fade = FMath::SmoothStep(60., 350., Edge);
-            Path[I].Z += WaveHeight * Fade * sin(Along / 135 - 3 * GetWorld()->GetTimeSeconds());
-        }
-    }
-
-    double NewWrist = 0;
-    for (int32 I = 1; I <= Start; ++I)
-        NewWrist += FVector::Dist(Path[I-1], Path[I]);
     // A moving victim carries the already wound part of the arm with it.
-    const double Growth = Length + Step + (Approach.IsZero() ? 0 : NewWrist - Wrist);
-    Wrist = NewWrist;
+    const double Growth = Length + Step + (Approach.IsZero() ? 0 : Wrist - PreviousWrist);
     const double Budget = FMath::Min(Growth, FMath::Max(1.f, MaxLength));
     if (Budget > Wrist)
     {
@@ -305,8 +354,9 @@ ETentaclePhase UPursuitTentacleComponent::Advance(double Step)
         const bool Cut = Segment > Available + 0.001;
         if (Cut) Path[I] = A + (B - A).GetSafeNormal() * Available;
 
-        // The socket can be flush with a floor. Start the first sweep outside it.
-        const FVector From = I == 1 ? A + (Path[I] - A).GetClampedToMaxSize(Width + 1) : A;
+        // The mount clearance can span several wave samples on a thick arm.
+        const double Skip = Width + 1 - Distance;
+        const FVector From = Skip > 0 ? A + (Path[I] - A).GetClampedToMaxSize(Skip) : A;
         FHitResult Hit;
         if (Target && bCheckObstacles && !From.Equals(Path[I]) &&
             GetWorld()->SweepSingleByChannel(Hit, From, Path[I], FQuat::Identity, ECC_Visibility,
@@ -337,6 +387,7 @@ ETentaclePhase UPursuitTentacleComponent::Advance(double Step)
         return ETentaclePhase::Blocked;
     }
     if (bGuardingLane) return Complete ? ETentaclePhase::Guarding : ETentaclePhase::Pursuing;
+    if (!bWrapTarget) return Complete ? ETentaclePhase::Reached : ETentaclePhase::Pursuing;
     if (Distance <= Wrist) return ETentaclePhase::Pursuing;
     return Complete ? ETentaclePhase::Holding : ETentaclePhase::Wrapping;
 }
