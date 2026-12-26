@@ -713,7 +713,7 @@ export function serve(db, previewDir, port, embedder, fetching, importing, sound
     });
   });
   return new Promise((done, fail) => {
-    server.once('error', fail).listen(port, '127.0.0.1', () => {
+    server.once('error', fail).listen(port, '127.0.0.1', async () => {
       try {
         if (process.env.SUPPLYDROP_PROFILE_IMPORT === '1') profileServer(server);
         meshes?.resume();
@@ -726,7 +726,7 @@ export function serve(db, previewDir, port, embedder, fetching, importing, sound
               finally { lock.close(); }
             } catch (error) { console.error(`supplydrop: could not clean the fetch cache: ${error.message}`); }
           };
-          void prune(true);
+          await Promise.race([prune(true), new Promise(resolve => setTimeout(resolve, 5_000).unref())]);
           const timer = setInterval(() => void prune(), 15 * 60_000).unref();
           server.once('close', () => clearInterval(timer));
         }
