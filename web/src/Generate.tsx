@@ -56,11 +56,14 @@ export function Generate({
   // Motion and Sound keep the last mesh form mounted.
   const [kind, setKind] = useState<MeshKind>("prop");
   if (tab !== "motion" && tab !== "sound" && tab !== kind) setKind(tab);
+  const showingAsset = Boolean(asset && tab === kind);
   return (
     <main hidden={!visible} className="mx-auto w-full max-w-screen-2xl flex-1 p-4">
       <Tabs value={tab} onValueChange={(next) => onPlace({ tab: next as GeneratePlace["tab"] })}>
         <div
-          className={asset ? "hidden" : "mb-4 flex flex-wrap items-center justify-between gap-3"}
+          className={
+            showingAsset ? "hidden" : "mb-4 flex flex-wrap items-center justify-between gap-3"
+          }
         >
           <TabsList aria-label="What to generate">
             <TabsTrigger value="prop">Prop</TabsTrigger>
@@ -89,7 +92,7 @@ export function Generate({
         <TabsContent value={kind} keepMounted>
           <GenerateMesh
             kind={kind}
-            visible={visible}
+            visible={visible && tab === kind}
             asset={asset}
             onAsset={(id) => onPlace({ asset: id })}
             library={library}

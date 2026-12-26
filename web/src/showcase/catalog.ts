@@ -69,7 +69,7 @@ export function createShowcase(
     fields: {
       name: words(row.name),
       source: words(
-        `${row.pack} ${row.kind} ${(row.metadata.generated as { prompt: string }).prompt}`,
+        `${row.pack} ${row.kind} ${(row.metadata.generated as { prompt?: string } | undefined)?.prompt ?? ""}`,
       ),
     },
   }));
@@ -90,11 +90,26 @@ export function createShowcase(
     ...new Set(assets.flatMap(({ asset }) => asset.labels.map(({ label }) => label))),
   ];
 
-  const saved = localStorage.getItem(LISTS_KEY);
-  const lists = new Map<string, { pack: string; path: string }[]>(
-    saved ? JSON.parse(saved) : [["favorites", []]],
-  );
-  const saveLists = () => localStorage.setItem(LISTS_KEY, JSON.stringify([...lists]));
+  const loadSavedLists = (): [string, { pack: string; path: string }[]][] => {
+    try {
+      const saved = localStorage.getItem(LISTS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // Ignore corrupt or restricted storage and start with default favorites.
+    }
+    return [["favorites", []]];
+  };
+  const lists = new Map<string, { pack: string; path: string }[]>(loadSavedLists());
+  const saveLists = () => {
+    try {
+      localStorage.setItem(LISTS_KEY, JSON.stringify([...lists]));
+    } catch {
+      // Storage may be unavailable in private browsing or embedded frames.
+    }
+  };
   const listed = (list: string, { pack, path }: { pack: string; path: string }) =>
     lists.get(list)?.some((entry) => entry.pack === pack && entry.path === path) ?? false;
   const pickLists = (): PickList[] =>
@@ -184,8 +199,10 @@ export function createShowcase(
     if (entry.asset.kind !== "animation")
       return { model: file(entry, "model"), animation: null, mesh: null, materials: {} };
     const { fits } = fitting(entry);
-    const { pack, path, name } =
-      fits.find((fit) => `${fit.pack}\n${fit.path}` === chosen) ?? fits[0];
+    const chosenFit = fits.find((fit) => `${fit.pack}\n${fit.path}` === chosen) ?? fits[0];
+    if (!chosenFit)
+      return { model: null, animation: file(entry, "animation"), mesh: null, materials: {} };
+    const { pack, path, name } = chosenFit;
     const mesh = find(new URLSearchParams({ pack, path }));
     return {
       model: file(mesh, "model"),
@@ -290,7 +307,10 @@ let showcase: Promise<ReturnType<typeof createShowcase>> | undefined;
 
 export async function showcaseRequest(path: string, body?: unknown) {
   showcase ??= fetch(`${LIBRARY}catalog.json`)
-    .then((response) => response.json())
+    .then((response) => {
+      if (!response.ok) throw new Error(`Could not load demo catalog (${response.status})`);
+      return response.json();
+    })
     .then(
       ({
         assets,
@@ -301,6 +321,10 @@ export async function showcaseRequest(path: string, body?: unknown) {
         examples: ReplayRun[];
         project: ShowcaseProject;
       }) => createShowcase(assets, examples, project, LIBRARY),
-    );
+    )
+    .catch((error) => {
+      showcase = undefined;
+      throw error;
+    });
   return (await showcase)(path, body);
 }

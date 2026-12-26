@@ -37,17 +37,28 @@ export function ProjectsDialog({
 }) {
   const [path, setPath] = useState("");
   const [error, setError] = useState("");
+  const [pending, setPending] = useState(false);
   const change = async (what: { add: string } | { remove: string }) => {
+    if (pending) return;
+    setPending(true);
     try {
       onChange(await changeProjects(what));
       setPath("");
       setError("");
     } catch (failed) {
       setError((failed as Error).message);
+    } finally {
+      setPending(false);
     }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setError("");
+        onOpenChange(next);
+      }}
+    >
       <AnchoredDialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Projects</DialogTitle>
@@ -69,7 +80,11 @@ export function ProjectsDialog({
                 </span>
                 <span className="text-xs break-all text-muted-foreground">{project.file}</span>
               </div>
-              <Button variant="ghost" onClick={() => void change({ remove: project.name })}>
+              <Button
+                variant="ghost"
+                disabled={pending}
+                onClick={() => void change({ remove: project.name })}
+              >
                 Remove
               </Button>
             </li>
@@ -87,7 +102,9 @@ export function ProjectsDialog({
             value={path}
             onChange={(event) => setPath(event.target.value)}
           />
-          <Button type="submit">Add</Button>
+          <Button type="submit" disabled={pending}>
+            Add
+          </Button>
         </form>
         {error && <p className="text-destructive">{error}</p>}
       </AnchoredDialogContent>
@@ -116,7 +133,9 @@ export function AddDialog({
     nanite?: Nanite;
     closed?: boolean;
   }>();
+  const [starting, setStarting] = useState(false);
   useEffect(() => {
+    setStarting(false);
     if (!target) return;
     let current = true;
     planFetch(target).then(
@@ -136,12 +155,17 @@ export function AddDialog({
       ? "Update in Unreal"
       : "Add to project";
   const start = async () => {
-    if (!target) return;
+    if (!target || starting) return;
+    setStarting(true);
     try {
       await startFetch({ ...target, nanite: shown?.nanite, update: review?.token });
       onStarted();
     } catch (failed) {
-      setPlan({ target, error: (failed as Error).message });
+      setPlan((prev) =>
+        prev?.target === target ? { ...prev, error: (failed as Error).message } : prev,
+      );
+    } finally {
+      setStarting(false);
     }
   };
   return (
@@ -257,8 +281,8 @@ export function AddDialog({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={blocked || !canApply} onClick={() => void start()}>
-            {action}
+          <Button disabled={blocked || !canApply || starting} onClick={() => void start()}>
+            {starting ? "Starting…" : action}
           </Button>
         </DialogFooter>
       </AnchoredDialogContent>

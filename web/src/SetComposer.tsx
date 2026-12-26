@@ -60,6 +60,7 @@ export function SetComposer({
     if (made.style) setStyle(made.style);
   };
   const make = async () => {
+    if (!pack.packs) return;
     const target = await pack.resolve();
     // One that has started leaves the list, so after an error only the others are asked for again.
     for (const { glows: _, ...asset } of assets) {
@@ -209,7 +210,7 @@ export function SetComposer({
             />
             <PackField choice={pack} />
             <div className="flex flex-col gap-2">
-              <Button type="submit" size="lg">
+              <Button type="submit" size="lg" disabled={!pack.packs}>
                 {working
                   ? "Starting…"
                   : `Make ${assets.length} ${kind}${assets.length > 1 ? "s" : ""}`}

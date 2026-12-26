@@ -184,3 +184,15 @@ test("showcase.isolated: what needs a computer behind it is not answered", () =>
   expect(() => request("/api/setup")).toThrow("Unavailable in the demo");
   expect(() => request("/api/import/start", {})).toThrow("Unavailable in the demo");
 });
+
+test("showcase.inspect: corrupt localStorage and unmatched animations do not crash", () => {
+  localStorage.setItem("showcaseLists", "{not-json");
+  const soloClip = row("Movement", "idle_1", "animation", "standing idle", "ue5");
+  const { request } = open([soloClip]);
+  const catalog = request("/api/packs") as Catalog;
+  expect(catalog.lists).toEqual([{ list: "favorites", assets: 0 }]);
+  const clipScene = request(`/api/scene?${at(soloClip)}`) as Scene;
+  expect(clipScene.mesh).toBeNull();
+  expect(clipScene.model).toBeNull();
+  expect(clipScene.animation).toContain("idle_1.glb");
+});

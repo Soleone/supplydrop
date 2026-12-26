@@ -457,14 +457,18 @@ export function App() {
           clip: character?.clip ?? null,
           side: character?.side ?? "model",
         });
-      const { mesh } = await loadScene(asset, character ? assetKey(character.asset) : lastMesh());
-      const { pack, path } = asset;
-      if (mesh)
-        return showCharacter({
-          asset: await loadAsset(mesh.pack, mesh.path),
-          clip: { pack, path },
-          side: "animations",
-        });
+      try {
+        const { mesh } = await loadScene(asset, character ? assetKey(character.asset) : lastMesh());
+        const { pack, path } = asset;
+        if (mesh)
+          return showCharacter({
+            asset: await loadAsset(mesh.pack, mesh.path),
+            clip: { pack, path },
+            side: "animations",
+          });
+      } catch {
+        // Fall through to the standard detail dialog if the character scene fails to load.
+      }
     }
     setOpenedFrom(from);
     setOpen(asset);
@@ -628,8 +632,10 @@ export function App() {
     setPicked((now) => new Set(add ? [...now, key] : [...now].filter((other) => other !== key)));
     try {
       await setPick(list, asset, add);
+    } catch {
+      // refreshPicks in finally restores the saved state on error.
     } finally {
-      await Promise.all([refreshPicks(), showPicks && load()]);
+      await Promise.allSettled([refreshPicks(), showPicks ? load() : Promise.resolve()]);
     }
   };
 
@@ -953,7 +959,10 @@ export function App() {
             isGenerated={(pack) => packSource(catalog, pack) === "Generated"}
             onBack={leaveCharacter}
             onCharacter={({ pack, path }) =>
-              void loadAsset(pack, path).then((asset) => showCharacter({ ...character, asset }))
+              void loadAsset(pack, path).then(
+                (asset) => showCharacter({ ...character, asset }),
+                () => {},
+              )
             }
             onSide={(side) => setCharacter({ ...character, side })}
           />
@@ -1106,7 +1115,11 @@ export function App() {
                     return setImportOpen(true);
                   }
                   if (target === "models") return openSettings("generation");
-                  if ("pack" in target) return openAsset(await loadAsset(target.pack, target.path));
+                  if ("pack" in target) {
+                    const loaded = await loadAsset(target.pack, target.path).catch(() => null);
+                    if (loaded) return openAsset(loaded);
+                    return;
+                  }
                   openGenerate({ asset: undefined, ...target });
                 }}
                 refresh={meshes.refresh}
@@ -1365,10 +1378,13 @@ export function App() {
                 onSide={(side) => setCharacter((now) => now && { ...now, side })}
                 onBack={leaveCharacter}
                 onDetails={({ pack, path }) =>
-                  void loadAsset(pack, path).then((clip) => {
-                    setOpenedFrom(null);
-                    setOpen(clip);
-                  })
+                  void loadAsset(pack, path).then(
+                    (clip) => {
+                      setOpenedFrom(null);
+                      setOpen(clip);
+                    },
+                    () => {},
+                  )
                 }
                 onAddSetToProject={(set) => addToProject({ set }, `set "${set}"`)}
                 {...assetHandlers}
@@ -1617,7 +1633,12 @@ export function App() {
   if (SHOWCASE) return app;
   return (
     <AgentDock
-      onOpenAsset={(pack, path) => void loadAsset(pack, path).then((asset) => openAsset(asset))}
+      onOpenAsset={(pack, path) =>
+        void loadAsset(pack, path).then(
+          (asset) => openAsset(asset),
+          () => {},
+        )
+      }
       onEvent={followAgent}
       library={library}
       meshes={meshes.state}

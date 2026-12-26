@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type BackupTier,
   type StorageCleanTarget,
@@ -29,6 +29,7 @@ export function StoragePanel() {
   const [summary, setSummary] = useState<StorageSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const busyRef = useRef(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [backupTier, setBackupTier] = useState<BackupTier>("with-masters");
@@ -67,6 +68,8 @@ export function StoragePanel() {
   }, []);
 
   async function runAction(label: string, action: () => Promise<string>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(label);
     setError("");
     setNotice("");
@@ -76,6 +79,7 @@ export function StoragePanel() {
     } catch (problem) {
       setError((problem as Error).message);
     } finally {
+      busyRef.current = false;
       setBusy(null);
     }
   }

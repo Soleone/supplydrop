@@ -22,19 +22,34 @@ export function ReplayComposer({
     (example) => example.kind === kind && !state.drafts.some(({ id }) => id === example.id),
   );
   const [chosen, setChosen] = useState<string>();
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
   const example = left.find(({ id }) => id === chosen) ?? left[0];
   const { question, create } = wording[kind];
+  const submit = async () => {
+    if (!example || submitting) return;
+    setSubmitting(true);
+    setError("");
+    try {
+      await replayExample(example.id);
+      await onCreated(example.id);
+    } catch (problem) {
+      setError((problem as Error).message);
+    } finally {
+      setSubmitting(false);
+    }
+  };
   return (
     <form
       className="flex flex-col gap-4 rounded-xl border bg-card p-4"
       onSubmit={(event) => {
         event.preventDefault();
-        void replayExample(example.id).then(() => onCreated(example.id));
+        void submit();
       }}
     >
       {example ? (
         <>
-          <fieldset className="flex min-w-0 flex-col gap-2">
+          <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-2">
             <legend className="mb-2 text-sm font-medium">{question}</legend>
             {left.map(({ id, prompt }) => (
               <label
@@ -52,9 +67,14 @@ export function ReplayComposer({
               </label>
             ))}
           </fieldset>
-          <Button type="submit" size="lg">
-            {create}
+          <Button type="submit" size="lg" disabled={submitting}>
+            {submitting ? "Starting…" : create}
           </Button>
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
         </>
       ) : (
         <p className="text-sm">You made every {kind} in the demo.</p>
