@@ -53,11 +53,11 @@ export default function TargetRoom() {
     setPlaying(true);
   }
   function aim(event: PointerEvent<HTMLCanvasElement>) {
-    const goal = stage.current?.point(event.clientX, event.clientY);
+    const goal = stage.current?.point(event.clientX, event.clientY, event.shiftKey);
     if (!goal) return;
     const next = path.map((p) => p.clone());
     // While paused, ease into the requested position over the preceding second.
-    steer(trial, next, playing ? frame : Math.max(1, frame - fps), goal);
+    steer(trial, next, playing ? frame : Math.max(1, frame - fps), goal, event.shiftKey);
     setPath(next);
   }
   async function download() {
@@ -185,8 +185,7 @@ export default function TargetRoom() {
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <p className="min-w-48 flex-1 text-xs text-muted-foreground">
-          Drag to steer the target. Right-drag to orbit. Scroll to zoom. Download the full take with
-          your edits.
+          Drag to steer. Shift-drag to change height. Right-drag to orbit. Scroll to zoom.
         </p>
         <Button variant="outline" onClick={() => restart(trial.mode)}>
           <RotateCcw />

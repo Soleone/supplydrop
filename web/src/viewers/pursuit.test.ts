@@ -102,3 +102,38 @@ test("generate.target-room: the skin follows the solved rings through extreme ex
     }
   }
 });
+
+test("generate.target-room: height edits preserve the horizontal chase and bend the extending arm in space", () => {
+  const path = demo("Chase");
+  const before = path.map((p) => p.clone());
+  steer(chase, path, 72, new Vector3(0, 4.8, 0), true);
+  expect(path.slice(0, 72)).toEqual(before.slice(0, 72));
+  expect(path.map(({ x, z }) => [x, z])).toEqual(before.map(({ x, z }) => [x, z]));
+  expect(path[110].y).toBeCloseTo(4.8);
+  steer(chase, path, 115, new Vector3(0, -2, 0), true);
+  expect(path[150].y).toBeCloseTo(1.25);
+  const low = solve(chase, path, 80);
+  const high = solve(chase, path, 110);
+  expect(high.length).toBeGreaterThan(low.length + 3);
+  expect(Math.max(...high.centers.map((p) => p.y))).toBeGreaterThan(4);
+  const travel = high.centers[80].clone().sub(low.centers[80]);
+  expect(Math.min(...travel.toArray().map(Math.abs))).toBeGreaterThan(0.1);
+});
+
+test("generate.target-room: a square drag becomes a gradual turn on the skin", () => {
+  const path = demo("Chase");
+  steer(chase, path, 1, new Vector3(-6.3, 0, -3.45));
+  steer(chase, path, 24, new Vector3(5.95, 0, -3.45));
+  steer(chase, path, 96, new Vector3(5.95, 0, 3.45));
+  // Even at the tightest point the bend must span multiple joints.
+  let peak = 0;
+  for (let frame = 120; frame < 165; frame++) {
+    const { centers } = solve(chase, path, frame);
+    for (let i = 1; i + 1 < joints; i++) {
+      const incoming = centers[i].clone().sub(centers[i - 1]);
+      const outgoing = centers[i + 1].clone().sub(centers[i]);
+      peak = Math.max(peak, incoming.angleTo(outgoing));
+    }
+  }
+  expect(peak).toBeLessThan(Math.PI / 4);
+});

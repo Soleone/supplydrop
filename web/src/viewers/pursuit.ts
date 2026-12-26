@@ -63,7 +63,13 @@ export function demo(mode: Trial["mode"]) {
 
 // A drag rewrites the remainder of the take. Limit target speed and slide along
 // columns. Keeping the last intent in front of a post lets a drag steer around it.
-export function steer(trial: Trial, path: Vector3[], frame: number, goal: Vector3) {
+export function steer(
+  trial: Trial,
+  path: Vector3[],
+  frame: number,
+  goal: Vector3,
+  vertical = false,
+) {
   const chase = trial.mode === "Chase";
   const dest = new Vector3(
     clamp(goal.x, chase ? -6.3 : -0.2, chase ? 6.3 : 2.8),
@@ -73,6 +79,12 @@ export function steer(trial: Trial, path: Vector3[], frame: number, goal: Vector
   for (let i = Math.max(1, frame); i < path.length; i++) {
     const prev = path[i - 1];
     const next = path[i];
+    if (vertical) {
+      // Paint height onto the existing XZ track, including earlier drag edits.
+      const rise = clamp(goal.y, 1.25, chase ? 5 : 3.5) - prev.y;
+      next.y = prev.y + clamp(rise, -3 / fps, 3 / fps);
+      continue;
+    }
     dest.y = prev.y;
     const height = next.y;
     next
@@ -112,15 +124,8 @@ function sample(points: Vector3[], end: number, wrist?: { at: number; joint: num
 
 function approachPath(path: Vector3[], frame: number, radius: number) {
   const trail = [new Vector3(socketX, 0, 0), new Vector3(socketX, 0.48, 0)];
-  // A short moving average rounds off corners in a hand-drawn pursuit.
   for (let i = 0; i <= frame; i++) {
-    const p = path[i]
-      .clone()
-      .multiplyScalar(2)
-      .add(path[Math.max(0, i - 1)])
-      .add(path[Math.min(frame, i + 1)])
-      .multiplyScalar(0.25);
-    if (i === frame || p.distanceTo(trail[trail.length - 1]) > 0.09) trail.push(p);
+    if (i === frame || path[i].distanceTo(trail[trail.length - 1]) > 0.09) trail.push(path[i]);
   }
   const target = path[frame];
   // Leave enough space for the leading end to turn onto the side of
@@ -136,16 +141,48 @@ function approachPath(path: Vector3[], frame: number, radius: number) {
   return trail;
 }
 
+// Round the whole lead, including the join to the grip. Measure the filter
+// and wave in metres so slowing down never sharpens a turn or bunches a wave.
+function ripple(points: Vector3[], t: number) {
+  const { centers, length } = sample(points, Infinity);
+  const step = length / (joints - 1);
+  const span = Math.min(1.6 / step, joints - 1);
+  // Reflect across each endpoint so the full smoothing window can reach the
+  // socket and grip without moving either one.
+  const at = (i: number) => {
+    if (i < 0) return centers[0].clone().multiplyScalar(2).sub(centers[-i]);
+    if (i >= joints)
+      return centers[joints - 1]
+        .clone()
+        .multiplyScalar(2)
+        .sub(centers[2 * (joints - 1) - i]);
+    return centers[i];
+  };
+  return centers.map((point, i) => {
+    const d = step * i;
+    const edge = Math.min(i, joints - 1 - i);
+    if (edge === 0) return point;
+    const center = point.clone().multiplyScalar(2);
+    let total = 2;
+    for (let j = 1; j < span; j++) {
+      const weight = 1 + cos((PI * j) / span);
+      center.addScaledVector(at(i - j), weight).addScaledVector(at(i + j), weight);
+      total += 2 * weight;
+    }
+    const wave = new Vector3(
+      0.18 * cos(3 * t - d),
+      0.34 * sin(3 * t - d),
+      0.23 * sin(2.2 * t - 0.8 * d),
+    );
+    return center.divideScalar(total).addScaledVector(wave, smoothstep(edge * step, 0.15, 2.4));
+  });
+}
+
 function chase(path: Vector3[], frame: number, trial: Trial) {
   const t = frame / fps;
   const target = path[frame];
   const trail = approachPath(path, frame, trial.radius);
-  const last = trail.length - 1;
-  for (let i = 1; i < last; i++) {
-    const edge = Math.min(i, last - i);
-    trail[i].y += 0.16 * sin(4.6 * t - 0.27 * i) * smoothstep(edge, 0, 10);
-  }
-  const start = trail[last];
+  const start = trail.at(-1)!;
   // Once the tip starts winding, steering the target must carry the
   // contact points with it, even if it turns back toward the socket.
   const contactFrame = Math.min(frame, Math.floor(7.35 * fps));
@@ -164,7 +201,7 @@ function chase(path: Vector3[], frame: number, trial: Trial) {
   trail.push(...lead.getPoints(18).slice(1));
   const lag = 1.95 * smoothstep(-t, -7.35, -6.05);
   const pull = smoothstep(t, 10.3, 12);
-  const result = wind(trail, coil, grip, 44, (length) =>
+  const result = wind(ripple(trail, t), coil, grip, 44, (length) =>
     MathUtils.lerp(Math.max(0.32, length - lag), 0.32, pull),
   );
   clearObstacles(result.centers, target, trial);

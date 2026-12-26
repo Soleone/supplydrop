@@ -131,7 +131,7 @@ export function room(canvas: HTMLCanvasElement) {
   controls.addEventListener("change", render);
   return {
     resetView,
-    point(clientX: number, clientY: number) {
+    point(clientX: number, clientY: number, vertical: boolean) {
       const rect = canvas.getBoundingClientRect();
       const cursor = new T.Vector2(
         (2 * (clientX - rect.left)) / rect.width - 1,
@@ -139,8 +139,11 @@ export function room(canvas: HTMLCanvasElement) {
       );
       const ray = new T.Raycaster();
       ray.setFromCamera(cursor, camera);
+      const normal = vertical
+        ? camera.position.clone().sub(rig.target.position).setY(0).normalize()
+        : new T.Vector3(0, 1, 0);
       return ray.ray.intersectPlane(
-        new T.Plane(new T.Vector3(0, 1, 0), -rig.target.position.y),
+        new T.Plane().setFromNormalAndCoplanarPoint(normal, rig.target.position),
         new T.Vector3(),
       );
     },
