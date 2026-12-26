@@ -431,7 +431,8 @@ def copy_mesh(source, target):
 
 
 def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, marks, head):
-    """The mesh change_of with only the marked places made again, from a new picture. It keeps its head."""
+    """The mesh change_of with only the marked places made again, from a new picture. It keeps its head, unless
+    that is marked: then it comes without one, to get new ones built from the new picture."""
     triangles = triangles or KINDS[kind]["tris"]
     check_triangles(kind, triangles)
     loaded.load("trellis2")
@@ -439,7 +440,7 @@ def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, mar
     grid = rebuild_grid(kind, triangles, build)
     loaded.ask("trellis2", change_of=change_of, was=was, marks=marks, image=cutout, out=stem, seed=seed, lows=[triangles],
                low_resolution=grid, kind=kind)
-    if head is not None:
+    if head is not None and "head_changed" not in json.loads(stem.with_name(f"{stem.name}.json").read_text()):
         shutil.copytree(heads_of(change_of), heads_of(stem))
         copy_mesh(stem, heads_of(stem) / "body")
         change_head(kind, cutout, stem, triangles, build, stem, head)

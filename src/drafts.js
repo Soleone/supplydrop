@@ -287,19 +287,20 @@ export function draftStore(root) {
         const seed = seeds[number] ?? number;
         const id = randomUUID();
         const started = Date.now();
-        const [{ open_edges: openEdges } = {}] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', seed,
+        const [{ open_edges: openEdges, head } = {}] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', seed,
           ...(before ? ['--triangles', triangles, '--change-of', join(dir, 'mesh', bodyOf(before)), '--was', join(dir, draft.takes.cutout.find(({ id }) => id === before.from).picture), '--marks', JSON.stringify(place.marks),
             ...(before.head === undefined ? [] : ['--build', closeUp, '--head', before.head])]
             : draft.skinOf ? skinArgs(draft, dir) : ['--model', meshModel, '--quality', quality, '--triangles', triangles, ...(closeUp ? ['--build', closeUp] : []), ...(cutout.back && meshModels[meshModel].back ? ['--back', join(dir, cutout.back)] : [])])]);
         const holes = warned(openEdges);
         built.push({ id, from: cutout.id, model: meshModel, quality, seed, seconds: (Date.now() - started) / 1000, scene: `mesh/${id}.glb`,
-          openEdges, ...(before && { placeOf: before.id, ...(before.head !== undefined && { head: before.head, headChoices }) }), ...holes });
+          openEdges, ...(before && { placeOf: before.id, ...(head !== undefined && { head, headChoices }) }), ...holes });
         // Nobody looks at it before the game mesh, so the most closed of a few goes on. Where only a place changes, most
         // holes are in what stays.
         if (!through || before || !holes || built.length === mostBuilds) break;
       }
       built.sort((a, b) => a.openEdges - b.openEdges);
-      if (closeUp && !before) {
+      // A mesh whose head was marked comes back without it.
+      if (closeUp && (!before || before.head !== undefined && built[0].head === undefined)) {
         const { warnings, ...best } = built[0];
         const started = Date.now();
         const [{ open_edges: openEdges, head }] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', best.id), '--seed', best.seed,

@@ -206,6 +206,12 @@ def make_change(change_of, marks, was, image, out, seed, lows, low_resolution, k
         return mesh
 
     make_take(image, None, out, seed, "1024_cascade", lows, low_resolution, kind, build)
+    grid = change_of.with_name(f"{change_of.name}.grid.npz")
+    if grid.exists():
+        with np.load(grid) as grid:
+            if "head_coords" in grid and full_color.on_head(one_place.turned(marks)[:, :3], grid).any():
+                notes = out.with_name(f"{out.name}.json")
+                notes.write_text(json.dumps({**json.loads(notes.read_text()), "head_changed": True}, indent=2))
 
 
 def make_take(image, back, out, seed, type, lows, low_resolution, kind, build=None):

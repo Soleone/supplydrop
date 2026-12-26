@@ -528,6 +528,23 @@ test('generate.head: another of the heads built for a half-human goes on the sam
   await assert.rejects(meshes.draft({ action: 'head', id, head: 8 }), /Choose one of its 8 heads/);
 });
 
+test('generate.spot: a marked spot keeps the head of its mesh, unless the head is marked', async t => {
+  const { meshes } = fixture(t);
+  const asset = () => meshes.drafts().drafts[0];
+  const { id } = await meshes.draft({ action: 'new', kind: 'character', prompt: 'a guard', check: false, imageModel: 'flux2', takes: 1, auto: true });
+  await meshes.wait();
+  await meshes.draft({ action: 'head', id, head: 5 });
+  await meshes.wait();
+  for (const radius of [1, 8]) {
+    await meshes.draft({ action: 'change', id, change: 'a horned helmet', marks: [[0, 1, 0, radius]], auto: true });
+    await meshes.wait();
+    assert.equal(asset().error, undefined);
+  }
+  const [, , kept, marked] = asset().takes.mesh;
+  assert.deepEqual([kept.head, marked.head], [5, 2]);
+  assert.ok(existsSync(meshes.draftHeadFile(id, marked.id, 'picture')), 'its new heads are there to choose from');
+});
+
 test('generate.head: a character gets one too, but only its best mesh, and an outfit or a rough mesh none', async t => {
   const { meshes } = fixture(t);
   process.env.FAKE_OPEN_EDGES = '90,70,80';

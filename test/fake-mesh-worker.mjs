@@ -79,7 +79,9 @@ async function execute([step, kind, out, ...rest]) {
       mkdirSync(`${stem}-heads`);
       for (const name of ['picture', 0, 1, 2, 3, 4, 5, 6, 7]) writeFileSync(join(`${stem}-heads`, `${name}.png`), await png('#c09070'));
     }
-    return console.log(JSON.stringify({ open_edges: openEdges[stem], ...((after('--head') || rest.includes('--heads')) && { head: Number(after('--head') ?? 2) }) }));
+    // A radius of 8 stands for a marked head.
+    const headChanged = change > 0 && JSON.parse(after('--marks'))[0][3] === 8;
+    return console.log(JSON.stringify({ open_edges: openEdges[stem], ...(!headChanged && (after('--head') || rest.includes('--heads')) && { head: Number(after('--head') ?? 2) }) }));
   }
   if (step === 'place') {
     const [marks, picture, marked] = rest;
