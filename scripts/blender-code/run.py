@@ -1,54 +1,89 @@
-"""Lets Claude build assets with Blender code. No GPU and no mesh model.
+"""Lets a language model build assets with Blender code. No GPU and no mesh model.
 
-python3 run.py <out folder> <name>... --blender <blender> [--model claude-opus-5-6] [--effort high]"""
+python3 run.py <out folder> <name>... --blender <blender> [--model provider:model:effort]
+
+The provider is claude or codex, whichever command-line agent is signed in, e.g. claude:claude-opus-5-6:high or
+codex:gpt-6.3-astra:medium. Run it again to go on with an asset that a usage limit stopped. What the model writes runs without the network and can only change the asset's own folder."""
 import argparse
 import json
+import shlex
 import subprocess
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 here = Path(__file__).resolve().parent
-briefs = json.loads((here / "briefs.json").read_text())
-parser = argparse.ArgumentParser()
-parser.add_argument("out", type=Path)
-parser.add_argument("names", nargs="+", choices=briefs)
-parser.add_argument("--blender", type=Path, required=True)
-parser.add_argument("--model", default="claude-opus-5-6")
-parser.add_argument("--effort", default="high")
-args = parser.parse_args()
 
 
-def build(name):
-    folder = args.out.resolve() / name
-    folder.mkdir(parents=True)
+def claude_command(model, effort):
+    return ["claude", "-p", "--safe-mode", "--restricted", "--strict-mcp-config", "--tools", "Read,Write,Edit,Bash",
+            "--allowedTools", "Read", "Write", "Edit", "Bash(./check:*)", "--disallowedTools", "Edit(./check)",
+            "--permission-mode", "dontAsk", "--no-session-persistence", "--model", model, "--effort", effort,
+            "--output-format", "stream-json", "--verbose"]
+
+
+def claude_result(events):
+    sessions = {e["session_id"]: e for e in events if e["type"] == "result"}.values()
+    last = events[-1]
+    return dict(usd_at_api_prices=round(sum(e["total_cost_usd"] for e in sessions), 2), answer=last["result"], finished=not last["is_error"])
+
+
+def codex_command(model, effort):
+    return ["codex", "exec", "--ignore-user-config", "--ephemeral", "--disable", "hooks", "-c", 'web_search="disabled"',
+            "-c", 'approval_policy="never"', "-s", "workspace-write", "--skip-git-repo-check", "--json",
+            "-m", model, "-c", f'model_reasoning_effort="{effort}"', "-"]
+
+
+def codex_result(events):
+    last = events[-1]
+    if last["type"] != "turn.completed":
+        return dict(answer=last["error"]["message"], finished=False)
+    answers = [e["item"]["text"] for e in events if e["type"] == "item.completed" and e["item"]["type"] == "agent_message"]
+    return dict(usage=last["usage"], answer=answers[-1], finished=True)
+
+
+def bubblewrap(folder, blender):
+    """Claude Code runs commands without a sandbox. Codex has its own, which can't hold another."""
+    system = [arg for path in ("/usr", "/bin", "/lib", "/lib64", "/etc/ld.so.cache") for arg in ("--ro-bind", path, path)]
+    return ["bwrap", "--unshare-all", "--die-with-parent", "--clearenv", "--setenv", "PATH", "/usr/bin:/bin", "--setenv", "HOME", "/tmp",
+            *system, "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--ro-bind", blender.parent, blender.parent, "--ro-bind", here, here,
+            "--bind", folder, folder, "--ro-bind", folder / "check", folder / "check", "--chdir", folder]
+
+
+providers = {"claude": (claude_command, claude_result, bubblewrap), "codex": (codex_command, codex_result, lambda folder, blender: [])}
+
+
+def build(folder, brief, spec, blender):
+    provider, model, effort = spec.split(":")
+    command, result, sandbox = providers[provider]
+    folder.mkdir(parents=True, exist_ok=True)
     check = folder / "check"
-    check.write_text(f"""#!/bin/sh
-export CUDA_VISIBLE_DEVICES=
-cd "$(dirname "$0")"
-timeout 900 '{args.blender.resolve()}' -b --factory-startup --python-exit-code 1 -P '{here}/check.py' -- . "$@" > check.log 2>&1
-code=$?
-[ $code = 0 ] || {{ tail -25 check.log; exit 1; }}
-mkdir -p history
-cp "${{1:-sides}}.png" "history/$(date +%H%M%S)-${{1:-sides}}.png"
-grep '^REPORT' check.log
-""")
+    start_check = [*sandbox(folder, blender), "env", f"BLENDER={blender}", "sh", here / "check.sh"]
+    check.write_text(f'#!/bin/sh\nexec {shlex.join(map(str, start_check))} "$@"\n')
     check.chmod(0o755)
-    prompt = (here / "brief.md").read_text() + "The asset\n\n" + briefs[name]
+    prompt = (here / "brief.md").read_text() + "The asset\n\n" + brief
+    if (folder / "build.py").exists():
+        prompt += "\n\nAn earlier session was cut off. build.py and the pictures are as it left them: look at them and go on from there."
     (folder / "prompt.md").write_text(prompt)
+    record = folder / "run.json"
+    earlier = json.loads(record.read_text())["minutes"] if record.exists() else 0
     start = time.time()
-    with open(folder / "claude.jsonl", "w") as log:
-        subprocess.run(["claude", "-p", "--safe-mode", "--strict-mcp-config", "--tools", "Read,Write,Edit,Bash",
-                        "--allowedTools", "Read", "Write", "Edit", "Bash(./check:*)", "--permission-mode", "dontAsk",
-                        "--no-session-persistence", "--model", args.model, "--effort", args.effort,
-                        "--output-format", "stream-json", "--verbose"], input=prompt, text=True, cwd=folder, stdout=log, check=True)
-    result = json.loads((folder / "claude.jsonl").read_text().splitlines()[-1])
-    run = dict(model=args.model, effort=args.effort, minutes=round((time.time() - start) / 60, 1), turns=result.get("num_turns"),
-               usd_at_api_prices=round(result.get("total_cost_usd", 0), 2), usage=result.get("usage"), answer=result.get("result"))
-    (folder / "run.json").write_text(json.dumps(run, indent=1))
-    return name, run["minutes"], run["usd_at_api_prices"], (folder / "asset.glb").exists()
+    with open(folder / "session.jsonl", "a") as log:
+        subprocess.run(command(model, effort), input=prompt, text=True, cwd=folder, stdout=log)
+    events = [json.loads(line) for line in (folder / "session.jsonl").read_text().splitlines()]
+    run = dict(model=spec, minutes=round(earlier + (time.time() - start) / 60, 1), **result(events))
+    record.write_text(json.dumps(run, indent=1))
+    return folder.name, run["minutes"], run.get("usd_at_api_prices"), "finished" if run["finished"] else run["answer"]
 
 
-with ThreadPoolExecutor(3) as pool:
-    for done in pool.map(build, args.names):
-        print(*done, flush=True)
+if __name__ == "__main__":
+    briefs = json.loads((here / "briefs.json").read_text())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("out", type=Path)
+    parser.add_argument("names", nargs="+", choices=briefs)
+    parser.add_argument("--blender", type=Path, required=True)
+    parser.add_argument("--model", default="claude:claude-opus-5-6:medium")
+    args = parser.parse_args()
+    with ThreadPoolExecutor(3) as pool:
+        for done in pool.map(lambda name: build(args.out.resolve() / name, briefs[name], args.model, args.blender.resolve()), args.names):
+            print(*done, flush=True)

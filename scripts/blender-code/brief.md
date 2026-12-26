@@ -9,7 +9,7 @@ the CPU. It may not read or write files, start programs or use the network. Then
     ./check clips                          six frames of every clip, one row each, in clips.png
     ./check final                          bakes the textures, writes asset.glb and shows that file, in final.png
 
-Each prints measurements. Read the picture after each run with the Read tool. Judge it like an art director seeing it for the
+Each prints measurements. Look at the picture itself after each run, not only at the numbers. Judge it like an art director seeing it for the
 first time: silhouette, proportions, how parts meet, whether the materials read as what they are. Name what is worst, fix that, look again.
 Finish with `./check final` on the last version and look at that picture too, since only asset.glb is delivered.
 
