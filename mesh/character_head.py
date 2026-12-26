@@ -1,6 +1,6 @@
 """Gives a character the head that was built from a close-up of its picture. Hair, hoods, helmets and collars cover most
 necks, so no one height suits as the cut: the seam goes where the old and the new surface agree best. That can be under a
-collar, or around a face whose hood stays. Under long loose hair only the face is new. mesh_trellis.py runs join() on the body and the head.
+collar, or around a face whose hood stays. Under long loose hair, or horns wider than the close-up, only the face is new. mesh_trellis.py runs join() on the body and the head.
 
 usage: python character_head.py closest <crop> <drawing>...    prints which drawing is most like the crop, from 0
        python character_head.py glow <crop> <drawing>    gives the drawing the glowing eyes of the crop
@@ -94,6 +94,12 @@ class Frame:
 def shown_rows(cutout):
     alpha = np.asarray(Image.open(cutout).convert("RGBA"))[:, :, 3]
     return np.flatnonzero((alpha > 204).any(1))[[0, -1]], alpha.shape[1]
+
+
+def cut_off(head_cutout):
+    """Whether something wider than the close-up, like the horns of a helmet, ends at its sides. Lower down it is the shoulders."""
+    alpha = np.asarray(Image.open(head_cutout).convert("RGBA"))[:, :, 3]
+    return bool((alpha[:round(.6 * len(alpha)), [0, 1, -2, -1]] > 204).any())
 
 
 def fit(head, body, frame, head_cutout):
@@ -278,8 +284,9 @@ def join(body, head, body_cutout, head_cutout, whatever_it_costs=False):
     head_colors, match_head = tinted(head[0], head[2], head_cutout)
     lab, head_lab = tones.oklab(colors), tones.oklab(head_colors)
     surfaces = [(points, faces, lab), (placed, head_faces, head_lab)]
-    seam = Seam(surfaces, frame)
-    if seam.cost > MOST:
+    wide = cut_off(head_cutout)
+    seam = Seam(surfaces, frame, only_face=wide)
+    if seam.cost > MOST and not wide:
         print(f"head: a seam for all of it costs {seam.cost}", file=sys.stderr)
         seam = Seam(surfaces, frame, only_face=True)
     print(f"head: the seam costs {seam.cost}", file=sys.stderr)

@@ -62,9 +62,17 @@ with tempfile.TemporaryDirectory() as folder:
     points, faces, colors, materials = close_up(*stacked(man, nose=.02))
     colors[points[:, 1] > .2] = [.1, .5, .1]
     character_head.MOST = 30_000
-    made, _, _, materials = character_head.join(body, (points, faces, colors, materials), body_picture, head_picture)[0]
-    new = (materials[:, 0] == 7) & (made[:, 2] > .8)
+    made, _, _, joined = character_head.join(body, (points, faces, colors, materials), body_picture, head_picture)[0]
+    new = (joined[:, 0] == 7) & (made[:, 2] > .8)
     assert new[made[:, 1] < -.05].any() and not new[made[:, 1] > .03].any(), 'a new face, and the hair it had'
+
+    # A helmet with horns that the close-up cuts off keeps them, and gets the new face.
+    character_head.MOST = 2_500_000
+    art[300:400] = [150, 110, 90, 255]
+    Image.fromarray(art).save(Path(folder) / 'horns.png')
+    made, _, _, joined = character_head.join(body, (points, faces, colors, materials), body_picture, Path(folder) / 'horns.png')[0]
+    new = (joined[:, 0] == 7) & (made[:, 2] > .8)
+    assert new[made[:, 1] < -.05].any() and not new[made[:, 1] > .03].any(), 'the back of the head is still there'
 
     # A long beak on the old head, where the new one has none.
     points, faces = stacked(man)
