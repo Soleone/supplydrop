@@ -132,10 +132,13 @@ class PlaceTest(unittest.TestCase):
 
     def test_a_spot_is_rendered_from_the_side_it_is_on(self):
         ball = torch.nn.functional.normalize(torch.randn(500_000, 3, generator=torch.Generator().manual_seed(0)), dim=1).to(one_place.DEVICE)
+        part = ball[:50_000]
         for side in ([0, 1, 0], [1, 0, 0], [0, 0, 1]):
             side = torch.tensor(side, dtype=torch.float32, device=one_place.DEVICE)
-            view = side_view.best_view(ball * .4, ball, ball @ side > .95)
-            self.assertGreater(float(-side_view.axes(view, one_place.DEVICE)[2] @ side), .9)
+            for straight, least, most in ((True, .9, 1.01), (False, .6, .95)):
+                view = side_view.best_view(part * .4, part, part @ side > .95, straight)
+                facing = float(-side_view.axes(view, one_place.DEVICE)[2] @ side)
+                self.assertTrue(least < facing < most, facing)
         shell = torch.cat([ball * .4, ball * .2])
         inside = torch.arange(len(shell), device=one_place.DEVICE) >= len(ball)
         self.assertIsNone(side_view.best_view(shell, torch.cat([ball, ball]), inside))

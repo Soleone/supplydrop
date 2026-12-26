@@ -40,8 +40,10 @@ def in_sight(pixels, depth, size):
     return depth < nearest(pixels, depth, size)[down, across] + .03
 
 
-def best_view(points, normals, marked):
-    """The camera that sees most of the marked points, and those head-on. None if no side shows them."""
+def best_view(points, normals, marked, straight=False):
+    """The camera that sees most of the marked points, None if no side shows them. Unless it should look straight at them,
+    it is about 40 degrees to the side: a box seen straight on doesn't show how deep it is, and TRELLIS then builds torn
+    things on it."""
     size = 256
 
     def shown(view):
@@ -49,11 +51,11 @@ def best_view(points, normals, marked):
         middle, extent = framing(points, view)
         seen = in_sight(((across - middle) / extent + .5) * size, depth.float(), size)[marked]
         facing = -(normals[marked] @ axes(view, points.device)[2])
-        # From far above or below, a painter has a harder time.
-        return float((seen * facing.clamp(min=0)).mean()) * (1 - .15 * abs(view[1]))
+        # From far above, a painter has a harder time, and pictures of things from below are rare.
+        return float((seen * (facing if straight else torch.minimum(facing, 1.5 - facing)).clamp(min=0)).mean()) * (1 - (.15 if view[1] >= 0 else .5) * abs(view[1]))
     views = [(float(yaw), pitch, NEAR) for yaw in np.radians(range(-180, 180, 15)) for pitch in (0., .2, .5, 1.2, -.4, -1.2)]
     best = max(views, key=shown)
-    return best if shown(best) > .1 else None
+    return best if shown(best) > .07 else None
 
 
 def render(points, faces, colors, view):

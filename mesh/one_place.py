@@ -233,7 +233,7 @@ def outward(middle, radius, look, points, normals):
         return torch.zeros(3, device=points.device)
     if side_view.in_sight(*look(points, 256), 256)[around].float().mean() > SHOWN:
         return look.toward
-    view = side_view.best_view(points, normals, around)
+    view = side_view.best_view(points, normals, around, straight=True)
     return -side_view.axes(view, points.device)[2] if view else torch.zeros(3, device=points.device)
 
 
