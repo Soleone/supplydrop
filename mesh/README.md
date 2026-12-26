@@ -63,7 +63,7 @@ changed the GPU work by about a second and the bake by about 5 s per take, while
 
 `make.py finish` writes everything needed to do it again into `winner.master`: colored high PLY, aligned scalar data if present, matching simplified PLY, source, cutout and a checksummed recipe. No model tensors. `python3 mesh/make.py export prop /tmp/new-job winner.master 75000 direct` runs the CuMesh environment and Blender, without loading AI models. Use an empty output folder. `grid` at the original target reads the saved simplified PLY. The application also caches the original FBX for exact restoration. Run `python3 test/mesh_master_test.py` for archive integrity and a model-free replay check.
 
-Test the geometry guards with `$MESH_MODELS/blender -b --python-exit-code 1 --python test/mesh_surface_test.py`.
+Test the geometry guards with `$MESH_MODELS/blender -b --python-exit-code 1 --python test/mesh_surface_test.py`. `test/mesh_collision_test.py` runs the same way.
 
 Characters also recover detail from the front-view cutout directly on the baked base color. `reference_detail.py`
 checks silhouette overlap and head alignment, then blends fine contrast onto visible face and upper-body texels.
