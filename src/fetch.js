@@ -111,9 +111,15 @@ const placed = (name, folder) => folder ? name.replace(/^\/Game(?=\/)/, folder) 
 // Projects assets are fetched into, listed by hand so nothing writes to a project nobody chose.
 export function projects(db) {
   return db.prepare(`SELECT name, file, revision, general, cues, style, pictures FROM projects LEFT JOIN project_briefs ON project = name
-    ORDER BY name COLLATE NOCASE`).all().map(row => ({ ...row, file: nativePath(row.file) })).map(({ name, file, revision, general, cues, style, pictures }) => ({ name, file,
-    engine: existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).EngineAssociation ?? '' : null,
-    ...(revision && { brief: { revision, general, cues: JSON.parse(cues), ...(style && { style }), ...(pictures !== '[]' && { pictures: JSON.parse(pictures) }) } }) }));
+    ORDER BY name COLLATE NOCASE`).all().map(row => ({ ...row, file: nativePath(row.file) })).map(({ name, file, revision, general, cues, style, pictures }) => {
+    let engine = null;
+    if (existsSync(file)) {
+      try { engine = JSON.parse(readFileSync(file, 'utf8')).EngineAssociation ?? ''; }
+      catch { engine = null; }
+    }
+    return { name, file, engine,
+      ...(revision && { brief: { revision, general, cues: JSON.parse(cues), ...(style && { style }), ...(pictures !== '[]' && { pictures: JSON.parse(pictures) }) } }) };
+  });
 }
 
 export function setProjectBrief(db, { project, general, cues, style = '', pictures }) {
@@ -457,7 +463,7 @@ async function stageFetch(worker, request, { signal, onLine, bundled, limits }) 
   const deadline = new AbortController();
   const stop = signal ? AbortSignal.any([signal, deadline.signal]) : deadline.signal;
   stop.throwIfAborted();
-  const staged = exec(...workerCommand(worker, [JSON.stringify(request)]), { cwd: request.workspace,
+  const staged = exec(...workerCommand(worker, [JSON.stringify(request)]), { cwd: request.workspace, maxBuffer: 64 * 1024 * 1024,
     ...(bundled && { env: { ...process.env, SUPPLYDROP_FETCH_PARENT: '1' } }) });
   let phase;
   let timer;
@@ -507,7 +513,10 @@ function packageFiles(content, name) {
 }
 
 function retainedClosure(db, pack, directory, picked) {
-  const { packages } = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'));
+  let packages;
+  try { ({ packages } = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'))); }
+  catch { return null; }
+  if (!packages || typeof packages !== 'object') return null;
   const content = join(directory, 'Content');
   const catalog = catalogPackages(db, pack);
   const { found, missing } = closure(picked.map(packageOf), name => {
@@ -623,7 +632,7 @@ async function copyPacks(plan, { db, worker, scratch, cache, signal, onProgress,
         const path = reused ? kept : retainPack(db, scratch, pack, workspace, packages);
         if (reused) touchRetainedPack(path);
         setPackPreference(db, { pack, key: 'keep', value: plan.download.keep });
-        await rm(workspace, { recursive: true });
+        await rm(workspace, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {});
         return { pack, path, pinned: plan.download.keep, reused };
       }
       const names = [...found.keys()].map(name => placed(name, plan.packsFolder));
@@ -660,11 +669,11 @@ async function copyPacks(plan, { db, worker, scratch, cache, signal, onProgress,
         if (reused) touchRetainedPack(keptAt = kept);
         else if (canRetain && packRevision(db, pack) === revision) keptAt = retainPack(db, scratch, pack, workspace, packages);
       } catch (error) { log(`files were copied but the fetch cache could not be updated: ${error.message}`); }
-      await rm(workspace, { recursive: true });
+      await rm(workspace, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(error => log(`could not remove temporary workspace: ${error.message}`));
       copied.push({ pack, assets: picked, packages: wanted.length, files: files.length, kept: keptAt });
     } catch (error) {
       if (plan.download) {
-        await rm(workspace, { recursive: true });
+        await rm(workspace, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {});
         throw error;
       }
       throw Object.assign(new Error(`${error.message}; workspace kept at ${moveWorkspace}`, { cause: error }), { workspace: moveWorkspace });

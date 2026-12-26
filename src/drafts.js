@@ -129,7 +129,9 @@ export function draftStore(root) {
   if (existsSync(root)) {
     for (const id of readdirSync(root)) {
       const file = join(root, id, 'draft.json');
-      if (uuid.test(id) && existsSync(file)) byId.set(id, JSON.parse(readFileSync(file, 'utf8')));
+      if (!uuid.test(id) || !existsSync(file)) continue;
+      try { byId.set(id, JSON.parse(readFileSync(file, 'utf8'))); }
+      catch (error) { console.error(`supplydrop: skipping unreadable draft ${file}: ${error.message}`); }
     }
   }
   const invalidate = () => { sorted = null; bySaved = null; };

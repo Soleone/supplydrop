@@ -225,8 +225,20 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const { child, closed } = worker;
     worker = undefined;
     queue.tell(undefined, 'unloading', unload);
-    child.stdin.end();
-    draining = closed.then(() => { draining = undefined; queue.tell(undefined, 'off', unload); });
+    try { child.stdin.end(); } catch { /* ignore */ }
+    const escalate = setTimeout(() => {
+      if (child.exitCode !== null || child.killed) return;
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      setTimeout(() => {
+        if (child.exitCode !== null) return;
+        if (process.platform === 'win32' && child.pid) {
+          spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+        } else {
+          try { child.kill('SIGKILL'); } catch { /* ignore */ }
+        }
+      }, 5_000).unref();
+    }, 15_000).unref();
+    draining = closed.finally(() => { clearTimeout(escalate); draining = undefined; queue.tell(undefined, 'off', unload); });
     await draining;
   }
 
@@ -412,12 +424,12 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   // Step by step, the user decides. What a vision model makes of it only stands beside the takes, so the page doesn't
   // wait for it and nothing happens when it fails.
   async function hint({ draft: id, step }) {
-    const draft = drafts.get(id);
-    const asked = { ...draft, prompt: wanted(draft) };
-    const picture = take => readFileSync(drafts.file(id, take.id, 'picture'));
-    const ask = look(closing.signal);
     checking.add(id);
     try {
+      const draft = drafts.get(id);
+      const asked = { ...draft, prompt: wanted(draft) };
+      const picture = take => readFileSync(drafts.file(id, take.id, 'picture'));
+      const ask = look(closing.signal);
       if (step === 'image') {
         // A changed picture is drawn by itself, and picked.
         const fresh = draft.takes.image.filter(take => !take.review && take.model !== 'supplied');
@@ -882,12 +894,10 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       if (!model || load === 'openai') throw new Error('Choose a model that runs on this machine');
       if (!model.installed && !fake) throw new Error('Install it first');
       staysPut();
-      loading = (async () => {
+      loading = queue.add(undefined, async () => {
         await sounds?.release();
         await make({}, ['load', load]);
-      })().finally(() => { loading = undefined; });
-      const loaded = loading.catch(() => {});
-      queue.add(undefined, () => loaded);
+      }).finally(() => { loading = undefined; });
       await loading;
     },
     async unload() {

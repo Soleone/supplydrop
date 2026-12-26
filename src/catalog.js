@@ -236,7 +236,7 @@ function transaction(db, run) {
     db.exec('COMMIT');
     return result;
   } catch (error) {
-    db.exec('ROLLBACK');
+    try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
     throw error;
   }
 }
@@ -245,12 +245,21 @@ const nonempty = value => typeof value === 'string' && value.trim().length > 0;
 // A material is baked onto Unreal's preview sphere, which the viewer dresses meshes with.
 const roles = ['model', 'animation', 'texture', 'audio', 'material'];
 
-// Writes bytes into the content-addressed store and returns the stored file name.
+// Writes bytes into the content-addressed store atomically and returns the stored file name.
 export function store(previewDir, bytes, extension) {
   const filename = createHash('sha256').update(bytes).digest('hex') + extension;
   const image = join(previewDir, filename);
   if (!existsSync(previewDir)) mkdirSync(previewDir, { recursive: true });
-  if (!existsSync(image)) writeFileSync(image, bytes);
+  if (!existsSync(image)) {
+    const temp = join(previewDir, `.${filename}.${process.pid}.${randomUUID()}.tmp`);
+    try {
+      writeFileSync(temp, bytes);
+      renameSync(temp, image);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      if (!existsSync(image)) throw error;
+    }
+  }
   return filename;
 }
 
@@ -837,14 +846,15 @@ const vectorCaches = new WeakMap();
 function allVectors(db, column, embedder) {
   const caches = vectorCaches.get(db) ?? {};
   vectorCaches.set(db, caches);
+  const key = `${column}\0${embedder ?? ''}`;
   const revision = vectorRevision(db, column);
-  if (caches[column]?.revision !== revision) {
+  if (caches[key]?.revision !== revision) {
     const vectors = readAllVectors(db, column, embedder);
-    caches[column] = { revision, vectors };
+    caches[key] = { revision, vectors };
     // A failed read is not kept.
-    vectors.catch(() => { if (caches[column].vectors === vectors) delete caches[column]; });
+    vectors.catch(() => { if (caches[key]?.vectors === vectors) delete caches[key]; });
   }
-  return caches[column].vectors;
+  return caches[key].vectors;
 }
 
 async function related(db, embedder, query, filter, direct, signal) {
@@ -963,17 +973,22 @@ export function links(db, pack, path, previewDir) {
     : new Map();
   const uniqueIds = [...new Set([...(mesh ? [mesh.id] : []), ...animIds, ...skins, ...pathToId.values()])];
   const hydrated = hydrateAssets(db, previewDir, uniqueIds, { withAnimations: false });
-  const byId = new Map(uniqueIds.map((id, i) => [id, hydrated[i]]));
+  const keyOf = asset => `${asset.pack}\0${asset.path}`;
+  const idByKey = uniqueIds.length
+    ? new Map(db.prepare('SELECT id, pack, path FROM assets WHERE id IN (SELECT value FROM json_each(?))')
+        .all(JSON.stringify(uniqueIds)).map(row => [`${row.pack}\0${row.path}`, row.id]))
+    : new Map();
+  const byId = new Map(hydrated.map(asset => [idByKey.get(keyOf(asset)), asset]));
   const resolve = packagePath => {
     const id = pathToId.get(`${packagePath}.${leaf(packagePath)}`);
-    return id !== undefined ? byId.get(id) : { path: packagePath, name: leaf(packagePath) };
+    return id !== undefined && byId.has(id) ? byId.get(id) : { path: packagePath, name: leaf(packagePath) };
   };
   return {
-    mesh: mesh ? byId.get(mesh.id) : null,
+    mesh: mesh ? byId.get(mesh.id) ?? null : null,
     skeleton: skeleton ?? null,
     // The other animations on an animation's skeleton, in any pack, its own pack's first.
-    animations: animIds.map(id => byId.get(id)),
-    skins: skins.map(id => byId.get(id)),
+    animations: animIds.map(id => byId.get(id)).filter(Boolean),
+    skins: skins.map(id => byId.get(id)).filter(Boolean),
     uses: usesPkgs.map(resolve),
     usedBy: usedByPkgs.map(resolve),
   };
@@ -1151,7 +1166,8 @@ export function scene(db, pack, path, previewDir, chosen = null) {
   if (!asset) throw new Error(`No asset ${path} in pack ${pack}`);
   const animation = asset.kind === 'animation' ? file(asset, 'animation') : null;
   const { Skeleton = null } = JSON.parse(asset.source);
-  const wanted = animation && chosen ? get.get(...chosen.split('\n')) : null;
+  const chosenParts = chosen ? chosen.split('\n') : [];
+  const wanted = animation && chosenParts.length === 2 ? get.get(chosenParts[0], chosenParts[1]) : null;
   const fits = wanted?.kind === 'skeletal-mesh' && file(wanted, 'model')
     && ((asset.rig && wanted.rig) || (Skeleton && JSON.parse(wanted.source).Skeleton === Skeleton));
   const mesh = asset.kind !== 'animation' ? asset : fits ? wanted

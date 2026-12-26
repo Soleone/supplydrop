@@ -93,7 +93,7 @@ export function generationQueue(db) {
     // One loaded by hand waits for its first job, also when none is kept after a job.
     const wait = (keepMinutes || (model.used ? 0 : 10)) * minute;
     model.unloadsAt = Date.now() + wait;
-    timer = setTimeout(() => model?.unload(), wait).unref();
+    timer = setTimeout(() => { void Promise.resolve(model?.unload()).catch(() => {}); }, wait).unref();
   }
 
   async function run() {
@@ -119,6 +119,7 @@ export function generationQueue(db) {
     // Resolves with what work returns. Without a job it holds the line and isn't a job. A job that takes several turns
     // is only in line for its next one. Who is stopped while waiting leaves at once.
     add(job, work, { needs, signal } = {}) {
+      if (signal?.aborted) return Promise.reject(signal.reason);
       const turn = { job, work, needs, ...Promise.withResolvers() };
       waiting.push(turn);
       signal?.addEventListener('abort', () => {
@@ -160,7 +161,7 @@ export function generationQueue(db) {
       }
       if (state === 'off') model = undefined;
       else if (state === 'loading') model = { id, state, unload, since: Date.now(), used: false };
-      else model.state = state;
+      else if (model) model.state = state;
     },
     holds(gigabytes) { if (model) model.gigabytes = gigabytes; },
     async makeRoom(id) { if (model && model.id !== id) await model.unload(); },
@@ -210,9 +211,10 @@ export function generationQueue(db) {
 export function onlineQueue() {
   let last = Promise.resolve();
   return (work, signal) => {
+    if (signal?.aborted) return Promise.reject(signal.reason);
     const { promise, resolve, reject } = Promise.withResolvers();
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-    last = last.then(() => signal.aborted ? undefined : work().then(resolve, reject));
+    signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+    last = last.then(() => signal?.aborted ? undefined : Promise.resolve().then(work).then(resolve, reject));
     return promise;
   };
 }

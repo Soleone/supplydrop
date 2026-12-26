@@ -67,7 +67,7 @@ export function initQueue(db) {
     initPackTimes(db);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
     throw error;
   }
 }
@@ -99,7 +99,7 @@ export function queueAdd(db, inventory) {
     db.exec('COMMIT');
     return { added, unchanged: entries.length - added, updated };
   } catch (error) {
-    db.exec('ROLLBACK');
+    try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
     throw error;
   }
 }
@@ -325,7 +325,7 @@ const messageOf = error => String(error.stderr || error.message).split('\n').fil
 function startWorker(worker, args, { signal, env, ...options }) {
   signal?.throwIfAborted();
   const bundled = realpathSync(worker) === realpathSync(bundledWorker);
-  const running = exec(...workerCommand(worker, args), { ...options, env: { ...process.env, ...env, ...(bundled && { SUPPLYDROP_FETCH_PARENT: '1' }) } });
+  const running = exec(...workerCommand(worker, args), { maxBuffer: 64 * 1024 * 1024, ...options, env: { ...process.env, ...env, ...(bundled && { SUPPLYDROP_FETCH_PARENT: '1' }) } });
   let kill;
   const stop = () => {
     if (!bundled) return running.child.kill();
@@ -357,7 +357,7 @@ export async function runStageWorker(row, workspace, options, extra = {}) {
 }
 
 // Downloads and exports a pack in a scratch editor, unless an earlier run did; resolves the workspace to import from.
-async function exportPack(db, row, options) {
+async function exportPack(db, row, options, retries = 2) {
   let workspace = row.workspace && nativePath(row.workspace);
   if (!workspace) {
     checkSpace(options, row.estimatedBytes);
@@ -369,10 +369,10 @@ async function exportPack(db, row, options) {
     if (!existsSync(join(workspace, 'manifest.json'))) {
       try { await runStageWorker(row, workspace, options); }
       catch (error) {
-        if (error.code !== startOver) throw error;
+        if (error.code !== startOver || retries <= 0) throw error;
         rmSync(workspace, { recursive: true, force: true });
         db.prepare("UPDATE fab_queue SET state = 'listed', workspace = NULL WHERE id = ?").run(row.id);
-        return exportPack(db, { ...row, state: 'listed', workspace: null }, options);
+        return exportPack(db, { ...row, state: 'listed', workspace: null }, options, retries - 1);
       }
     }
   }
@@ -572,14 +572,16 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
     let labelsWaiting = waiting.get().n;
     const providers = [...new Set(visions.map(vision => vision.provider))];
     pace = setInterval(async () => {
-      const count = labeled;
-      labeled = 0;
-      const quota = await Promise.all(providers.map(async provider => {
-        const windows = await usage?.(provider);
-        return windows && `${provider} ${windows.map(window => `${window.name} ${Math.round(window.used)}%`).join(', ')}`;
-      }));
-      labelsWaiting = waiting.get().n;
-      log(`labeled ${count} assets in the last 10 minutes, ${labelsWaiting} waiting${quota.filter(Boolean).map(text => `; ${text}`).join('')}`);
+      try {
+        const count = labeled;
+        labeled = 0;
+        const quota = await Promise.all(providers.map(async provider => {
+          const windows = await usage?.(provider);
+          return windows && `${provider} ${windows.map(window => `${window.name} ${Math.round(window.used)}%`).join(', ')}`;
+        }));
+        labelsWaiting = waiting.get().n;
+        log(`labeled ${count} assets in the last 10 minutes, ${labelsWaiting} waiting${quota.filter(Boolean).map(text => `; ${text}`).join('')}`);
+      } catch { /* ignore if db closed or usage lookup failed */ }
     }, 600_000);
     const inRun = `${queued} AND (?1 IS NULL OR id IN (SELECT value FROM json_each(?1)))`;
     // Read anew each time, since the page can add a pack to the run.
@@ -604,8 +606,10 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
     const quota = {};
     const refreshQuota = async () => {
       for (const provider of providers) {
-        const windows = await usage?.(provider);
-        if (windows) quota[provider] = windows;
+        try {
+          const windows = await usage?.(provider);
+          if (windows) quota[provider] = windows;
+        } catch { /* ignore transient quota check failure */ }
       }
     };
     const laneText = ({ analyzer }) => {
@@ -749,7 +753,7 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
               // Discard any leftover workspace for an unavailable pack so scratch does not leak.
               const stored = db.prepare('SELECT workspace FROM fab_queue WHERE id = ?').get(row.id);
               if (stored?.workspace) {
-                try { queueDiscard(db, row.id, options.scratchRoot); }
+                try { queueDiscard(db, row.id, options.scratch); }
                 catch { /* leave workspace note if it cannot be removed right now */ }
               }
               log(`${row.title} is no longer on Fab, so it is left out`);

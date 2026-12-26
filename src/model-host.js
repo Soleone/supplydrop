@@ -45,9 +45,10 @@ export function modelHost(folder) {
     path,
     /** Has to be done before the first script runs in a new folder. */
     prepare: () => native && (preparing ??= preparePython(folder, native.python, native.env).catch(error => { preparing = undefined; throw error; })),
-    python(script, args, env) {
-      if (native) return [native.python, [script, ...args], { ...native.env, ...env }];
-      const command = ['env', ...Object.entries(env).map(([name, value]) => `${name}=${path(value)}`), 'python3', path(script), ...args];
+    python(script, args, env = {}) {
+      const clean = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== undefined));
+      if (native) return [native.python, [script, ...args], { ...native.env, ...clean }];
+      const command = ['env', ...Object.entries(clean).map(([name, value]) => `${name}=${path(value)}`), 'python3', path(script), ...args];
       return inWsl ? wsl(...command) : [command[0], command.slice(1)];
     },
     blender(args) {
@@ -60,7 +61,7 @@ export function modelHost(folder) {
       if (!inWsl && !existsSync(folder)) return [];
       if (!inWsl) return readdirSync(folder).filter(name => !existsSync(join(folder, name, '.installing')));
       const names = execFileSync('wsl.exe', ['-e', 'sh', '-c', 'cd "$1" && ls -d * */.installing 2>/dev/null; true', 'sh', folder], { encoding: 'utf8', windowsHide: true }).split('\n');
-      return names.filter(name => !names.includes(`${name}/.installing`));
+      return names.filter(name => name && !name.includes('/') && !names.includes(`${name}/.installing`));
     },
   };
 }

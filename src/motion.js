@@ -101,7 +101,9 @@ export function motionStore(root) {
   if (existsSync(root)) {
     for (const id of readdirSync(root)) {
       const file = join(root, id, 'motion.json');
-      if (uuid.test(id) && existsSync(file)) byId.set(id, JSON.parse(readFileSync(file, 'utf8')));
+      if (!uuid.test(id) || !existsSync(file)) continue;
+      try { byId.set(id, JSON.parse(readFileSync(file, 'utf8'))); }
+      catch (error) { console.error(`supplydrop: skipping unreadable motion ${file}: ${error.message}`); }
     }
   }
   const folder = id => {

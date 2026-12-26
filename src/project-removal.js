@@ -45,6 +45,22 @@ async function findUsers(project, { packages, actors }, { matched, inPack }) {
 // The files that leave with the assets: their own, and those of packs and generated meshes that nothing else uses then,
 // such as their materials and textures. The game's own files never leave with them. withUsers also takes the pack files
 // that use them, such as a demo door for its mesh. Assets something else still uses stay, and don't hold up the rest.
+// Companion package files (.uexp, .ubulk, .uptnl) that belong to the same Unreal asset as a .uasset/.umap.
+const companionExts = ['.uexp', '.ubulk', '.uptnl'];
+function withCompanions(root, files) {
+  const all = [];
+  for (const file of files) {
+    all.push(file);
+    const stem = file.replace(/\.(?:uasset|umap)$/i, '');
+    if (stem === file) continue;
+    for (const ext of companionExts) {
+      const sibling = stem + ext;
+      if (existsSync(join(root, sibling))) all.push(sibling);
+    }
+  }
+  return all;
+}
+
 export async function planRemoval(db, project, assets, withUsers) {
   // Matching with the catalog is slow and only changes with it. What uses what is read again.
   const found = await lastScan(db, project);
@@ -83,7 +99,7 @@ export async function planRemoval(db, project, assets, withUsers) {
   const leaving = withUsers ? leavingWith(withPackUsers([...chosen].filter(name => together.has(name)))) : alone;
   const stays = [...chosen].filter(name => !leaving.has(name)).sort()
     .map(name => ({ name: basename(packages.get(name), extname(packages.get(name))), usedBy: [...new Set(holders(name).filter(user => !leaving.has(user.name)).map(({ label }) => label))].sort() }));
-  const files = [...leaving].map(name => packages.get(name)).sort();
+  const files = withCompanions(content, [...leaving].map(name => packages.get(name)).sort());
   const sizes = await mapInBatches(files, async file => (await stat(join(content, file))).size);
   return { files, bytes: sizes.reduce((sum, size) => sum + size, 0), stays,
     packsHold: [...chosen].some(name => together.has(name) && !alone.has(name)),
@@ -124,7 +140,7 @@ export async function removeAssets(db, project, { assets, withUsers, files }) {
 export async function restoreRemoval(project, id) {
   const from = join(removedFolder(project), /^\d+$/.test(id) ? id : 'none');
   const content = join(dirname(project), 'Content');
-  const files = (await filesIn(from, /\.(?:uasset|umap)$/i)).map(file => relative(from, file));
+  const files = (await filesIn(from, /\.(?:uasset|umap|uexp|ubulk|uptnl)$/i)).map(file => relative(from, file));
   if (!files.length) throw new Error('These files are no longer kept');
   const back = files.find(file => existsSync(join(content, file)));
   if (back) throw new Error(`${back} is in the project again, so nothing was put back`);

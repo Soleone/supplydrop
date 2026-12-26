@@ -100,10 +100,16 @@ test('agent.generate: a proposal is checked, and starts nothing', t => {
   assert.throws(() => propose({ type: 'creature', prompt: 'A cave bear', build: 'snake', parts: ['bat-wings'] }), /only fit/);
   assert.throws(() => propose(), /1 to 8/);
   assert.throws(() => propose({ type: 'prop', prompt: ' ' }), /Enter a prompt/);
+  assert.throws(() => propose({ type: 'prop', prompt: 'A coffin', quality: 'high' }), /draft or standard/);
   assert.throws(() => propose({ type: 'prop', prompt: 'A coffin', size: 900 }), /longest side/);
   assert.throws(() => propose({ type: 'motion', prompt: 'A person kneels. They stand up.', seconds: 3 }), /single sentence/);
   assert.throws(() => propose({ type: 'sound', prompt: 'Dripping water', pack }), /Duration/);
   assert.throws(() => propose({ type: 'sound', prompt: 'Dripping water', seconds: 4, pack: 'crypt' }), /customPacks/);
+
+  // Selection skips assets deleted since the page reported them, and malformed links give clean errors.
+  const toolsWithStale = Object.fromEntries(catalogTools(db, previews, embedder, { current: [{ pack: 'missing', path: '/Game/Gone.Gone' }] }, parts).map(tool => [tool.name, tool.run]));
+  assert.deepEqual(toolsWithStale.get_selection(), []);
+  assert.throws(() => tools.get_asset({ link: 'asset:%E0%A4%A/bad' }), /Malformed asset: link/);
 });
 
 test('agent.generations: says what runs, what waits for the user and what is saved', t => {
