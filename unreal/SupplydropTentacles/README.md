@@ -50,15 +50,22 @@ To draw a shape in the air, turn off **Wrap Target** on a Pursuit Tentacle and s
 
 For four arms opening together, give each a different point, move them outward at different heights and offset **Wave Phase** by 90° per arm. Try **Speed** 525, **Bend Radius** 260, **Wave Height** 49 and **Wave Spread** 1. Aim each socket out toward its first bend. Leave room for the moving skin around obstacles.
 
+## Tune the weight
+
+Start with **Motion Weight** at 0.7 and **Wave Height** at 0. Move a free reach target sideways and stop. The tip stays attached once it has reached the point. The middle follows through and settles. Bring the wave back up for continuous movement. For a heavy arm try weight 1 with a small wave. For a fast strike try 0.25. You can key **Motion Weight** from Blueprint.
+
+The body uses damped springs along the approach. Longer horizontal reaches sag farther in world Z, up to 55 cm at full weight. The mount, coil and straight barrier stay on their constraints. Leave clearance below bends because obstacle sweeps follow the displaced route. Motion Weight is an animation control with no mass or force applied to the victim.
+
 ## Direct the performance
 
 | Control | Effect |
 | --- | --- |
 | Guides | Add Target Point actors to the level, then assign them in order from socket to victim on the instance. Move a guide during play to pull a bend through the scene. Corners are rounded, so leave room around the inside edge. |
 | Trail Length | The arm follows recent pawn positions after the last guide. Zero aims directly. Up to 64 samples spaced at least 40 cm apart are kept. |
-| Speed / Max Length | Extension and withdrawal speed in cm/s and total reach including the coil. Moving the root or a guide reshapes the route. Once winding begins, moving the target carries the grip with it within the length budget. |
+| Speed / Max Length | Maximum extension and withdrawal speed in cm/s and total reach including the coil. Moving the root or a guide reshapes the route. Once winding begins, moving the target carries the grip with it within the length budget. |
 | Bend Radius | Preferred circular turn radius in cm, including turns in tilted planes. Short spans limit the radius. Spread adjacent guides apart for broader turns. Avoid doubling back along the same line. |
-| Wave Height | Amplitude in cm of the travelling wave. Zero leaves the route still. The wave fades at the socket, grip, free tip destination and straight guard span. |
+| Motion Weight | From 0 for direct tracking to 1 for full sag, lag and rebound. Launch and recall ramp to the selected speed over up to 0.24 seconds. The arm retracts along its final curve. |
+| Wave Height | Amplitude in cm of the travelling wave. Set both Wave Height and Motion Weight to zero for the underlying route. The wave fades at the socket, grip, free tip destination and straight guard span. |
 | Wave Spread / Wave Phase | Spread adds side-to-side and forward motion to the vertical wave. Set it to zero for vertical waves alone. Phase shifts the wave in degrees. |
 | Check Obstacles | Visibility sphere sweeps stop at blocking geometry, excluding the host and victim. **Blocked** also signals exhausted reach. Move guides or increase reach to let pursuit resume. |
 | Grip Radius / Target Offset | Zero fits a sphere root or capsule, with a 40 cm cylinder for other actors. A positive override always uses a cylinder. Offset is relative to actor location along world axes. Raise Z for an actor with its pivot at its feet. |

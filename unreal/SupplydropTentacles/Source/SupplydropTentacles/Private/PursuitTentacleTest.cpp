@@ -40,13 +40,16 @@ bool FTentacleTest::RunTest(const FString&)
     };
     Step(1);
     TestTrue(TEXT("BeginPlay graph follows player zero"), Arm->Target == Pawn);
-    TestTrue(TEXT("Extension rate"), FMath::IsNearlyEqual(Arm->Length, Arm->Speed/60, 0.01f));
+    TestTrue(TEXT("Eases out of the socket"), Arm->Length > 0 && Arm->Length < Arm->Speed/60);
     for (int32 I = 0; I < 60; ++I)
     {
         Pawn->AddActorWorldOffset(FVector(0, 6, 0));
         Step(1);
     }
-    Step(180);
+    const float Running = Arm->Length;
+    Step(1);
+    TestTrue(TEXT("Accelerates to full extension speed"), FMath::IsNearlyEqual(Arm->Length - Running, Arm->Speed/60, 0.01f));
+    Step(179);
     TestTrue(TEXT("Catches moving target"), Arm->Phase == ETentaclePhase::Holding);
     TestTrue(TEXT("Follows the turn instead of cutting straight across"), Arm->Length > 1650);
     const FVector Contact = Arm->GetTipLocation() - Pawn->GetActorLocation();
@@ -92,8 +95,11 @@ bool FTentacleTest::RunTest(const FString&)
     Arm->Guides.Add(Guide);
     Step(180);
     TestTrue(TEXT("Steers around the wall"), Arm->Phase == ETentaclePhase::Holding);
+    const float Held = Arm->Length;
     Arm->Retract();
-    Step(240);
+    Step(1);
+    TestTrue(TEXT("Eases into withdrawal"), Arm->Length < Held && Arm->Length > Held - Arm->Speed/60);
+    Step(239);
     TestTrue(TEXT("Release cancels tracking"), Arm->Phase == ETentaclePhase::Hidden && !Arm->Target && Arm->Length < 0.01);
     Arm->Guides.Reset();
     Arm->Pursue(Guide);
@@ -118,7 +124,7 @@ bool FTentacleTest::RunTest(const FString&)
         static_cast<UActorComponent*>(Tail)->TickComponent(0.1f, LEVELTICK_All, &Tail->PrimaryComponentTick);
         TestTrue(TEXT("Tail follows a moving bone"), !Bone.IsNone() &&
             Tail->GetComponentLocation().Equals(Body->GetSocketLocation(Bone), 0.01));
-        TestTrue(TEXT("Mounted tail extends"), Tail->Length > 50);
+        TestTrue(TEXT("Mounted tail extends"), Tail->Length > 15 && Tail->Length < Tail->Speed * 0.1);
         Tail->DestroyComponent();
         TestNull(TEXT("Removing the arm removes its skin"), Pawn->FindComponentByClass<UProceduralMeshComponent>());
     }
@@ -156,6 +162,7 @@ bool FTentacleCurveTest::RunTest(const FString&)
     Arm->bWrapTarget = false;
     Arm->TrailLength = 0;
     Arm->WaveHeight = 0;
+    Arm->MotionWeight = 0;
     Arm->BendRadius = 150;
     const FVector Corner = Root + FVector(650, 0, 72);
     const FVector Slope(0, 0.8, 0.6);
@@ -209,6 +216,44 @@ bool FTentacleCurveTest::RunTest(const FString&)
         Step(0.1f);
         TestTrue(TEXT("Moving goal draws out the waving arm at its extension speed"),
             Arm->Phase == ETentaclePhase::Pursuing && FMath::IsNearlyEqual(Arm->Length - Length, 80., 0.01));
+
+        Arm->Guides.Reset();
+        Arm->WaveHeight = 0;
+        const FVector Rest = Root + FVector(1100, 0, 72);
+        Goal->SetActorLocation(Rest);
+        Step(3);
+        const FVector Straight = Ring(96);
+        Arm->MotionWeight = 1;
+        Step(1.f/60);
+        TestTrue(TEXT("A suspended body sags below the direct path"), Ring(96).Z < Straight.Z - 35);
+
+        // Pull sideways for a quarter second and stop. Check the moving
+        // mesh itself, including how the bend settles after the tip stops.
+        auto Pull = [&](int32 Hz)
+        {
+            Goal->SetActorLocation(Rest);
+            Step(3);
+            for (int32 I = 1; I <= Hz / 4; ++I)
+            {
+                Goal->SetActorLocation(Rest + FVector(0, 640. * I / Hz, 0));
+                Step(1.f / Hz);
+            }
+            return Ring(96);
+        };
+        const FVector Slow = Pull(32);
+        const FVector Fast = Pull(120);
+        AddInfo(FString::Printf(TEXT("Midpoint at 32 Hz %s and 120 Hz %s"), *Slow.ToString(), *Fast.ToString()));
+        TestTrue(TEXT("Body lag is consistent at different frame rates"), Slow.Equals(Fast, 1));
+        TestTrue(TEXT("Motion carries the tip without detaching the socket"),
+            Ring(0).Equals(Root, 0.01) && Ring(192).Equals(Goal->GetActorLocation(), 0.01));
+        for (int32 I = 0; I < 21; ++I) Step(1.f/60);
+        const FVector Swing = Ring(96);
+        for (int32 I = 0; I < 90; ++I) Step(1.f/60);
+        const FVector Settled = Ring(96);
+        TestTrue(TEXT("Body lags then swings through the resting pose"),
+            Fast.Y < Settled.Y - 20 && Swing.Y > Settled.Y + 1);
+        Step(3);
+        TestTrue(TEXT("Residual swing decays"), Settled.Equals(Ring(96), 0.2));
     }
     auto* Floor = World->SpawnActor<AActor>();
     auto* Box = NewObject<UBoxComponent>(Floor);

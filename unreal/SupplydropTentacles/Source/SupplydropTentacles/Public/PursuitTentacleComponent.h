@@ -69,7 +69,11 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="1", Units="cm"))
     float BendRadius = 180;
 
-    /** Travelling wave amplitude. Zero leaves the route still. */
+    /** Launch and recall ease, body sag and follow-through. Zero tracks the route directly. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="0", ClampMax="1"))
+    float MotionWeight = 0.7f;
+
+    /** Travelling wave amplitude. Independent of Motion Weight. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route", meta=(ClampMin="0", Units="cm"))
     float WaveHeight = 12;
 
@@ -143,10 +147,17 @@ private:
     FVector Approach = FVector::ZeroVector;
     double Wrist = 0;
 
+    struct FBodySpring
+    {
+        FVector Goal, Position, Velocity;
+    };
+    TArray<FBodySpring> Springs;
+    double RampTime = 0;
+
     void SetTarget(AActor* Actor);
-    void ShapeApproach(TArray<FVector>& Knots);
-    void ApplyWave(double Total);
-    double BuildRoute(double Step, double Width);
-    ETentaclePhase Advance(double Step);
+    void ShapeApproach(TArray<FVector>& Knots, float DeltaTime);
+    void DeformBody(double Total, float DeltaTime);
+    double BuildRoute(double Step, double Width, float DeltaTime);
+    ETentaclePhase Advance(float DeltaTime);
     void DrawArm();
 };

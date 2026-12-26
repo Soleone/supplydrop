@@ -153,7 +153,7 @@ void UPursuitTentacleComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     else if (!IsValid(Target)) SetTarget(nullptr);
 
     if (!Target && Phase == ETentaclePhase::Hidden) return;
-    ETentaclePhase Next = Advance(DeltaTime * FMath::Max(1.f, Speed));
+    ETentaclePhase Next = Advance(DeltaTime);
     if (bGuardingLane) UpdateBarrier(Next == ETentaclePhase::Guarding);
     if (Surface) DrawArm();
     if (Next != Phase)
@@ -163,7 +163,7 @@ void UPursuitTentacleComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     }
 }
 
-void UPursuitTentacleComponent::ShapeApproach(TArray<FVector>& Knots)
+void UPursuitTentacleComponent::ShapeApproach(TArray<FVector>& Knots, float DeltaTime)
 {
     // Drop duplicate guides and merge straight trail samples so a run of
     // short steps can contribute its full length to a wide turn.
@@ -186,7 +186,7 @@ void UPursuitTentacleComponent::ShapeApproach(TArray<FVector>& Knots)
         const double Distance = FVector::Dist(Start, End);
         if (Distance < 0.001) return;
         // Long straight sections also need samples for the travelling wave.
-        const int32 Steps = WaveHeight > 0 ? FMath::Clamp(FMath::CeilToInt(Distance / 28), 1, 256) : 1;
+        const int32 Steps = (WaveHeight > 0 || MotionWeight > 0) ? FMath::Clamp(FMath::CeilToInt(Distance / 28), 1, 256) : 1;
         for (int32 I = 1; I <= Steps; ++I)
             Path.Add(FMath::Lerp(Start, End, double(I) / Steps));
         Total += Distance;
@@ -218,13 +218,64 @@ void UPursuitTentacleComponent::ShapeApproach(TArray<FVector>& Knots)
     }
     LineTo(Knots[N-1]);
 
-    ApplyWave(Total);
+    DeformBody(Total, DeltaTime);
 }
 
-void UPursuitTentacleComponent::ApplyWave(double Total)
+// Both the spring chain and the skin sample the path in increasing distance order.
+namespace
+{
+    struct FArmPathCursor
+    {
+        const TArray<FVector>& Points;
+        int32 Edge = 1;
+        double Start = 0;
+        double Span = FVector::Dist(Points[0], Points[1]);
+
+        FVector Sample(double At)
+        {
+            while (Edge + 1 < Points.Num() && At > Start + Span)
+            {
+                Start += Span;
+                ++Edge;
+                Span = FVector::Dist(Points[Edge-1], Points[Edge]);
+            }
+            const double T = Span > 0 ? FMath::Clamp((At - Start) / Span, 0., 1.) : 0;
+            return FMath::Lerp(Points[Edge-1], Points[Edge], T);
+        }
+    };
+}
+
+void UPursuitTentacleComponent::DeformBody(double Total, float DeltaTime)
 {
     Wrist = Total;
-    if (WaveHeight <= 0) return;
+    const double Weight = FMath::Clamp(MotionWeight, 0.f, 1.f);
+    if (Weight == 0 || Length == 0 || DeltaTime > 0.25f) Springs.Reset();
+    if (Total < 0.01 || (WaveHeight <= 0 && Weight == 0)) return;
+
+    // Route vertices come and go as turns change. Track a fixed set of
+    // fractions along the lead so momentum survives those changes.
+    constexpr int32 Spans = 16;
+    FVector Lag[Spans + 1];
+    const double Sag = FMath::Min(55., FVector::Dist2D(Path[0], Path.Last()) * 0.055);
+    if (Weight > 0)
+    {
+        const bool bInitialize = Springs.IsEmpty();
+        Springs.SetNum(Spans + 1);
+        FArmPathCursor Cursor{Path};
+        for (int32 I = 0; I <= Spans; ++I)
+        {
+            const double U = double(I) / Spans;
+            const FVector Goal = Cursor.Sample(Total * U);
+            FBodySpring& Spring = Springs[I];
+            if (bInitialize) Spring = {Goal, Goal, FVector::ZeroVector};
+            // Aim at the midpoint of this tick's motion to limit frame-rate bias.
+            FMath::SpringDamper(Spring.Position, Spring.Velocity, (Spring.Goal + Goal) * 0.5,
+                FVector::ZeroVector, DeltaTime, 1.65f - 0.65f * float(U), 0.64f);
+            Spring.Goal = Goal;
+            Lag[I] = (Spring.Position - Goal).GetClampedToMaxSize(FMath::Min(140., Total * 0.12));
+        }
+    }
+
     Wrist = 0;
     double Along = 0;
     FVector Previous = Path[0];
@@ -238,14 +289,28 @@ void UPursuitTentacleComponent::ApplyWave(double Total)
         if (I + 1 < Path.Num())
         {
             const double Fade = FMath::SmoothStep(35., 330., FMath::Min(Along, Total - Along));
-            const double A = Along / 135 - 3 * Time + Offset;
-            Path[I] += FVector(Spread * cos(A), Spread * sin(Along / 185 - 2.2 * Time + Offset), sin(A)) * (WaveHeight * Fade);
+            if (Weight > 0)
+            {
+                const double U = Along / Total;
+                const double X = U * Spans;
+                const int32 J = FMath::Clamp(FMath::RoundToInt(X), 1, Spans - 1);
+                // A quadratic spline avoids elbows between the spring samples.
+                const double T = FMath::Clamp(X - J, -0.5, 0.5);
+                const FVector Drift = Lag[J-1] * (0.5 * FMath::Square(0.5 - T))
+                    + Lag[J] * (0.75 - T*T) + Lag[J+1] * (0.5 * FMath::Square(0.5 + T));
+                Path[I] += (Drift - FVector::UpVector * (Sag * FMath::Square(sin(UE_DOUBLE_PI * U)))) * (Fade * Weight);
+            }
+            if (WaveHeight > 0)
+            {
+                const double A = Along / 135 - 3 * Time + Offset;
+                Path[I] += FVector(Spread * cos(A), Spread * sin(Along / 185 - 2.2 * Time + Offset), sin(A)) * (WaveHeight * Fade);
+            }
         }
         Wrist += FVector::Dist(Path[I-1], Path[I]);
     }
 }
 
-double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
+double UPursuitTentacleComponent::BuildRoute(double Step, double Width, float DeltaTime)
 {
     const FVector Root = GetComponentLocation();
     TArray<FVector> Knots{ Root, Root + GetUpVector() * (6 * Width) };
@@ -259,7 +324,7 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
         Knots.Add(LaneStart - Axis * Bend);
         Knots.Add(LaneStart);
         const double PreviousWrist = Wrist;
-        ShapeApproach(Knots);
+        ShapeApproach(Knots, DeltaTime);
         Path.Add(LaneEnd);
         // A wave in the body must not switch collision off on a deployed lane.
         const double Growth = Length + Step + (Phase == ETentaclePhase::Guarding && Length > 0 ? Wrist - PreviousWrist : 0);
@@ -296,7 +361,7 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
     if (!bWrapTarget)
     {
         Knots.Add(Center);
-        ShapeApproach(Knots);
+        ShapeApproach(Knots, DeltaTime);
         return FMath::Min(Length + Step, FMath::Max(1.f, MaxLength));
     }
     const FVector Delta = (Center - Knots.Last()).GetSafeNormal2D();
@@ -317,7 +382,7 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
     Knots.Add(Entry - EntryTangent * FMath::Min(Radius * 1.5, FVector::Dist(Knots.Last(), Entry) * 0.45));
     Knots.Add(Entry);
     const double PreviousWrist = Wrist;
-    ShapeApproach(Knots);
+    ShapeApproach(Knots, DeltaTime);
     const int32 Segments = FMath::CeilToInt(24 * Count);
     for (int32 I = 1; I <= Segments; ++I)
         Path.Add(CoilPoint(double(I) / Segments));
@@ -334,10 +399,17 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
     return Budget;
 }
 
-ETentaclePhase UPursuitTentacleComponent::Advance(double Step)
+ETentaclePhase UPursuitTentacleComponent::Advance(float DeltaTime)
 {
+    // Integrate the speed ramp, including a tick that crosses into full speed.
+    if (Length == 0 || (!Target && Phase != ETentaclePhase::Retracting)) RampTime = 0;
+    const double Ramp = 0.24 * FMath::Clamp(MotionWeight, 0.f, 1.f);
+    const double Ease = FMath::Clamp(Ramp - RampTime, 0., double(DeltaTime));
+    const double Lost = Ease > 0 ? Ease * (1 - (RampTime + Ease * 0.5) / Ramp) : 0;
+    RampTime += DeltaTime;
+    const double Step = (DeltaTime - Lost) * FMath::Max(1.f, Speed);
     const double Width = FMath::Max(1.f, Thickness);
-    const double Budget = Target ? BuildRoute(Step, Width) : FMath::Max(0., Length - Step);
+    const double Budget = Target ? BuildRoute(Step, Width, DeltaTime) : FMath::Max(0., Length - Step);
     if (!Target && Path.Num()) Path[0] = GetComponentLocation();
 
     FCollisionQueryParams Query(SCENE_QUERY_STAT(Tentacle), false, GetOwner());
@@ -400,25 +472,18 @@ void UPursuitTentacleComponent::DrawArm()
 
     // Keep fine sampling at the moving grip even on a forty metre extension.
     constexpr int32 Rings = 193, Sides = 12, Stride = Sides + 1;
-    const double Coil = FMath::Max(0., Length - Wrist);
+    // Length is a Blueprint float. Rounding up at the wrist used to steal
+    // a ring from the body, shifting every vertex on alternating frames.
+    const double Coil = FMath::Max(0.f, Length - float(Wrist));
     const int32 Split = Rings - 1 - FMath::Min(96, FMath::CeilToInt(Coil / 6));
     const double Lead = Length - Coil;
     FVector Centers[Rings];
-    int32 Edge = 1;
-    double Start = 0;
-    double Span = FVector::Dist(Path[0], Path[1]);
+    FArmPathCursor Cursor{Path};
     const FTransform Frame = GetComponentTransform();
     for (int32 I = 0; I < Rings; ++I)
     {
         const double At = I <= Split ? Lead * I / Split : Lead + Coil * (I - Split) / (Rings - 1 - Split);
-        while (Edge + 1 < Path.Num() && At > Start + Span)
-        {
-            Start += Span;
-            ++Edge;
-            Span = FVector::Dist(Path[Edge-1], Path[Edge]);
-        }
-        const double T = Span > 0 ? FMath::Clamp((At - Start) / Span, 0., 1.) : 0;
-        Centers[I] = Frame.InverseTransformPosition(FMath::Lerp(Path[Edge-1], Path[Edge], T));
+        Centers[I] = Frame.InverseTransformPosition(Cursor.Sample(At));
     }
 
     TArray<FVector> Vertices, Normals;
