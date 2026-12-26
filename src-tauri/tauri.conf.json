@@ -3,7 +3,10 @@
   "productName": "Supplydrop",
   "version": "0.12.0",
   "identifier": "xyz.soleone.supplydrop",
-  "build": { "beforeBuildCommand": "pnpm desktop:prepare" },
+  "build": {
+    "beforeBuildCommand": "pnpm desktop:prepare",
+    "frontendDist": "splash"
+  },
   "app": { "windows": [] },
   "bundle": {
     "active": true,
