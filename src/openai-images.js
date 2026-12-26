@@ -91,9 +91,9 @@ export const isGarment = ({ kind, assembly }) => kind === 'character' && assembl
 
 // What every painter is told, so any of them draws what the mesh step expects: one whole object on a plain background,
 // lit flat. Characters and creatures are drawn over a picture of their pose, which comes before the examples, and body
-// says which one a creature has, with parts the ones it has from other animals. over is a picture to change as the prompt says, with marked the same picture showing
-// where, with part the whole that the prompt is a part of, with back the front of what to draw from behind, and original
-// the asset a skin is for.
+// says which one a creature has, with parts the ones it has from other animals. over is a picture to change as the
+// prompt says, with marked the same picture showing where, with part the whole that the prompt is a part of, with back
+// the front of what to draw from behind, and original the asset a skin is for.
 // reference is a picture to look at, for props drawn by OpenAI only and never with examples.
 export function pictureBrief({ kind, prompt, style, assembly, body, heads, parts, over, marked, closeUp, part, back, original, reference, examples = [] }) {
   if (back) return backBrief(kind);
