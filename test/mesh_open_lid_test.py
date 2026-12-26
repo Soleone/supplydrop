@@ -33,7 +33,8 @@ def closed_chest(color):
     noise = np.random.default_rng(1).integers(-8, 8, (64, 64, 1))
     material = trimesh.visual.material.PBRMaterial(
         baseColorTexture=Image.fromarray((np.array(color) + noise).clip(0, 255).astype(np.uint8)),
-        metallicRoughnessTexture=Image.new("RGB", (64, 64), (255, 180, 0)))
+        metallicRoughnessTexture=Image.new("RGB", (64, 64), (255, 180, 0)),
+        normalTexture=Image.new("RGB", (64, 64), (128, 128, 255)))
     uv = (mesh.vertices[:, [0, 1]] + mesh.vertices[:, [2, 2]] + 1) / 3
     mesh.visual = trimesh.visual.TextureVisuals(uv=uv, material=material)
     return mesh

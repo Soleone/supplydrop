@@ -7,7 +7,7 @@ usage: python3 make.py images <kind> <out> <prompt> [--model flux2] [--takes 4] 
                                      [--back cutout] [--skin-of m] [--build naga|character [--heads]]
        python3 make.py finish <kind> <out> <mesh stem> <image> <cutout> [--size m] [--triangles n]
                                      [--glow strength [--glow-colors #40e0d0 ...]] [--underside "plain planks"] [--match]
-                                     [--glassy] [--pivot stands|hangs|wall|door|lid] [--build wolf]
+                                     [--glassy] [--opens [--seam share] [--front=-x]] [--pivot stands|hangs|wall|door|lid] [--build wolf]
        python3 make.py motion <out> <manny.glb> --prompt <text> [--duration 4] [--takes 3] [--loop] --seed n
        python3 make.py serve
 kind is prop, character or creature. Props and creatures need --size, the real length of their longest side in meters.
@@ -532,15 +532,17 @@ def paint_underside(mesh, look):
     run(*tool, "paint", mesh, folder / "painted-0.png")
 
 
-def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, glassy, pivot, animal, heads, parts):
+def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, glassy, opens, pivot, animal, heads, parts):
     if assembly != "freeform" and kind != "character":
         raise ValueError("MetaHuman assembly only applies to characters")
     if glassy and kind != "prop":
         raise ValueError("Only props can be glass")
+    if opens is not None and (kind != "prop" or pivot != "stands"):
+        raise ValueError("Only a prop that stands can have a lid that opens")
     if (kind == "creature") != bool(animal):
         raise ValueError("Creatures need --build, and only they have one")
     settings = dict(KINDS[kind], tris=triangles or KINDS[kind]["tris"], occlusion=True, glow=glow, assembly=assembly,
-                    match=match, glassy=glassy, pivot=pivot, build=animal, heads=heads, parts=parts, size=size)
+                    match=match, glassy=glassy, opens=opens, pivot=pivot, build=animal, heads=heads, parts=parts, size=size)
     check_triangles(kind, settings["tris"])
     measure = real_size(kind, size)
     free_gpu()
@@ -603,14 +605,15 @@ def replay(kind, out, archive, target, route):
         run(python_of(TRELLIS / "env"), HERE / "simplify.py", out / "mesh/winner.ply", target, grid, kind)
     settings = {"tris": target, "low_resolution": grid, "texture": recipe["texture"],
                 "occlusion": recipe.get("occlusion"), "glow": recipe.get("glow"),
-                "assembly": recipe.get("assembly", "freeform"), "match": recipe.get("match"), "glassy": recipe.get("glassy"),
+                "assembly": recipe.get("assembly", "freeform"), "match": recipe.get("match"), "glassy": recipe.get("glassy"), "opens": recipe.get("opens"),
                 "pivot": recipe.get("pivot", "stands"), "build": recipe.get("build"), "heads": recipe.get("heads", 1),
                 "parts": recipe.get("parts", []), "size": recipe.get("size")}
     cutout = out / "winner.png"
     take = clean(kind, out, "winner", cutout, ("--height", recipe["height"]), settings)
     result = deliver(kind, out, "winner", take, cutout, settings, route)
-    mouth = 3000 if kind == "creature" else 0  # up to 32 teeth, a tongue and a lining come on top
-    if not 0 < result["delivery"]["triangles"] <= (target * 1.05 + mouth) * settings["heads"]:
+    # Up to 32 teeth, a tongue and a lining come on top, or the rims and inside of a chest.
+    extra = 3000 if kind == "creature" else 1000 if settings["opens"] else 0
+    if not 0 < result["delivery"]["triangles"] <= (target * 1.05 + extra) * settings["heads"]:
         raise ValueError("Invalid export triangle count")
     if kind == "character" and (take["forearm_cm"] > 2 or take["max_stretch_mm"] > 100):
         raise ValueError("Unsafe character deformation; keeping previous delivery")
@@ -641,6 +644,8 @@ def clean(kind, out, take, cutout, measure, settings):
     stats = json.loads((folder / f"{take}.json").read_text())
     edges = stats[f"lod{tris}_open_edges"]
     if kind == "prop":
+        if settings.get("opens") is not None:  # {} leaves the seam and front to be found
+            settings["opens"] = open_lid(folder / f"{take}_{tris}.glb", settings["opens"])
         return {"open_edges": edges, "height": stats["height_m"]}
     if kind == "creature":
         animate(folder / f"{take}_{tris}.glb", folder, settings["build"], settings["heads"], settings["parts"], settings["size"])
@@ -659,6 +664,20 @@ def clean(kind, out, take, cutout, measure, settings):
     return {"open_edges": edges, "height": stats["height_m"], "reference_detail": stats["reference_detail"],
             "forearm_cm": max(rig["limb_offset_cm"][f"lowerarm_{s}"] for s in ("l", "r")),
             "max_stretch_mm": rig["max_stretch_mm"], "stretched_edges": rig["stretched_edges"]}
+
+
+def open_lid(chest, asked):
+    """Cuts a closed chest into a body and a lid, beside it as <chest>-open.*. Returns what was asked with what was found."""
+    step("Opening the lid")
+    options = [f"--{name}={value}" for name, value in asked.items()]
+    done = subprocess.run([str(c) for c in (BLENDER, "-b", "--python-exit-code", 1, "--python", HERE / "open_lid.py", "--", chest,
+                                            chest.parent, *options)], stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=subprocess.PIPE, text=True)
+    print(done.stderr, file=sys.stderr)
+    if done.returncode:
+        refused = re.search(r"^Can't open it: .*", done.stderr, re.M)
+        raise ValueError(refused[0] if refused else "Can't open it: cutting off the lid failed. See the log.")
+    facts = json.loads(chest.with_name(f"{chest.stem}-open.json").read_text())
+    return {"seam": facts["seam_share"], "front": facts["front"]}
 
 
 def animate(mesh, folder, build, heads, parts, size):
@@ -777,6 +796,12 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
                            "textureSize": settings["texture"], "grid": settings["low_resolution"],
                            "route": route, "recipe": 1, "refit": stats.get(f"{lod}_refit", False),
                            "pivot": settings["pivot"], "glow": stats.get("glow"), "glass": stats.get("glass", False), "warnings": warnings}}
+    if settings.get("opens"):
+        opened = low.with_name(f"{low.name}-open")
+        facts = json.loads(opened.with_suffix(".json").read_text())
+        result.update(glb=f"{opened}.glb", fbx=f"{opened}.fbx")
+        result["delivery"].update(triangles=sum(facts["triangles"].values()),
+                                  opens=settings["opens"] | {key: facts[key] for key in ("hinge", "inside", "grips")})
     if kind == "creature":
         rigged = low.with_name("rigged")
         made = json.loads(rigged.with_suffix(".json").read_text())
@@ -876,7 +901,8 @@ def execute(argv):
     elif args.step == "finish":
         finish_mesh(args.kind, args.out, args.stem, args.image, args.cutout, args.size, args.triangles,
                     {"strength": args.glow, "colors": args.glow_colors} if args.glow else None, args.underside,
-                    args.assembly, args.match, args.glassy, args.pivot, args.build, args.heads, args.parts)
+                    args.assembly, args.match, args.glassy,
+                    {key: value for key in ("seam", "front") if (value := getattr(args, key))} if args.opens else None, args.pivot, args.build, args.heads, args.parts)
     elif args.step == "place":
         show_place(args.cutout, args.stem, args.marks, args.picture, args.out, args.close_up)
     elif args.step == "touch":
@@ -964,6 +990,9 @@ p.add_argument("--glow-colors", nargs="+")
 p.add_argument("--underside", help="what it looks like from below, to paint it")
 p.add_argument("--match", action="store_true", help="give the mesh the colors of the cutout")
 p.add_argument("--glassy", action="store_true", help="what the mesh model took for metal is smooth glass")
+p.add_argument("--opens", action="store_true", help="it is a closed chest: cut off its lid and give it an inside")
+p.add_argument("--seam", type=float, help="where the lid begins, as a share of the height, found by looking unless given")
+p.add_argument("--front", choices=["-x", "x", "-y", "y"], help="the side with the lock, found by looking unless given")
 p.add_argument("--pivot", choices=["stands", "hangs", "wall", "door", "lid"], default="stands", help="how the prop is used, which decides its origin")
 p.add_argument("--assembly", choices=HUMAN_ASSEMBLIES, default="freeform")
 p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")

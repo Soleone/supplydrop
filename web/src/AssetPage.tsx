@@ -73,6 +73,7 @@ import { Segments } from "@/Segments";
 import { ReplayPanel } from "@/showcase/ReplayPanel";
 import { SizeField, realSize } from "@/SizeField";
 import { TriangleField } from "@/TriangleField";
+import { LidField } from "@/LidField";
 import { Skins } from "@/Skins";
 import { IconButton } from "@/Tip";
 
@@ -209,6 +210,8 @@ export function AssetPage({
       (form.pivot ?? "stands") !== (current?.pivot ?? "stands") ||
       Boolean(form.match) !== Boolean(current?.match) ||
       Boolean(form.glassy) !== Boolean(current?.glassy) ||
+      Boolean(form.opens) !== Boolean(current?.opens) ||
+      form.opens?.seam !== current?.opens?.seam ||
       form.build !== current?.build ||
       (form.heads ?? 1) !== (current?.heads ?? 1) ||
       (draft.kind === "character" &&
@@ -968,6 +971,13 @@ export function AssetPage({
                         too.
                       </p>
                     </div>
+                  )}
+                  {draft.kind === "prop" && (form.pivot ?? "stands") === "stands" && (
+                    <LidField
+                      value={form.opens}
+                      made={current?.lid}
+                      onChange={(opens) => change({ opens })}
+                    />
                   )}
                   <GlowField
                     value={form.glow}

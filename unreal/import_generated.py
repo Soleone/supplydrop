@@ -154,16 +154,21 @@ def recolor(instance, parent):
 
 
 def fix_materials(item):
-    # Each generated mesh imports into its own fresh folder with one textured material and one set of textures.
+    # Each generated mesh imports into its own fresh folder with one set of textures, T_<name>_<channel>. The inside of a
+    # chest that opens has a second one, named after its material.
     assets = [unreal.EditorAssetLibrary.load_asset(p) for p in unreal.EditorAssetLibrary.list_assets(item["to"], recursive=True)]
-    textures = {a.get_name().rsplit("_", 1)[-1]: a for a in assets if isinstance(a, unreal.Texture2D)}
-    if "Normal" in textures:
-        # Blender bakes OpenGL normal maps; Unreal reads DirectX ones.
-        textures["Normal"].set_editor_property("flip_green_channel", True)
+    sets = {}
+    for texture in (a for a in assets if isinstance(a, unreal.Texture2D)):
+        name, channel = texture.get_name().rsplit("_", 1)
+        sets.setdefault(name.removeprefix("T_"), {})[channel] = texture
+        if channel == "Normal":
+            # Blender bakes OpenGL normal maps; Unreal reads DirectX ones.
+            texture.set_editor_property("flip_green_channel", True)
     instances = [a for a in assets if isinstance(a, unreal.MaterialInstanceConstant)]
-    if complete(textures):
-        for name in textures.keys() - {*SRGB}:
-            textures[name].set_editor_property("srgb", False)
+    if sets and all(map(complete, sets.values())):
+        for textures in sets.values():
+            for name in textures.keys() - {*SRGB}:
+                textures[name].set_editor_property("srgb", False)
         parent = shared_material(item["material"])
         plain = None
         for instance in instances:
@@ -171,7 +176,9 @@ def fix_materials(item):
                 plain = plain or plain_material(item["to"])
                 recolor(instance, plain)
             else:
-                dress(instance, parent, textures, item)
+                # Wings share the textures of their creature.
+                own = sets.get(instance.get_name().removeprefix("M_")) or next(iter(sets.values()))
+                dress(instance, parent, own, item)
         return True
     # Older exports have just base color and normals. Keep their Phong parent.
     for instance in instances:
@@ -362,6 +369,32 @@ def name_clips(item, mesh):
         library.rename_loaded_asset(asset, f"{item['to']}/{mesh.get_name()}_{clip}")
 
 
+def hinged(item, meshes):
+    """A Blueprint of a chest with its lid on the hinge: rolling the Lid component opens it. opens is where the hinge is."""
+    name = item["to"].rsplit("/", 1)[-1]
+    factory = unreal.BlueprintFactory()
+    factory.set_editor_property("parent_class", unreal.Actor)
+    blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"BP_{name}", item["to"], unreal.Blueprint, factory)
+    subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    parent = subsystem.k2_gather_subobject_data_for_blueprint(blueprint)[0]
+    x, y, z = item["opens"]
+    # The lid is second by name: body, lid.
+    for label, mesh, at in zip(("Body", "Lid"), sorted(meshes, key=lambda mesh: mesh.get_name()), ((0, 0, 0), (x * 100, -y * 100, z * 100))):
+        handle, failed = subsystem.add_new_subobject(unreal.AddNewSubobjectParams(
+            parent_handle=parent, new_class=unreal.StaticMeshComponent, blueprint_context=blueprint))
+        if not failed.is_empty():
+            raise RuntimeError(f"Could not add the {label} of {name}: {failed}")
+        subsystem.rename_subobject(handle, label)
+        library = unreal.SubobjectDataBlueprintFunctionLibrary
+        component = library.get_object(library.get_data(handle))
+        component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+        component.set_editor_property("static_mesh", mesh)
+        component.set_editor_property("relative_location", unreal.Vector(*at))
+        parent = handle
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    return blueprint.get_path_name()
+
+
 def import_metahuman_garment(item):
     """Import a UE 5.9 MetaHuman preset + AI-generated garment/hands onto metahuman_base_skel."""
     to = item["to"]
@@ -535,17 +568,19 @@ def _import_mesh(item):
     warnings = []
     expected = unreal.SkeletalMesh if item["kind"] == "skeletal-mesh" else unreal.StaticMesh
     meshes = [asset for asset in map(unreal.load_asset, imported) if isinstance(asset, expected)]
-    if len(meshes) != 1:
-        raise RuntimeError(f"Expected one {item['kind']} in {item['to']}, got {len(meshes)}")
+    parts = 2 if item.get("opens") else 1
+    if len(meshes) != parts:
+        raise RuntimeError(f"Expected {parts} {item['kind']} in {item['to']}, got {len(meshes)}")
     mesh = meshes[0]
     override = item.get('nanite', 'inherit')
     if override != 'inherit':
         if not isinstance(mesh, unreal.StaticMesh) or override not in ('on', 'off'):
             raise RuntimeError('Only generated static meshes support Nanite overrides')
         editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-        settings = editor.get_nanite_settings(mesh)
-        settings.set_editor_property('enabled', override == 'on')
-        editor.set_nanite_settings(mesh, settings, True)
+        for part in meshes:
+            settings = editor.get_nanite_settings(part)
+            settings.set_editor_property('enabled', override == 'on')
+            editor.set_nanite_settings(part, settings, True)
         if editor.get_nanite_settings(mesh).get_editor_property('enabled') != (override == 'on'):
             raise RuntimeError('Unreal did not apply the requested Nanite setting')
     pbr = fix_materials(item)
@@ -554,6 +589,8 @@ def _import_mesh(item):
     if "clips" in item:
         name_clips(item, mesh)
         imported = list(unreal.EditorAssetLibrary.list_assets(item["to"]))
+    if item.get("opens"):
+        imported.append(hinged(item, meshes))
     if item.get("postProcess"):
         # Imported meshes get no post-process graph, so wrist rolls in clips twist the forearms into a ribbon.
         post_asset = unreal.load_asset(item["postProcess"])
@@ -567,8 +604,8 @@ def _import_mesh(item):
         if warning:
             warnings.append(warning)
     nanite = mesh.get_editor_property("nanite_settings").get_editor_property("enabled")
-    # shortcut: the baseline fits a mesh with one material, so a creature can't be updated in place yet.
-    if pbr and "clips" not in item and item.get('masterId') and item.get('sha256'):
+    # shortcut: the baseline fits a mesh with one material, so a creature or an opening chest can't be updated in place yet.
+    if pbr and "clips" not in item and not item.get("opens") and item.get('masterId') and item.get('sha256'):
         try:
             slots = mesh.get_editor_property('static_materials' if isinstance(mesh, unreal.StaticMesh) else 'materials')
             if len(slots) != 1:

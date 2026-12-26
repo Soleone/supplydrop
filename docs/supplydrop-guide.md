@@ -166,6 +166,7 @@ supplydrop draft set <id> --glow 3 --glow-colors '#41b4a8,#43cab9'              
 supplydrop draft set <id> --underside "plain weathered planks"                    # paints it; "" keeps the mesh model's guess
 supplydrop draft set <id> --match-colors off                                       # keeps the mesh model's own colors
 supplydrop draft set <id> --glass on      # for a bottle that looks like metal: all its metal becomes smooth glass
+supplydrop draft set <id> --opens on      # for a closed chest: cuts off its lid, gives it an inside and a hinge (--opens 0.6 says where the lid begins)
 supplydrop draft set <id> --back on                                                # draws it from behind too; on by default for characters
 supplydrop draft set <id> --size 0.8      # meters of the longest side, or a character's height; "auto" estimates it again
 supplydrop draft set <id> --pivot hangs   # or stands, wall, door, lid: where a prop's origin is

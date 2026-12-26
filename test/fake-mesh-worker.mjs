@@ -144,6 +144,10 @@ async function execute([step, kind, out, ...rest]) {
     result.palette = ['#202020', '#40e0d0'];
     result.delivery.underside = rest.find(value => String(value).startsWith('--underside='))?.slice(12);
     if (option('--glow')) result.delivery.glow = { strength: Number(option('--glow')), colors: rest.includes('--glow-colors') ? rest.slice(rest.indexOf('--glow-colors') + 1) : ['#40e0d0'] };
+    if (rest.includes('--opens')) {
+      const given = name => rest.find(value => String(value).startsWith(`--${name}=`))?.slice(name.length + 3);
+      result.delivery.opens = { seam: Number(given('seam') ?? 0.62), front: given('front') ?? 'x', hinge: { point: [0, 0.4, 0.42] } };
+    }
     if (step === 'finish') {
       result.master = join(out, 'winner.master');
       writeFileSync(result.master, 'winning master');

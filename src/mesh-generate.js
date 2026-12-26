@@ -749,6 +749,8 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     return drafts.create({ id, kind: meta.kind, prompt, style: meta.style, takes, imageModel: 'flux2',
       size: meta.kind === 'character' ? meta.size ?? 1.8 : Math.round(Math.max(...meshSizeCm(file)) * 10) / 1000, pivot: delivery.pivot ?? undefined,
       triangles: delivery.requestedTriangles, build: delivery.build, heads: delivery.heads, parts: delivery.parts, underside: delivery.underside ?? undefined,
+      // Its lid opens at the same place, whatever its new picture looks like there.
+      opens: delivery.opens && { seam: delivery.opens.seam, front: delivery.opens.front },
       // Its colors are new, so the ones that glow have to be found again.
       glow: delivery.glow ? { strength: delivery.glow.strength } : undefined,
       skinOf: { master: original.master, name: original.name, prompt: original.prompt, pack } }, { original: inputs });

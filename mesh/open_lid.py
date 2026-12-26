@@ -3,14 +3,15 @@ apart from each other but well as one closed chest, so this cuts one: both parts
 
 usage: blender -b --python open_lid.py -- chest.glb out_dir [--seam .63] [--front=-x] [--height .5] [--wall .03] [--angle 105]
 --seam is where the lid begins, as a share of the height, and --front the side with the lock: both are found by looking
-unless given. Writes <name>-open.glb with a clip that opens the lid, and <name>-open.json with the hinge, the inside,
-where a hand lifts the lid and collision hulls.
+unless given. Writes <name>-open.glb with a clip that opens and closes the lid, <name>-open.fbx with both parts and their collision
+for Unreal, and <name>-open.json with the hinge, the inside, where a hand lifts the lid and the collision hulls.
 
 Everything is in meters with Z up. The front faces -Y, so the hinge runs along X at the back. Its origin is in the middle
 of the floor. The lid's own origin is on the hinge.
 """
 import argparse, json, math, sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import bmesh
 import bpy
@@ -21,7 +22,8 @@ from mathutils.interpolate import poly_3d_calc
 
 TURNS = {"-y": 0, "x": -90, "y": 180, "-x": 90}  # degrees that bring this side to the front
 FPS = 24
-OPENS = 30  # frames
+SWING = {0: 0, 30: 1, 60: 1, 85: 0, 100: 0}  # how far open at each frame: once around, so that a viewer can loop it
+SHADING = "shading"  # the normals the normal map was baked for. The cut keeps them; computed again, they flicker along it
 STAIN = .15  # how far a color is from the usual one of its wall
 
 
@@ -31,8 +33,10 @@ def load(path, height):
     bpy.ops.import_scene.gltf(filepath=str(path))
     chest = next(o for o in bpy.data.objects if o.type == "MESH")
     if len(chest.data.materials) != 1:
-        raise SystemExit("A chest with glass can't be opened yet")
+        raise SystemExit("Can't open it: it has glass")
     chest.data.transform(chest.matrix_world)
+    normals = np.array([n.vector[:] for n in chest.data.corner_normals])
+    chest.data.attributes.new(SHADING, "FLOAT_VECTOR", "CORNER").data.foreach_set("vector", normals.ravel())
     bm = bmesh.new()
     bm.from_mesh(chest.data)
     bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
@@ -122,7 +126,7 @@ def inside(bm, seam, wall):
         # A round lid is too low at its edges to be hollow there.
         y0, y1 = (y0 + step / 4, y1) if ceiling[0] < ceiling[-1] else (y0, y1 - step / 4)
         if y1 - y0 < size.y / 3:
-            raise SystemExit("The lid is too flat to be hollow: use a lower --seam or a thinner --wall")
+            raise SystemExit("Can't open it: the lid would be too flat to be hollow. Choose a lower place for it to begin.")
 
 
 def cut(bm, seam, keep_top):
@@ -157,7 +161,7 @@ def hollow(part, edges, room, seam, keep_top):
         for v in e.verts:
             ring[v] = ring.get(v, 0) + 1
     if set(ring.values()) != {2}:
-        raise SystemExit("The chest has a hole at the seam: choose another --seam")
+        raise SystemExit("Can't open it: there is a hole where the lid begins. Choose another place.")
     (x0, x1), (y0, y1) = room["x"], room["y"]
     corners = [part.verts.new((x, y, seam)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
     inner = [part.edges.new((corners[i], corners[i - 1])) for i in range(4)]
@@ -194,22 +198,23 @@ def hollow(part, edges, room, seam, keep_top):
     return new
 
 
-def maps(material):
-    """Colors, and roughness and metal, of the chest's own texture."""
-    nodes = material.node_tree.nodes
-    images = {}
-    for node in nodes:
-        if node.type == "TEX_IMAGE":
-            to = {l.to_node.type for l in node.outputs["Color"].links}
-            images["rough" if "SEPARATE_COLOR" in to else "color" if to & {"BSDF_PRINCIPLED", "MIX"} and "color" not in images else node.name] = node.image
-    return [np.array(images[k].pixels[:], np.float32).reshape(images[k].size[1], images[k].size[0], 4) for k in ("color", "rough")]
+def find_image(material, slot):
+    """The texture behind one input of a material, however many nodes are between."""
+    socket = material.node_tree.nodes["Principled BSDF"].inputs[slot]
+    while (node := socket.links[0].from_node).type != "TEX_IMAGE":
+        socket = next(i for i in node.inputs if i.links)
+    return node.image
+
+
+def pixels(image):
+    return np.array(image.pixels[:], np.float32).reshape(image.size[1], image.size[0], 4)
 
 
 class Look:
     """The walls as they look from straight outside: color, occlusion, roughness, metal and position of every point asked for."""
     def __init__(self, bm, material):
         self.outside, self.faces, self.uv = Outside(bm), bm.faces, bm.loops.layers.uv.active
-        self.color, self.rough = maps(material)
+        self.color, self.rough = (pixels(find_image(material, slot)) for slot in ("Base Color", "Roughness"))
         bm.faces.ensure_lookup_table()
 
     def __call__(self, side, axis, across, up):
@@ -294,7 +299,8 @@ def boards(bm, material, seam, wall):
                     choices.append((bare is not flat and area > .05 * seam * (high.x - low.x), area, side, axis, across[cols], up[rows]))
     _, _, side, axis, across, up = max(choices, key=lambda c: c[:2])
     wide, tall = across[-1] - across[0], up[-1] - up[0]
-    fine = look(side, axis, np.linspace(across[0], across[-1], 384), np.linspace(up[0], up[-1], max(32, int(384 * tall / wide))))
+    rows = 2 ** int(np.clip(np.round(np.log2(256 * tall / wide)), 4, 9))  # Unreal makes no smaller versions of other sizes
+    fine = look(side, axis, np.linspace(across[0], across[-1], 256), np.linspace(up[0], up[-1], rows))
     fine = np.nan_to_num(fine, nan=float(np.nanmedian(fine[:, :, 3])))
 
     inner = bpy.data.materials.new(f"{material.name}_inside")
@@ -348,15 +354,84 @@ def to_object(bm, name, materials, origin):
     mesh = bpy.data.meshes.new(name)
     bm.transform(Matrix.Translation(-origin))
     bm.to_mesh(mesh)
-    if "custom_normal" in mesh.attributes:
-        mesh.attributes.remove(mesh.attributes["custom_normal"])
     for material in materials:
         mesh.materials.append(material)
-    mesh.set_sharp_from_angle(angle=math.radians(40))
+    normals = np.array([n.vector[:] for n in mesh.attributes[SHADING].data])
+    for face in mesh.polygons:
+        if face.material_index:
+            normals[list(face.loop_indices)] = face.normal
+    mesh.normals_split_custom_set(normals)
+    mesh.attributes.remove(mesh.attributes[SHADING])
     obj = bpy.data.objects.new(name, mesh)
     obj.location = origin
     bpy.context.collection.objects.link(obj)
     return obj
+
+
+def unreal_material(name, images, folder):
+    """The packed texture has no slot in FBX, so it travels as the roughness. The importer finds it by its name.
+    Only images with a file are embedded in a way that Unreal can read."""
+    material = bpy.data.materials.new(f"M_{name}")
+    material.use_nodes = True
+    nodes, links = material.node_tree.nodes, material.node_tree.links
+    bsdf = nodes["Principled BSDF"]
+    for channel, image in images.items():
+        node = nodes.new("ShaderNodeTexImage")
+        node.image = image.copy()
+        node.image.name = f"T_{name}_{channel}"
+        node.image.filepath_raw = str(folder / f"T_{name}_{channel}.png")
+        node.image.file_format = "PNG"
+        node.image.save()
+        if channel != "BaseColor":
+            node.image.colorspace_settings.name = "Non-Color"
+        out = node.outputs["Color"]
+        if channel == "Normal":
+            bump = nodes.new("ShaderNodeNormalMap")
+            links.new(out, bump.inputs["Color"])
+            out = bump.outputs["Normal"]
+        links.new(out, bsdf.inputs[{"BaseColor": "Base Color", "ORM": "Roughness"}.get(channel, channel)])
+    return material
+
+
+def plain_image(name, color):
+    image = bpy.data.images.new(name, 8, 8)
+    image.colorspace_settings.name = "Non-Color"
+    image.pixels.foreach_set(np.tile(np.float32([*color, 1]), 64))
+    image.pack()
+    return image
+
+
+def export_fbx(path, parts, material, inner, folder):
+    """parts: each object and its hulls. Both lie at the origin: Unreal would bake where they are into the mesh."""
+    color, rough, normal = (find_image(material, kind) for kind in ("Base Color", "Roughness", "Normal"))
+    bsdf = inner.node_tree.nodes["Principled BSDF"]
+    dressed = [unreal_material(path.stem, {"BaseColor": color, "Normal": normal, "ORM": rough}, folder),
+               unreal_material(f"{path.stem}Inside", {
+                   "BaseColor": find_image(inner, "Base Color"), "Normal": plain_image("flat", (.5, .5, 1)),
+                   "ORM": plain_image("even", (1, bsdf.inputs["Roughness"].default_value, bsdf.inputs["Metallic"].default_value))}, folder)]
+    out = []
+    for obj, hulls in parts:
+        origin = obj.location.copy()
+        obj.animation_data_clear()
+        obj.location = 0, 0, 0
+        obj.rotation_euler = 0, 0, 0
+        for slot, new in zip(obj.material_slots, dressed):
+            slot.material = new
+        out.append(obj)
+        for index, points in enumerate(hulls):
+            bm = bmesh.new()
+            for point in points:
+                bm.verts.new(Vector(point) - origin)
+            bmesh.ops.convex_hull(bm, input=bm.verts)
+            mesh = bpy.data.meshes.new("hull")
+            bm.to_mesh(mesh)
+            out.append(bpy.data.objects.new(f"UCX_{obj.name}_{index:02}", mesh))
+            bpy.context.collection.objects.link(out[-1])
+    for obj in bpy.data.objects:
+        obj.select_set(obj in out)
+    bpy.ops.export_scene.fbx(filepath=str(path), use_selection=True, apply_scale_options="FBX_SCALE_UNITS", axis_forward="-Y", axis_up="Z",
+                             mesh_smooth_type="FACE", path_mode="COPY", embed_textures=True, bake_space_transform=False,
+                             bake_anim=False)
 
 
 def sweep(body, lid, hinge, angle):
@@ -379,7 +454,12 @@ def open_chest(path, out, seam=None, front=None, height=None, wall=None, angle=1
     chest, material = load(path, height)
     found = find_lid(chest, material)
     share, front = seam or found[0], front or found[1]
-    chest.transform(Matrix.Rotation(math.radians(TURNS[front]), 4, "Z"))
+    turn = Matrix.Rotation(math.radians(TURNS[front]), 3, "Z")
+    chest.transform(turn.to_4x4())
+    shading = chest.loops.layers.float_vector[SHADING]
+    for f in chest.faces:
+        for loop in f.loops:
+            loop[shading] = turn @ loop[shading]
     name = f"{path.stem}-open"
     low, high = bounds(chest)
     seam = share * high.z
@@ -413,18 +493,19 @@ def open_chest(path, out, seam=None, front=None, height=None, wall=None, angle=1
     body = to_object(parts["body"], f"{name}_body", [material, inner], Vector((0, 0, 0)))
     lid = to_object(parts["lid"], f"{name}_lid", [material, inner], hinge)
     bpy.context.scene.render.fps = FPS
-    lid.rotation_euler = 0, 0, 0
-    lid.keyframe_insert("rotation_euler", frame=0)
-    lid.rotation_euler = -math.radians(angle), 0, 0
-    lid.keyframe_insert("rotation_euler", frame=OPENS)
+    for frame, how_far in SWING.items():
+        lid.rotation_euler = -math.radians(angle) * how_far, 0, 0
+        lid.keyframe_insert("rotation_euler", frame=frame)
     lid.animation_data.action.name = "Open"
-    bpy.context.scene.frame_end = OPENS
+    bpy.context.scene.frame_end = max(SWING)
     bpy.context.scene.frame_set(0)
     for obj in bpy.data.objects:
         obj.select_set(obj in (body, lid))
     out.mkdir(parents=True, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=str(out / f"{name}.glb"), use_selection=True, export_format="GLB")
 
+    with TemporaryDirectory() as folder:
+        export_fbx(out / f"{name}.fbx", [(body, body_hulls), (lid, lid_hulls)], material, inner, Path(folder))
     facts = dict(
         source=path.name, units="m", axes="Z up, front -Y", front=front, seam_share=share, seam=seam,
         size=list(high - low), wall=wall, triangles=triangles,

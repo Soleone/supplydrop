@@ -318,6 +318,9 @@ export type MetahumanOptions = {
   hairColors: string[];
   hasMotionClip?: boolean;
 };
+/** Where the lid of a chest begins, as a share of its height, and the side with its lock. Found by looking without. */
+export type Lid = { seam?: number; front?: "-x" | "x" | "-y" | "y" };
+
 export type DraftTake = {
   id: string;
   /** The take of the step before that this one was made from. */
@@ -335,6 +338,9 @@ export type DraftTake = {
   match?: boolean;
   /** What the mesh model took for metal is smooth glass. */
   glassy?: boolean;
+  /** What was asked of its lid, and where that was found to begin. */
+  opens?: Lid;
+  lid?: Required<Lid>;
   assembly?: HumanAssembly;
   /** The animal a creature is built like. */
   build?: string;
@@ -399,6 +405,8 @@ type DraftSettings = {
   match?: boolean;
   /** Make what the mesh model took for metal smooth glass. */
   glassy?: boolean;
+  /** Cut off its lid, so that it opens. */
+  opens?: Lid | null;
   /** Draw the back of the picture too, for the mesh model. */
   back?: boolean;
   /** Have a vision model look at the pictures and the game mesh. */

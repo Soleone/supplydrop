@@ -16,7 +16,7 @@ def retain(path, high, source, cutout, kind, settings, height, reconstruction):
     recipe = dict(version=1, kind=kind, height=height, axes='Z up, base centered',
                   triangles=tris, texture=settings['texture'], grid=settings['low_resolution'],
                   occlusion=settings.get('occlusion', False), glow=settings.get('glow'),
-                  match=settings.get('match', False), glassy=settings.get('glassy', False), pivot=settings.get('pivot', 'stands'),
+                  match=settings.get('match', False), glassy=settings.get('glassy', False), opens=settings.get('opens'), pivot=settings.get('pivot', 'stands'),
                   **({'assembly': settings['assembly']} if settings.get('assembly') and settings['assembly'] != 'freeform' else {}),
                   **({'build': settings['build'], 'heads': settings['heads'], 'size': settings['size'],
                       **({'parts': settings['parts']} if settings.get('parts') else {})} if settings.get('build') else {}),

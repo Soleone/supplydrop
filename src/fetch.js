@@ -94,6 +94,8 @@ function planGenerated(db, chosen, project, content, nanite, keepExisting) {
     return { pack, path, kind, fbx, to, material: sharedMaterial(folder), sha256: generated.delivery?.sha256, masterId: generated.master?.id, glow: generated.delivery?.glow?.strength, glass: generated.delivery?.glass || undefined,
       triangles: generated.delivery?.triangles, route: generated.delivery?.route,
       ...(kind === 'static-mesh' && { nanite }),
+      // Where its hinge is.
+      ...(generated.delivery?.opens && { opens: generated.delivery.opens.hinge.point }),
       ...(generated.clips && { clips: Object.keys(generated.clips) }),
       ...(generated.kind === 'character' && !isMetahuman && { skeleton: characterSkeleton, postProcess: characterPostProcess }),
       ...extra };
@@ -254,7 +256,7 @@ export function planFetch(db, chosen, project, nanite = 'inherit', update, { kee
   const isGenerated = db.prepare("SELECT 1 FROM assets WHERE pack = ? AND path = ? AND json_extract(source, '$.generated') IS NOT NULL");
   const generated = planGenerated(db, chosen.filter(pick => isGenerated.get(pick.pack, pick.path)), project, content, nanite, keepExisting);
   let review;
-  if (chosen.length === 1 && generated.items.length && generated.items[0].fbx && !generated.items[0].clips && engine === '5.9') {
+  if (chosen.length === 1 && generated.items.length && generated.items[0].fbx && !generated.items[0].clips && !generated.items[0].opens && engine === '5.9') {
     try {
       const candidate = reviewUpdate(project, generated.items[0]);
       if (candidate.recover || !generated.blockers.length) review = candidate;
@@ -414,7 +416,7 @@ async function importGenerated(plan, { onPhase, ...options }) {
 }
 
 async function runImport(editor, generated) {
-  const items = generated.map(({ fbx, sound, material, to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, assembly, handsFbx, textures, metahuman, poses, clips }) => ({
+  const items = generated.map(({ fbx, sound, material, to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, assembly, handsFbx, textures, metahuman, poses, clips, opens }) => ({
     ...(fbx && { fbx: windowsPath(nativePath(fbx)) }), ...(sound && { sound: windowsPath(nativePath(sound)) }), to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, material,
     ...(assembly && { assembly }),
     ...(handsFbx && { handsFbx: windowsPath(nativePath(handsFbx)) }),
@@ -422,6 +424,7 @@ async function runImport(editor, generated) {
     ...(metahuman && { metahuman }),
     ...(poses && { poses: windowsPath(poses) }),
     ...(clips && { clips }),
+    ...(opens && { opens }),
   }));
   const script = readFileSync(importScript, 'utf8') + `\nrun(${JSON.stringify(items)})\n`;
   return (await editor.python(script, 30 * 60_000)).imported;

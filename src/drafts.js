@@ -24,6 +24,7 @@ const seeds = [42, 1, 2, 3, 4, 5];
 const uuid = /^[a-f0-9-]{36}$/;
 // Until someone picks the colors, the brightest parts glow.
 const glowStrength = [0.1, 100];
+const lidSeam = [0.2, 0.95];
 // Edges with a face on one side only are holes or ragged rims. More of them than this can be seen: most meshes have none,
 // and a dense one has some in its creases.
 const ragged = triangles => triangles >= 20000 ? 60 : 10;
@@ -98,10 +99,16 @@ function checked(draft) {
   oneOf('a mesh model', settings.meshModel, Object.keys(meshModels));
   oneOf('a quality', settings.quality, ['draft', 'standard']);
   if (settings.quality === 'draft' && !meshModels[settings.meshModel].rough) throw new Error(`${meshModels[settings.meshModel].label} has no rough detail. Choose Standard or another mesh model`);
-  const { glow, underside, assembly, match, glassy, check, back, pivot, build, heads, parts } = settings;
+  const { glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts } = settings;
   if (match !== undefined && typeof match !== 'boolean') throw new Error('Match the colors of the picture: true or false');
   if (glassy !== undefined && typeof glassy !== 'boolean') throw new Error('Make its metal glass: true or false');
   if (glassy && kind !== 'prop') throw new Error('Only props can be glass');
+  if (opens != null) {
+    if (typeof opens !== 'object' || Object.keys(opens).some(key => !['seam', 'front'].includes(key))) throw new Error('Say where the lid begins as { seam, front }, or leave them out to have them found');
+    if (kind !== 'prop' || (pivot ?? 'stands') !== 'stands') throw new Error('Only a prop that stands can have a lid that opens');
+    if (opens.seam !== undefined && !(opens.seam >= lidSeam[0] && opens.seam <= lidSeam[1])) throw new Error(`The lid begins at ${lidSeam.join(' to ')} of the height`);
+    if (opens.front !== undefined) oneOf('the side with the lock', opens.front, ['-x', 'x', '-y', 'y']);
+  }
   if (check !== undefined && typeof check !== 'boolean') throw new Error('Check the results: true or false');
   if (back !== undefined && typeof back !== 'boolean') throw new Error('Draw the back too: true or false');
   if (kind === 'creature') oneOf('what the creature is built like', build, Object.keys(creatureBuilds));
@@ -119,6 +126,8 @@ function checked(draft) {
 const sameGlow = (asked, made) => !asked === !made && (!asked || (asked.strength === made.strength
   && (!asked.colors || [...asked.colors].sort().join() === [...made.colors].sort().join())));
 
+const sameLid = (asked, made) => !asked === !made && (!asked || (asked.seam === made.seam && asked.front === made.front));
+
 // A brief's notes stay with an asset whose description changes. Wording that was edited by hand belongs to the old one.
 function redirected({ direction, prompt: before }, prompt) {
   if (!direction || !before || prompt === undefined || prompt === before) return direction;
@@ -127,7 +136,7 @@ function redirected({ direction, prompt: before }, prompt) {
   return { ...direction, raw: prompt, effective: prompt.trim() + direction.effective.slice(old.length) };
 }
 
-function withChanges(draft, { prompt, style, size, imageModel, takes, meshModel, quality, triangles, glow, underside, assembly, match, glassy, check, back, pivot, build, heads, parts, llm }) {
+function withChanges(draft, { prompt, style, size, imageModel, takes, meshModel, quality, triangles, glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm }) {
   if (llm && draft.takes.image.length) throw new Error('This asset is built from its picture. Make a new one to build with a language model');
   const given = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
   // Another painter starts at its own number of pictures.
@@ -137,7 +146,7 @@ function withChanges(draft, { prompt, style, size, imageModel, takes, meshModel,
   }
   if (parts && draft.takes.image.length && !sameParts(parts, draft.settings.parts)) throw new Error('Its picture was drawn with other parts. Make a new creature with these');
   return checked({ ...draft, ...given({ prompt, style: typeof style === 'string' ? style.trim() : style, size }), direction: redirected(draft, prompt),
-    settings: { ...draft.settings, ...given({ imageModel, takes, meshModel, quality, triangles, underside, assembly, match, glassy, check, back, pivot, build, heads, parts, llm,
+    settings: { ...draft.settings, ...given({ imageModel, takes, meshModel, quality, triangles, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm,
       glow: glow && { strength: glow.strength, colors: glow.colors } }) } });
 }
 
@@ -335,10 +344,10 @@ export function draftStore(root) {
     },
     async finish(draft, dir, { run, estimateSize }) {
       const mesh = picked(draft, 'mesh');
-      const { triangles, glow, underside, assembly, match = false, glassy = false, build, heads = 1, parts = [] } = draft.settings;
+      const { triangles, glow, underside, assembly, match = false, glassy = false, opens, build, heads = 1, parts = [] } = draft.settings;
       const mode = draft.kind === 'character' ? (assembly || 'freeform') : undefined;
       let { size } = draft;
-      let { pivot } = draft.settings;
+      let pivot = opens ? 'stands' : draft.settings.pivot;
       if (mode === 'metahuman-garment') size = undefined; // it fits the MetaHuman's body
       else if (!size || (draft.kind === 'prop' && !pivot)) {
         const guess = await estimateSize(draft, join(dir, picked(draft, 'image').picture))
@@ -350,7 +359,7 @@ export function draftStore(root) {
       }
       pivot ??= 'stands';
       const done = draft.takes.finish.find(take => take.from === mesh.id && take.triangles === triangles && take.size === size
-        && take.build === build && (take.heads ?? 1) === heads && sameGlow(glow, take.glow) && (take.underside || '') === (underside || '') && (take.match ?? false) === match && (take.glassy ?? false) === glassy && (take.pivot ?? 'stands') === pivot
+        && take.build === build && (take.heads ?? 1) === heads && sameGlow(glow, take.glow) && (take.underside || '') === (underside || '') && (take.match ?? false) === match && (take.glassy ?? false) === glassy && sameLid(opens, take.opens) && (take.pivot ?? 'stands') === pivot
         && (draft.kind !== 'character' || (take.assembly || 'freeform') === mode));
       if (done) return [done];
       const id = randomUUID();
@@ -358,13 +367,14 @@ export function draftStore(root) {
       const [built] = await run(['finish', draft.kind, join(dir, 'finish', id), join(dir, 'mesh', mesh.id),
         join(dir, picked(draft, 'image').picture), join(dir, picked(draft, 'cutout').picture),
         ...(size ? ['--size', size] : []), '--pivot', pivot, '--triangles', triangles, ...(underside ? [`--underside=${underside}`] : []), ...(match ? ['--match'] : []), ...(glassy ? ['--glassy'] : []),
+        ...(opens ? ['--opens', ...Object.entries(opens).map(([name, value]) => `--${name}=${value}`)] : []),
         ...(mode && mode !== 'freeform' ? ['--assembly', mode] : []),
         ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []),
         ...(glow ? ['--glow', glow.strength, ...(glow.colors ? ['--glow-colors', ...glow.colors] : [])] : [])]);
       const inside = file => relative(dir, file).replaceAll('\\', '/');
       const files = Object.fromEntries(['glb', 'fbx', 'hands', 'preview', 'stats', 'rig', 'master'].flatMap(key => built[key] ? [[key, inside(built[key])]] : []));
       const textures = built.textures ? Object.fromEntries(Object.entries(built.textures).map(([k, v]) => [k, inside(v)])) : undefined;
-      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), clips: built.clips && Object.keys(built.clips), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview,
+      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(opens && { opens, clips: ['Open'], lid: built.delivery.opens }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), ...(built.clips && { clips: Object.keys(built.clips) }), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview,
         files, ...(textures && { textures }), warnings: built.delivery.warnings, built: { ...built, ...files, image: undefined } }];
     },
   };

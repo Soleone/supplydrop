@@ -56,6 +56,31 @@ test('generate.steps: stop after the pictures and the mesh, keep every take, and
   assert.deepEqual(meshes.drafts().drafts.map(({ id }) => id), [next.id]);
 });
 
+test('generate.opens: a chest opens where its lid was found or said to begin, and a new skin opens at the same place', async t => {
+  const { meshes, pack } = fixture(t);
+  const draft = async body => { const made = await meshes.draft(body); await meshes.wait(); return meshes.drafts().drafts.find(({ id }) => id === made.id); };
+  const { id } = await draft({ action: 'new', kind: 'prop', prompt: 'a chest', size: 0.8, imageModel: 'flux2', auto: true });
+  const finish = async opens => {
+    await meshes.draft({ action: 'set', id, opens });
+    const { takes, pick } = await draft({ action: 'run', id, step: 'finish' });
+    return [takes.mesh.length, takes.finish.length, takes.finish.find(take => take.id === pick.finish)];
+  };
+  const [, , found] = await finish({});
+  assert.deepEqual([found.pivot, found.clips, found.lid.seam, found.lid.front], ['stands', ['Open'], 0.62, 'x']);
+  const [meshCount, takeCount, said] = await finish({ seam: 0.5 });
+  assert.deepEqual([meshCount, takeCount, said.lid.seam], [1, 3, 0.5]);
+  assert.equal((await finish(null))[2].lid, undefined);
+  assert.equal((await finish({}))[2].id, found.id);
+
+  const { saved } = await draft({ action: 'save', id, pack: pack.title });
+  const skin = await draft({ action: 'new', skinOf: saved[0], prompt: 'polished gold', auto: true });
+  assert.deepEqual(skin.settings.opens, { seam: 0.62, front: 'x' });
+
+  await assert.rejects(meshes.draft({ action: 'set', id, opens: { seam: 1 } }), /begins at 0.2 to 0.95/);
+  await assert.rejects(meshes.draft({ action: 'set', id, opens: {}, pivot: 'hangs' }), /that stands/);
+  await assert.rejects(meshes.draft({ action: 'new', kind: 'character', prompt: 'a knight', imageModel: 'flux2', opens: {} }), /that stands/);
+});
+
 test('generate.metal-glass: turning metal into glass only remakes the game mesh of a prop, and turning it off brings the first one back', async t => {
   const { meshes } = fixture(t);
   const { id } = await meshes.draft({ action: 'new', kind: 'prop', prompt: 'a potion', size: 0.15, imageModel: 'flux2', auto: true });
