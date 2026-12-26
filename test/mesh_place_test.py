@@ -119,7 +119,8 @@ class PlaceTest(unittest.TestCase):
         self.assertTrue(after[place].all())
         # On the front of a body, its back is left alone.
         body = one_place.reached(marks, look, picture(), picture(), wall, facing)
-        self.assertTrue(torch.equal(body, place & (middles[..., 1] < .05)))
+        self.assertTrue(body[place & (middles[..., 1] < .05)].all())
+        self.assertLess(float(middles[body][:, 1].max()), .05)
         middles = middles[after & ~place]
         self.assertAlmostEqual(float(middles[:, 2].max()), .4, delta=.02)
         self.assertLess(float(middles[:, 0].abs().max()), .11)

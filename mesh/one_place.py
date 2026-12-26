@@ -247,10 +247,11 @@ def reached(marks, look, before, after, points, normals):
                 for cutout in (before, after))
     # Colors count only where there is something.
     changed = np.abs(was[:, :, :3] * was[:, :, 3:] - now[:, :, :3] * now[:, :, 3:]).max(2) > .15
-    changed = cv2.dilate(changed.astype(np.uint8), np.ones((3, 3), np.uint8))
+    # Dark iron on dark wood hardly differs in places.
+    changed = cv2.dilate(cv2.morphologyEx(changed.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)), np.ones((3, 3), np.uint8))
     tint = tint_of(marks, look, size)
     _, parts = cv2.connectedComponents(changed | tint)
-    connected = torch.tensor(np.isin(parts, np.unique(parts[tint > 0])) & (changed > 0), device=DEVICE)
+    connected = torch.tensor(np.isin(parts, np.unique(parts[tint > 0])), device=DEVICE)
     middles = cells(FINE).reshape(-1, 3)
     pixels, depth = look(middles, size)
     pixels = pixels.long()
