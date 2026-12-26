@@ -1117,7 +1117,7 @@ type SpotMode = "change" | TouchMode;
 const spotActions: Record<SpotMode, { action: string; hint: string }> = {
   change: {
     action: "Change it",
-    hint: "Draws it into the picture, then rebuilds only what is inside the red balls and what it drew a little past them.",
+    hint: "Draws it into the picture, then rebuilds only what is inside the red balls and what it drew a little past them. For something that goes around, mark every side.",
   },
   remove: {
     action: "Remove it",
