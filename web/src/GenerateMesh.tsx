@@ -6,6 +6,7 @@ import { AssetGrid } from "@/AssetGrid";
 import { AssetPage } from "@/AssetPage";
 import type { Brief, Layer, Library } from "@/direction";
 import type { useMeshJobs } from "@/mesh-jobs";
+import { lastMethod } from "@/MethodField";
 import { ModelsDialog } from "@/ModelsDialog";
 import { SetUpModels } from "@/ModelSetup";
 import { Segments } from "@/Segments";
@@ -36,12 +37,16 @@ export function GenerateMesh({
 }) {
   const [error, setError] = useState("");
   const [amount, setAmount] = useState<"one" | "set">("one");
+  const [chosenMethod, setMethod] = useState(lastMethod);
   const [choosing, setChoosing] = useState(false);
   if (!state) return offline && <p role="alert">{offline}</p>;
   const drawn = state.models.mesh.some(({ installed }) => installed);
   const written =
     kind !== "character" && Boolean(state.models.llm?.some(({ installed }) => installed));
   if (state.setup || !(drawn || written)) return <SetUpModels state={state} refresh={refresh} />;
+  const methods = { drawn, written };
+  const other = chosenMethod === "drawn" ? "written" : "drawn";
+  const method = methods[chosenMethod] ? chosenMethod : other;
   const draft = state.drafts.find(({ id }) => id === asset);
   const problem = error || offline;
   return (
@@ -73,22 +78,22 @@ export function GenerateMesh({
           />
         ) : (
           <div className="flex flex-col gap-4">
-            {drawn && (
-              <Segments
-                label="Make"
-                items={[
-                  { value: "one", label: "One" },
-                  { value: "set", label: "A set" },
-                ]}
-                value={amount}
-                onChange={setAmount}
-              />
-            )}
-            <div hidden={drawn && amount !== "one"}>
+            <Segments
+              label="Make"
+              items={[
+                { value: "one", label: "One" },
+                { value: "set", label: "A set" },
+              ]}
+              value={amount}
+              onChange={setAmount}
+            />
+            <div hidden={amount !== "one"}>
               <AssetComposer
                 key={kind}
                 kind={kind}
-                methods={{ drawn, written }}
+                methods={methods}
+                method={method}
+                onMethod={setMethod}
                 library={library}
                 onSaveBrief={onSaveBrief}
                 state={state}
@@ -96,10 +101,13 @@ export function GenerateMesh({
                 onChooseAgent={() => setChoosing(true)}
               />
             </div>
-            <div hidden={!drawn || amount !== "set"}>
+            <div hidden={amount !== "set"}>
               <SetComposer
                 key={kind}
                 kind={kind}
+                methods={methods}
+                method={method}
+                onMethod={setMethod}
                 library={library}
                 state={state}
                 onCreated={() => void refresh()}

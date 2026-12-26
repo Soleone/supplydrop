@@ -1,7 +1,7 @@
 # Meshes written by a language model
 
-Claude or ChatGPT writes Blender Python that builds an asset from its description, looks at renders of it and improves it. No picture,
-no mesh model and no graphics card: Blender runs on the processor. On the Generate page choose Language model, or:
+Claude or ChatGPT writes Blender Python that builds an asset from its description, looks at renders of it and improves it. No
+mesh model and no graphics card: Blender runs on the processor. On the Generate page choose Language model, or:
 
 ```sh
 supplydrop draft new "An oak chest with iron bands" --kind prop --llm claude:claude-sonnet-5-6:medium
@@ -12,8 +12,11 @@ signed in. On Linux also bubblewrap.
 
 - `src/llm-builder.js` starts the agent. It gets `brief.md`, the asset, and a folder for `build.py`. It can only read and write files
   there and call one tool, `look`, which `src/llm-look.js` serves. No shell, no web, none of the user's own settings.
+- Pictures to go by, a reference or the examples of the project, come through `look` too, so they work the same with every agent.
+- `judgeBuilt` in `src/checks.js` is the check: a small model looks at the four sides and the clips. What it rejects is corrected once.
 - `check.py` builds, measures and photographs the scene. `final` bakes one texture set, joins everything into one mesh and writes
-  `asset.glb`. Objects that clips move, such as a lid, get a bone each. `stage.py` is its camera and light.
+  `asset.glb`. It also measures how fast planted feet slide back in a loop, which is how fast the game has to move the creature.
+  Objects that clips move, such as a lid, get a bone each. `stage.py` is its camera and light.
 - `to_fbx.py` turns that into an FBX for `unreal/import_generated.py`, with collision or with skeleton and clips.
 - The generated code runs with no network and no files but its own: in bubblewrap on Linux, and through `sandbox.ps1` in an AppContainer on
   Windows, which lets that container read Blender's folder.

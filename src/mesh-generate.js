@@ -14,7 +14,7 @@ import { nativePath } from './windows.js';
 import { creatureParts, drawWithOpenAI, pictureBrief } from './openai-images.js';
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
-import { judgeMesh, judgePictures, judgeSize } from './checks.js';
+import { judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
 import { buildWithLlm, llmOf } from './llm-builder.js';
 import { creatureBuilds, draftStore, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, stepsFor, wanted } from './drafts.js';
 import { finishedNote } from './finished-note.js';
@@ -358,7 +358,8 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     };
     if (job.step !== 'save') {
       const tools = { run, build, draw, drawBack, change: job.change, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
-      if (job.check && job.auto) await buildChecked(job, tools);
+      if (job.check && drafts.get(job.draft).settings.llm) await writeChecked(job, tools);
+      else if (job.check && job.auto) await buildChecked(job, tools);
       else {
         await drafts.run(job.draft, job.step, job.auto, tools);
         if (job.check && ['image', 'finish'].includes(job.step)) void hint({ ...job });
@@ -382,13 +383,15 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     drafts.note(draft.id, { saved: [...draft.saved, { pack: job.results[0].pack, path: job.results[0].path, take: finish.id }] });
   }
 
+  // The model that checks can't be asked, which is no reason to stop.
+  class Unchecked extends Error {}
+
   // A build in one go has nobody looking at it, so a vision model picks the picture and the mesh, and has others made
   // when none is what was asked for. Without the check the build still goes on.
   async function buildChecked(job, tools) {
     const { kind, prompt, direction, pick } = drafts.get(job.draft);
     const picture = (draft, take) => readFileSync(drafts.file(draft.id, take.id, 'picture'));
     const ask = look(signalOf(job));
-    class Unchecked extends Error {}
     const decide = () => async (...question) => {
       begin(job, 'Checking the result');
       try { return await timed(job, checkStep, () => ask(...question)); }
@@ -431,6 +434,39 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       await drafts.run(job.draft, pick.mesh ? 'finish' : undefined, true, tools);
       drafts.warn(job.draft, `Nothing checked this${dark ? ', and nothing glows until you choose the colors' : ''}: ${error.message}`);
     }
+  }
+
+  // Has a language model look at what another one wrote, and that one correct it once.
+  async function writeChecked(job, tools) {
+    const id = job.draft;
+    const check = async () => {
+      const draft = drafts.get(id);
+      const take = drafts.picked(draft, 'finish');
+      const [sides, moves] = [take.files.preview, take.moves].map(file => file && readFileSync(join(drafts.folder(id), file)));
+      begin(job, 'Checking the result');
+      try {
+        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job)), { kind: draft.kind, prompt: wanted(draft), clips: take.clips }, sides, moves));
+        drafts.review(id, take.id, { ok: usable, reason });
+        return usable ? undefined : reason;
+      } catch (error) {
+        signalOf(job).throwIfAborted();
+        throw new Unchecked(error.message);
+      }
+    };
+    let wrong;
+    try {
+      await drafts.run(id, 'finish', true, tools);
+      wrong = await check();
+      if (!wrong) return;
+      queue.plan(job, stepsOf(job, 'finish'));
+      await drafts.run(id, 'finish', true, { ...tools, change: wrong });
+      wrong = await check();
+    } catch (error) {
+      if (!(error instanceof Unchecked)) throw error;
+      drafts.warn(id, `Nothing checked this: ${error.message}`);
+      return;
+    }
+    if (wrong) throw new Error(`It didn't pass the check: ${wrong}`);
   }
 
   // Step by step, the user decides. What a vision model makes of it only stands beside the takes, so the page doesn't
@@ -641,7 +677,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   // What each step of a draft takes on this machine.
   function madeBy(draft, { head } = {}) {
     const { kind, size, skinOf, settings: { imageModel, takes, meshModel, quality, underside, assembly, back, pivot, llm } } = draft;
-    if (llm) return { finish: () => [buildStep(draft)] };
+    if (llm) return { finish: () => [buildStep(draft), ...(draft.settings.check ? [checkStep] : [])] };
     const cutout = { id: 'cutout', name: 'Cut it out', turn: 'cutout', time: 'cutout' };
     const sized = assembly === 'metahuman-garment' || (size && (kind !== 'prop' || pivot));
     return {
@@ -690,7 +726,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     if (missing) throw new Error(missing);
     const { prompt, kind, skinOf, settings, pick } = drafts.get(id);
     // A skin is painted over a shape that is known to be right.
-    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, touch, head, check: settings.check && !skinOf && !settings.llm, prompt, kind });
+    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, touch, head, check: settings.check && !skinOf, prompt, kind });
   }
 
   // Everything but the look comes from the mesh. A skin of a skin belongs to the same original.
@@ -725,7 +761,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       return created;
     }
     if (action === 'new') {
-      if (input.llm && (input.imageData ?? input.referenceData) !== undefined) throw new Error('A language model builds from the description alone, without a picture');
+      if (input.llm && input.imageData !== undefined) throw new Error('A language model only looks at a picture. Give it as a reference');
       const [supplied, reference] = await Promise.all([input.imageData, input.referenceData].map(data => data === undefined ? undefined : uploadedPicture(data)));
       const { style, examples } = project ? briefs.look(project) : {};
       const direction = input.direction ?? briefs.direct(medium[input.kind], input.prompt, { project, persona });
@@ -796,7 +832,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const { error } = asset;
       const rejected = !error?.touch && error?.head === undefined && (drafts.picked(asset, 'finish') ?? drafts.picked(asset, 'mesh'))?.review?.ok === false;
       if (!rejected && !error) throw new Error('Nothing went wrong with that asset');
-      startDraft(id, asset.settings.llm ? { ...error, step: 'finish', change: error?.change ?? (rejected ? drafts.picked(asset, 'finish').review.reason : undefined) }
+      startDraft(id, asset.settings.llm ? { ...error, step: 'finish', change: rejected ? drafts.picked(asset, 'finish').review.reason : undefined }
         : rejected ? { step: 'mesh', auto: true, pack: error?.pack } : error);
       return drafts.get(id);
     }
@@ -819,11 +855,11 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   }
 
   // The designs of a set, for someone to read before any is made.
-  async function plan({ kind, brief, count, project }) {
+  async function plan({ kind, brief, count, project, written }) {
     if (!Object.hasOwn(medium, kind)) throw new Error(`Choose a kind: ${Object.keys(medium).join(', ')}`);
     if (typeof brief !== 'string' || !brief.trim() || brief.length > 16000) throw new Error('Describe the set in 1 to 16000 characters');
     if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > mostQueued)) throw new Error(`Choose 1 to ${mostQueued} assets`);
-    return planAssets(askFirst(llms.smart, closing.signal), { brief, kind, count, usualStyle: drafts.lastStyle(), world: project && worldOf(briefs.projectBrief(project), kind) });
+    return planAssets(askFirst(llms.smart, closing.signal), { brief, kind, count, written, usualStyle: drafts.lastStyle(), world: project && worldOf(briefs.projectBrief(project), kind) });
   }
 
   // Everything the page can do with a described motion.

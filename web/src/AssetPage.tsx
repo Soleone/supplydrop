@@ -633,6 +633,16 @@ export function AssetPage({
             >
               {llm && (
                 <>
+                  {draft.reference && (
+                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                      <img
+                        src={referenceUrl(draft.id)}
+                        alt="Your reference"
+                        className="size-16 rounded-lg bg-muted object-contain"
+                      />
+                      <p>Built with your reference</p>
+                    </div>
+                  )}
                   <label className="flex flex-col gap-1.5 text-sm">
                     <span className="font-medium">Description</span>
                     <Textarea

@@ -102,6 +102,8 @@ test('generate.set: a language model plans it for the game, and nothing is made 
   const assets = [{ prompt: 'Hydra: a swamp hydra', size: 6, build: 'hydra', heads: 3 }];
   assert.deepEqual(await meshes.plan(asked), { style: 'Worn', assets });
   assert.deepEqual(await meshes.plan({ ...asked, project: 'Breakwater' }), { style: undefined, assets }, 'the project has a style of its own');
+  seeingCodex(t, directory, [{ style: 'Worn', assets: [{ prompt: 'Hydra: a swamp hydra', size: 6, use: 'stands', glows: false, underside: '' }] }]);
+  assert.deepEqual((await meshes.plan({ ...asked, written: true })).assets, [{ prompt: 'Hydra: a swamp hydra', size: 6 }], 'a language model needs no body to rig');
   assert.deepEqual(meshes.drafts().drafts, []);
 });
 

@@ -4,9 +4,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { planFetch } from '../src/fetch.js';
+import { addProject, planFetch } from '../src/fetch.js';
 import { modelHost } from '../src/model-host.js';
-import { buildingClaude, fixture } from './mesh-fixture.js';
+import sharp from 'sharp';
+import { briefStore } from '../src/briefs.js';
+import { buildingClaude, fixture, seeingCodex } from './mesh-fixture.js';
 
 const chest = { action: 'new', kind: 'prop', prompt: 'An oak chest', llm: 'claude:claude-sonnet-5-6:medium', triangles: 6000, size: 0.8, style: 'Bright cartoon' };
 
@@ -55,7 +57,7 @@ test('generate.llm: a language model builds an asset in one step, and it goes to
 test('generate.llm: what is still weak or would be ignored is refused before anything runs', async t => {
   const { meshes } = fixture(t);
   await assert.rejects(meshes.draft({ ...chest, kind: 'character', triangles: 60000 }), /too weak for characters/);
-  await assert.rejects(meshes.draft({ ...chest, imageData: 'x' }), /without a picture/);
+  await assert.rejects(meshes.draft({ ...chest, imageData: 'x' }), /only looks at a picture/);
   await assert.rejects(meshes.draft({ ...chest, llm: 'pi:some/model:low' }), /Only Claude Code and Codex/);
   assert.deepEqual(meshes.drafts().drafts, []);
 });
@@ -106,6 +108,81 @@ test('generate.llm-fix: a fix changes the code of the version on screen, which s
   assert.equal(asset.takes.finish.length, 2);
   assert.deepEqual(asset.takes.finish[1].changes, ['Rounder lid']);
   assert.equal(asset.pick.finish, asset.takes.finish[1].id);
+});
+
+test('generate.llm-picture: it can look at a reference as often as it wants', async t => {
+  const { directory, meshes } = fixture(t);
+  const asked = buildingClaude(t, directory, [{ code: 'first', look: ['pictures', 'final'] }]);
+  const picture = await sharp({ create: { width: 40, height: 20, channels: 3, background: '#a04020' } }).png().toBuffer();
+  const { id } = await meshes.draft({ ...chest, kind: 'creature', triangles: 40000, referenceData: picture.toString('base64') });
+  await meshes.wait();
+  const [asset] = meshes.drafts().drafts;
+  assert.equal(asset.error, undefined);
+  assert.ok(existsSync(meshes.draftReferenceFile(id)));
+  const [{ prompt, answers: [seen] }] = asked();
+  assert.match(prompt, /gave a picture to go by/);
+  const { width, height } = await sharp(Buffer.from(seen.content[0].data, 'base64')).metadata();
+  assert.deepEqual([seen.content.length, width, height], [1, 40, 20]);
+});
+
+test('generate.llm-project: it sees the example pictures of its project', async t => {
+  const { directory, db, packs, meshes } = fixture(t);
+  writeFileSync(join(directory, 'Breakwater.uproject'), '{}');
+  addProject(db, directory);
+  const briefs = briefStore(db, packs.briefRoot);
+  const example = await sharp({ create: { width: 30, height: 30, channels: 3, background: '#204060' } }).png().toBuffer();
+  briefs.saveProject({ project: 'Breakwater', general: 'Coastal fortress', cues: {}, style: 'Hand-painted', pictures: [briefs.addPicture(example), briefs.addPicture(example)] });
+  const asked = buildingClaude(t, directory, [{ code: 'first', look: ['pictures', 'final'] }]);
+  await meshes.draft({ ...chest, style: undefined, project: 'Breakwater' });
+  await meshes.wait();
+  const [{ prompt, answers: [seen] }] = asked();
+  assert.match(prompt, /finished assets of the same game/);
+  assert.match(prompt, /Coastal fortress[\s\S]*Hand-painted/);
+  assert.equal(seen.content.length, 2);
+});
+
+test('generate.llm-check: a build that fails its check is corrected once, and only goes to the pack when that helped', async t => {
+  const { directory, meshes, pack } = fixture(t);
+  const asked = buildingClaude(t, directory, [{ code: 'Open' }, { code: 'better' }, { code: 'first' }, { code: 'worse' }, { code: 'good' }, { code: 'unseen' }]);
+  const verdict = (usable, reason) => ({ design: '', mesh: '', usable, reason });
+  seeingCodex(t, directory, [verdict(false, 'The lid floats'), verdict(true, 'fine'), verdict(false, 'No lid'), verdict(false, 'Two lids'), verdict(true, 'fine')]);
+  // Claude is the one that builds here.
+  meshes.useAgents({ small: ['codex:gpt-6-luna:medium'], smart: [] });
+  const checked = { ...chest, check: true, auto: true, pack: pack.pack };
+  const asset = id => meshes.drafts().drafts.find(draft => draft.id === id);
+  const good = await meshes.draft(checked);
+  await meshes.wait();
+  assert.equal(asset(good.id).error, undefined);
+  assert.deepEqual(asset(good.id).takes.finish.map(({ review }) => [review.ok, review.reason]), [[false, 'The lid floats'], [true, 'fine']]);
+  assert.equal(asked()[1].found, 'Open');
+  assert.match(asked()[1].prompt, /The lid floats/);
+  assert.deepEqual(asset(good.id).saved.map(({ take }) => take), [asset(good.id).takes.finish[1].id]);
+
+  const bad = await meshes.draft(checked);
+  await meshes.wait();
+  assert.match(asset(bad.id).error.message, /Two lids/);
+  assert.deepEqual(asset(bad.id).saved, []);
+  await meshes.draft({ action: 'retry', id: bad.id });
+  await meshes.wait();
+  assert.equal(asked()[4].found, 'worse');
+  assert.match(asked()[4].prompt, /Two lids/);
+  assert.equal(asset(bad.id).saved.length, 1);
+
+  // Codex has no answer left.
+  const unseen = await meshes.draft({ ...chest, check: true });
+  await meshes.wait();
+  assert.equal(asset(unseen.id).error, undefined);
+  assert.match(asset(unseen.id).takes.finish[0].warnings[0], /Nothing checked this/);
+});
+
+test('generate.llm-walk: a gait keeps the speed its feet are made for', async t => {
+  const { directory, meshes, pack, packs } = fixture(t);
+  buildingClaude(t, directory, [{ code: 'Walk' }]);
+  await meshes.draft({ ...chest, kind: 'creature', triangles: 40000, auto: true, pack: pack.pack });
+  await meshes.wait();
+  const [{ saved: [{ path }] }] = meshes.drafts().drafts;
+  const { clips } = JSON.parse(readFileSync(join(packs.target(pack.pack).directory, `${path}.json`), 'utf8'));
+  assert.deepEqual(clips, { Walk: { frames: 24, metres_per_second: 0.7 } });
 });
 
 const noSandbox = process.platform !== 'linux' || spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true']).status !== 0;

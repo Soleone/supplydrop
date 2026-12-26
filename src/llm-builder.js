@@ -14,7 +14,7 @@ const looker = fileURLToPath(new URL('./llm-look.js', import.meta.url));
 const scripts = ['llm/check.py', 'llm/stage.py', 'llm/to_fbx.py', 'collision.py'];
 // Longer than llm-look.js gives Blender.
 const lookSeconds = 1000;
-const doing = { sides: 'Looking at it from all sides', close: 'Looking closely', clips: 'Looking at its movements', final: 'Making the game mesh' };
+const doing = { sides: 'Looking at it from all sides', close: 'Looking closely', clips: 'Looking at its movements', final: 'Making the game mesh', pictures: 'Looking at the pictures it goes by' };
 
 // How to start each agent. It can read and write files in its folder and look at what build.py makes, and nothing else:
 // no shell, no web and none of the user's own settings. read picks out of its output what it does and how it ended.
@@ -100,9 +100,10 @@ async function runAgent(agent, llm, { folder, prompt, server, look, signal, onSt
 /**
  * Builds an asset in dir and resolves to its files and what is known about it. What was made before a usage limit, an error
  * or a restart stays there, and asking for the same again goes on from it. from is the code of an earlier version that
- * change is about. sandbox(folder) is the command that starts Blender shut in that folder.
+ * change is about. reference is a picture of what to build, examples are pictures of other assets of the game.
+ * sandbox(folder) is the command that starts Blender shut in that folder.
  */
-export async function buildWithLlm({ spec, dir, request, name, from, change, sandbox, signal, onStep, onLook }) {
+export async function buildWithLlm({ spec, dir, request, name, from, change, reference, examples = [], sandbox, signal, onStep, onLook }) {
   const llm = llmOf(spec);
   const agent = agents[llm.provider];
   const { ready, problem } = await agentReady(llm.provider);
@@ -132,7 +133,10 @@ export async function buildWithLlm({ spec, dir, request, name, from, change, san
     });
   await blender('--version');
 
+  const pictures = reference ? [reference] : examples;
   const prompt = [readFileSync(ours('llm/brief.md'), 'utf8'), `The asset\n\n${request}`,
+    reference && 'The user gave a picture to go by. Look at it first, with the mode `pictures`, and again whenever you compare. Take its shape, parts, proportions, colors and materials from it where the description says nothing else.',
+    !reference && examples.length && 'These are finished assets of the same game: look at them first, with the mode `pictures`. Match how they are made, such as their level of detail, proportions, colors and wear, but not what they show.',
     change && `build.py already makes an earlier version of it. Change this, and keep everything else as it is: ${change}`,
     goesOn && 'An earlier session was cut off. build.py is as it left it: look at what it makes and go on from there.'].filter(Boolean).join('\n\n');
   const started = Date.now();
@@ -140,7 +144,7 @@ export async function buildWithLlm({ spec, dir, request, name, from, change, san
   let result;
   try {
     result = await runAgent(agent, llm, { folder, prompt, look, signal, onStep, onLook,
-      server: { command: process.execPath, args: [looker, folder, look, JSON.stringify([program, ...args])] } });
+      server: { command: process.execPath, args: [looker, folder, look, JSON.stringify([program, ...args]), JSON.stringify(pictures)] } });
   } finally {
     spent.seconds += (Date.now() - started) / 1000;
     if (result?.usd !== undefined) spent.usd = (spent.usd ?? 0) + result.usd;
@@ -154,8 +158,13 @@ export async function buildWithLlm({ spec, dir, request, name, from, change, san
   // It may have changed something after its last look at the final version.
   if (!isFile(mesh) || statSync(mesh).mtimeMs < statSync(code).mtimeMs) await blender('-P', 'check.py', '--', '.', 'final');
   await blender('-P', 'to_fbx.py', '--', name);
-  const files = { glb: mesh, fbx: join(folder, `${name}.fbx`), preview: join(folder, 'final.png'), master: code };
   const report = join(folder, 'report.json');
-  if (![...Object.values(files), report].every(isFile)) throw new Error('Blender left no game mesh');
-  return { files, report: JSON.parse(readFileSync(report, 'utf8')), model: llm.model, seconds: spent.seconds, usd: spent.usd };
+  if (!isFile(report)) throw new Error('Blender left no game mesh');
+  const facts = JSON.parse(readFileSync(report, 'utf8'));
+  // For the check, since a lid can look right until it opens.
+  const moves = Object.keys(facts.clips).length ? join(folder, 'clips.png') : undefined;
+  if (moves && (!isFile(moves) || statSync(moves).mtimeMs < statSync(code).mtimeMs)) await blender('-P', 'check.py', '--', '.', 'clips');
+  const files = { glb: mesh, fbx: join(folder, `${name}.fbx`), preview: join(folder, 'final.png'), master: code };
+  if (![...Object.values(files), ...(moves ? [moves] : [])].every(isFile)) throw new Error('Blender left no game mesh');
+  return { files, moves, report: facts, model: llm.model, seconds: spent.seconds, usd: spent.usd };
 }

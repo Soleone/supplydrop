@@ -332,27 +332,31 @@ export function draftStore(root) {
   async function buildFromWords(draft, dir, { build, change }) {
     const { llm, triangles } = draft.settings;
     const earlier = change && picked(draft, 'finish');
-    const { files, report, model, seconds, usd } = await build({ spec: llm, dir, change, from: earlier && join(dir, earlier.files.master),
+    const { files, moves, report, model, seconds, usd } = await build({ spec: llm, dir, change, from: earlier && join(dir, earlier.files.master),
+      reference: draft.reference && join(dir, referenceName), examples: draft.examples?.map(file => join(dir, file)),
       request: assetRequest({ kind: draft.kind, prompt: draft.direction?.effective ?? draft.prompt, style: draft.style, size: draft.size, triangles }) });
     const id = randomUUID();
     mkdirSync(join(dir, 'finish', id), { recursive: true });
     // Copied, because on Windows a moved file would stay open to the sandbox.
-    const kept = Object.fromEntries(Object.entries(files).map(([key, file]) => {
+    const keep = file => {
       const to = `finish/${id}/${basename(file)}`;
       copyFileSync(file, join(dir, to));
-      return [key, to];
-    }));
+      return to;
+    };
+    const kept = Object.fromEntries(Object.entries(files).map(([key, file]) => [key, keep(file)]));
+    const keptMoves = moves && keep(moves);
     for (const name of ['build', 'build.json', 'look.jpg']) rmSync(join(dir, name), { recursive: true, force: true });
     const { meshFront } = await import('./media.js');
     const picture = `finish/${id}/front.png`;
     await sharp(await meshFront(join(dir, kept.preview))).png().toFile(join(dir, picture));
     const sizeCm = report.size_m.map(meters => Math.round(meters * 1000) / 10);
-    const clips = Object.fromEntries(Object.entries(report.clips).map(([name, { frames: [first, last] }]) => [name, { frames: last - first + 1, metres_per_second: 0 }]));
-    const moves = Object.keys(clips).length > 0;
+    const clips = Object.fromEntries(Object.entries(report.clips).map(([name, { frames: [first, last], metres_per_second = 0 }]) =>
+      // As for the app's own creatures, a gait counts without its last frame, which is its first again.
+      [name, { frames: last - first + (metres_per_second ? 0 : 1), metres_per_second }]));
     const warnings = report.triangles > triangles ? [`It has ${report.triangles.toLocaleString('en')} triangles, more than asked for.`] : [];
     const delivery = { triangles: report.triangles, requestedTriangles: triangles, route: 'llm', sizeCm, model, warnings, ...(report.glows && { glow: { strength: 3 } }) };
     return [{ id, model: llm, triangles, size: Math.max(...sizeCm) / 100, sizeCm, clips: moves ? Object.keys(clips) : undefined, ...(change && { changes: [...(earlier.changes ?? []), change] }),
-      seconds, usd, scene: kept.glb, picture, files: kept, warnings, built: { delivery, llm, ...(moves && { clips }) } }];
+      seconds, usd, scene: kept.glb, picture, moves: keptMoves, files: kept, warnings, built: { delivery, llm, ...(moves && { clips }) } }];
   }
 
   return {

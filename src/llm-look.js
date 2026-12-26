@@ -5,12 +5,13 @@ import { createInterface } from 'node:readline';
 import sharp from 'sharp';
 
 // What a language model looks at its Blender code with: an MCP server with one tool, which src/llm-builder.js names in the
-// agent's command. That saves giving the agent a shell. node llm-look.js <folder with build.py> <picture> <command as JSON>;
-// the command starts Blender in its sandbox, and the picture shows the user what the model saw last.
-const [folder, shown, command] = process.argv.slice(2);
+// agent's command. That saves giving the agent a shell. node llm-look.js <folder with build.py> <picture> <command as JSON> <pictures to
+// go by as JSON>; the command starts Blender in its sandbox, and the picture shows the user what the model saw last.
+const [folder, shown, command, given] = process.argv.slice(2);
 const [program, ...before] = JSON.parse(command);
+const pictures = JSON.parse(given);
 const minutes = 15;
-const modes = ['sides', 'close', 'clips', 'final'];
+const modes = ['sides', 'close', 'clips', 'final', ...(pictures.length ? ['pictures'] : [])];
 const number = description => ({ type: 'number', description });
 const tool = {
   name: 'look',
@@ -33,8 +34,12 @@ function blender(args) {
   });
 }
 
+const small = file => sharp(file).resize(1568, 1568, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+const image = picture => ({ type: 'image', mimeType: 'image/jpeg', data: picture.toString('base64') });
+
 async function look({ mode, x, y, z, size, yaw = 30, pitch = 24 }) {
   if (!modes.includes(mode)) throw new Error(`Choose a mode: ${modes.join(', ')}`);
+  if (mode === 'pictures') return (await Promise.all(pictures.map(small))).map(image);
   const spot = mode === 'close' ? [x, y, z, size, yaw, pitch] : [];
   if (!spot.every(Number.isFinite)) throw new Error('close needs x, y, z and size');
   // What build.py leaves behind may be a link to somewhere else.
@@ -43,10 +48,9 @@ async function look({ mode, x, y, z, size, yaw = 30, pitch = 24 }) {
   if (code !== 0) throw new Error(output.trim().split(/\r?\n/).slice(-25).join('\n'));
   const file = join(folder, `${mode}.png`);
   if (!lstatSync(file).isFile()) throw new Error('No picture came out');
-  const picture = await sharp(file).resize(1568, 1568, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 90 }).toBuffer();
+  const picture = await small(file);
   writeFileSync(shown, picture);
-  return [{ type: 'text', text: output.split(/\r?\n/).findLast(line => line.startsWith('REPORT ')) ?? '' },
-    { type: 'image', mimeType: 'image/jpeg', data: picture.toString('base64') }];
+  return [{ type: 'text', text: output.split(/\r?\n/).findLast(line => line.startsWith('REPORT ')) ?? '' }, image(picture)];
 }
 
 const answers = {

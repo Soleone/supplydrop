@@ -31,6 +31,7 @@ import {
 import { LlmField, chosenLlm } from "@/LlmField";
 import { startNote } from "@/loaded-model";
 import { chosenModel, usualSeconds } from "@/mesh-jobs";
+import { type Method, type Methods, MethodField } from "@/MethodField";
 import { ModelField } from "@/ModelField";
 import { PictureInput } from "@/PictureInput";
 import { type Quality, QualityPicker, qualityPreset } from "@/QualityPicker";
@@ -69,6 +70,8 @@ const wording: Record<
 export function AssetComposer({
   kind,
   methods,
+  method,
+  onMethod,
   library,
   onSaveBrief,
   state,
@@ -76,8 +79,10 @@ export function AssetComposer({
   onChooseAgent,
 }: {
   kind: MeshKind;
-  /** Which ways to build are set up: from a drawn picture, or written as code by a language model. */
-  methods: { drawn: boolean; written: boolean };
+  /** Which ways to build are set up. */
+  methods: Methods;
+  method: Method;
+  onMethod: (method: Method) => void;
   library: Library;
   onSaveBrief: (layer: Layer, draft: Brief) => Promise<void>;
   state: MeshSnapshot;
@@ -89,15 +94,9 @@ export function AssetComposer({
   const [prompt, setPrompt] = useState("");
   const [excluded, setExcluded] = useState<Layer[]>([]);
   const [override, setOverride] = useState<string>();
-  const [method, setMethod] = useState<"drawn" | "written">(() =>
-    methods.written && (!methods.drawn || localStorage.getItem("buildMethod") === "written")
-      ? "written"
-      : "drawn",
-  );
   const written = method === "written";
   const [llm, setLlm] = useState(() => chosenLlm(kind, state.plannedBy));
-  const [attached, setPicture] = useState<AttachedPicture | null>(null);
-  const picture = written ? null : attached;
+  const [picture, setPicture] = useState<AttachedPicture | null>(null);
   const [pictureUse, setPictureUse] = useState<PictureUse>("reference");
   const [imageModel, setImageModel] = useState(() => chosenModel(state.models, "image").id);
   const [meshModel, setMeshModel] = useState(() => chosenModel(state.models, "mesh").id);
@@ -123,9 +122,10 @@ export function AssetComposer({
   // Only OpenAI draws from a reference, and only props so far.
   const canReference =
     kind === "prop" && state.models.image.some(({ id, on }) => on && id === "openai");
-  const reference = canReference && pictureUse === "reference" ? picture : null;
+  // A language model looks at a picture but can't build from its pixels.
+  const reference = written || (canReference && pictureUse === "reference") ? picture : null;
   const supplied = reference ? null : picture;
-  const painter = chosenModel(state.models, "image", reference ? "openai" : imageModel);
+  const painter = chosenModel(state.models, "image", reference && !written ? "openai" : imageModel);
   const builder = chosenModel(state.models, "mesh", meshModel);
   // The first model it needs before it stops. OpenAI draws elsewhere.
   const needs = written
@@ -148,7 +148,6 @@ export function AssetComposer({
     ...quality,
     meshModel: builder.id,
     auto,
-    check: canCheck && check,
     ...(kind === "character" && { assembly }),
     ...(kind === "creature" && {
       build,
@@ -166,6 +165,7 @@ export function AssetComposer({
       const { draft } = await createDraft({
         kind,
         prompt,
+        check: canCheck && check,
         ...(written ? { llm, triangles: quality.triangles, size } : form()),
         ...(supplied
           ? { imageData: supplied.data }
@@ -196,7 +196,6 @@ export function AssetComposer({
     setPictureUse(painter.id === "openai" ? "reference" : "as-is");
   };
   const takePicture = (event: SyntheticEvent, data: DataTransfer) => {
-    if (written) return;
     // Text copied from an office app comes with a picture of itself.
     if (!data.files.length || data.types.includes("text/plain")) return;
     event.preventDefault();
@@ -213,27 +212,7 @@ export function AssetComposer({
       }}
     >
       <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-6">
-        {methods.drawn && methods.written && (
-          <div className="flex flex-col gap-1.5">
-            <Segments
-              label="Built by"
-              items={[
-                { value: "drawn", label: "Mesh model" },
-                { value: "written", label: "Language model" },
-              ]}
-              value={method}
-              onChange={(next) => {
-                setMethod(next);
-                localStorage.setItem("buildMethod", next);
-              }}
-            />
-            <p className="text-xs text-muted-foreground">
-              {written
-                ? "Writes Blender code from your description, looks at it and improves it. No picture and no graphics card. Best at hard surfaces, moving parts and animals."
-                : "Draws a picture first and builds it in 3D on your graphics card."}
-            </p>
-          </div>
-        )}
+        <MethodField methods={methods} value={method} onChange={onMethod} />
         <label className="flex flex-col gap-1.5 text-sm">
           <span className="font-medium">{question}</span>
           <Textarea
@@ -251,7 +230,7 @@ export function AssetComposer({
           />
         </label>
 
-        {written ? null : picture ? (
+        {picture ? (
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-3">
               <img
@@ -266,7 +245,7 @@ export function AssetComposer({
                 <X />
               </IconButton>
             </div>
-            {canReference && (
+            {canReference && !written && (
               <Segments
                 label="Your picture"
                 items={[
@@ -278,14 +257,18 @@ export function AssetComposer({
               />
             )}
             <p className="text-xs text-muted-foreground">
-              {reference
-                ? "OpenAI draws a new picture from it. Say above what to take from it, such as its style or material."
-                : `Nothing is drawn. It becomes the picture the mesh is made from.${canReference ? "" : " Drawing from a reference works for props with OpenAI."}`}
+              {written
+                ? "The language model builds what it shows. Say above what should differ from it."
+                : reference
+                  ? "OpenAI draws a new picture from it. Say above what to take from it, such as its style or material."
+                  : `Nothing is drawn. It becomes the picture the mesh is made from.${canReference ? "" : " Drawing from a reference works for props with OpenAI."}`}
             </p>
           </div>
         ) : (
           <PictureInput onChoose={choosePicture} onError={setError}>
-            Paste, drop or choose a picture
+            {written
+              ? "Paste, drop or choose a picture to go by"
+              : "Paste, drop or choose a picture"}
           </PictureInput>
         )}
 
@@ -431,41 +414,41 @@ export function AssetComposer({
 
         <div className="flex flex-col gap-3">
           {!written && (
-            <>
-              <label className="flex items-center gap-2 text-sm">
-                <Checkbox checked={auto} onCheckedChange={setAuto} />
-                Build it in one go, without stopping for me
-              </label>
-              <div className="flex flex-col gap-1">
-                <label className="flex items-center gap-2 text-sm">
-                  <Checkbox
-                    checked={canCheck && check}
-                    disabled={!canCheck}
-                    onCheckedChange={(on) => {
-                      setCheck(on);
-                      localStorage.setItem("checkAssets", on ? "on" : "off");
-                    }}
-                  />
-                  Have it checked against the description
-                </label>
-                {canCheck ? (
-                  <p className="pl-6 text-xs text-muted-foreground">
-                    {auto
-                      ? "The check picks the picture and has others made when one is wrong."
-                      : "You see what the check says about each picture and the game mesh."}{" "}
-                    Sent to {eitherOf(state.checkedBy)}.
-                  </p>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-2 pl-6 text-xs text-muted-foreground">
-                    Optional. Needs an agent, such as Codex or Claude Code.
-                    <Button type="button" variant="outline" size="sm" onClick={onChooseAgent}>
-                      Choose an agent
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </>
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox checked={auto} onCheckedChange={setAuto} />
+              Build it in one go, without stopping for me
+            </label>
           )}
+          <div className="flex flex-col gap-1">
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={canCheck && check}
+                disabled={!canCheck}
+                onCheckedChange={(on) => {
+                  setCheck(on);
+                  localStorage.setItem("checkAssets", on ? "on" : "off");
+                }}
+              />
+              Have it checked against the description
+            </label>
+            {canCheck ? (
+              <p className="pl-6 text-xs text-muted-foreground">
+                {written
+                  ? "When something is wrong, the language model corrects it once."
+                  : auto
+                    ? "The check picks the picture and has others made when one is wrong."
+                    : "You see what the check says about each picture and the game mesh."}{" "}
+                Sent to {eitherOf(state.checkedBy)}.
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2 pl-6 text-xs text-muted-foreground">
+                Optional. Needs an agent, such as Codex or Claude Code.
+                <Button type="button" variant="outline" size="sm" onClick={onChooseAgent}>
+                  Choose an agent
+                </Button>
+              </div>
+            )}
+          </div>
           <Button type="submit" size="lg" disabled={!prompt.trim() || directionInvalid}>
             {submitting ? "Starting…" : createLabel}
           </Button>

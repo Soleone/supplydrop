@@ -209,6 +209,31 @@ def clip_facts(action):
     return dict(frames=[first, last], stretched_percent=round(worst * 100, 2), lowest_z=round(lowest, 3))
 
 
+def ground_speed(action):
+    """How fast the game has to move the creature in a clip that loops in place, so that its feet stay where they stand: as
+    fast as what touches the floor slides back. 0 for any other clip."""
+    rest()
+    play(action)
+    first, last = map(int, action.frame_range)
+
+    def points(frame):
+        scene.frame_set(frame)
+        return np.concatenate([world_points(o) for o in low])
+    before = start = points(first)
+    floor = .01 * float(np.ptp(start[:, 2]))
+    if last == first or np.abs(points(last) - start).max() > floor:
+        return 0
+    slides = []
+    for frame in range(first + 1, last + 1):
+        now = points(frame)
+        stands = (now[:, 2] < floor) & (before[:, 2] < floor)
+        slides.append((now - before)[stands, 1])
+        before = now
+    slides = np.concatenate(slides)
+    speed = float(np.median(slides)) * scene.render.fps if len(slides) else 0
+    return round(speed, 3) if speed > .02 else 0
+
+
 def paint_through_emission(material, sockets):
     """Shows inputs of the material's Principled node as plain light, so a bake catches exactly those: one as it is, or
     roughness and metal together as green and blue."""
@@ -453,7 +478,7 @@ actions = list(bpy.data.actions)
 for action in actions:
     action.name = re.sub(r"\W+", "_", action.name)  # Unreal changes other names, and then the clip is not found
 report = facts()
-report["clips"] = {a.name: clip_facts(a) for a in actions}
+report["clips"] = {a.name: clip_facts(a) | ({"metres_per_second": ground_speed(a)} if rig and mode == "final" else {}) for a in actions}
 rest()
 picture = folder / f"{mode}.png"
 if mode == "final":

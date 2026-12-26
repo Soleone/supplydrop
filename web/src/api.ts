@@ -467,7 +467,7 @@ type NewDraft = DraftChanges & {
   kind: MeshKind;
   /** A PNG to use as the picture. */
   imageData?: string;
-  /** A PNG to look at while drawing the picture. */
+  /** A PNG to look at while drawing the picture or writing the code. */
   referenceData?: string;
   auto?: boolean;
   direction?: ApprovedDirection;
@@ -492,6 +492,8 @@ export const planSet = (input: {
   brief: string;
   count?: number;
   project?: string;
+  /** Built by a language model, which isn't bound to the bodies and parts the app can rig. */
+  written?: boolean;
 }) => api<{ style?: string; assets: PlannedAsset[] }>("/api/plans", input);
 const draftAction = (body: Record<string, unknown>) => api<{ draft: Draft }>("/api/drafts", body);
 export const createDraft = (input: NewDraft) => draftAction({ action: "new", ...input });

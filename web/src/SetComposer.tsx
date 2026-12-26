@@ -5,12 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { type Library, selected } from "@/direction";
+import { LlmField, chosenLlm } from "@/LlmField";
+import { type Method, type Methods, MethodField } from "@/MethodField";
 import { chosenModel, usualSeconds } from "@/mesh-jobs";
 import { ModelField } from "@/ModelField";
 import { PackField, usePackTarget } from "@/PackTarget";
 import { type Quality, QualityPicker, qualityPreset } from "@/QualityPicker";
 import { eitherOf } from "@/SizeField";
 import { IconButton } from "@/Tip";
+import { TriangleField } from "@/TriangleField";
 
 const examples: Record<MeshKind, string> = {
   prop: "Dungeon keys, one per faction: thieves, church, crown and miners",
@@ -21,12 +24,19 @@ const examples: Record<MeshKind, string> = {
 /** Describes several assets at once: a language model plans them, the user corrects the list, and all are made. */
 export function SetComposer({
   kind,
+  methods,
+  method,
+  onMethod,
   library,
   state,
   onCreated,
   onChooseAgent,
 }: {
   kind: MeshKind;
+  /** Which ways to build are set up. */
+  methods: Methods;
+  method: Method;
+  onMethod: (method: Method) => void;
   library: Library;
   state: MeshSnapshot;
   onCreated: () => void;
@@ -37,6 +47,8 @@ export function SetComposer({
   const [count, setCount] = useState("");
   const [style, setStyle] = useState<string | null>(null);
   const [assets, setAssets] = useState<PlannedAsset[]>([]);
+  const [plannedFor, setPlannedFor] = useState(method);
+  const [llm, setLlm] = useState(() => chosenLlm(kind, state.plannedBy));
   const [imageModel, setImageModel] = useState(() => chosenModel(state.models, "image").id);
   const [meshModel, setMeshModel] = useState(() => chosenModel(state.models, "mesh").id);
   const [quality, setQuality] = useState<Quality>(qualityPreset("standard", kind, least));
@@ -48,6 +60,8 @@ export function SetComposer({
   const painter = chosenModel(state.models, "image", imageModel);
   const builder = chosenModel(state.models, "mesh", meshModel);
   const planned = assets.length > 0;
+  // A list stays with the way it was planned for, since only a mesh model needs to know the body of a creature.
+  const written = (planned ? plannedFor : method) === "written";
 
   const plan = async () => {
     const made = await planSet({
@@ -55,8 +69,10 @@ export function SetComposer({
       brief,
       count: count ? Number(count) : undefined,
       project: project?.id,
+      written,
     });
     setAssets(made.assets);
+    setPlannedFor(method);
     if (made.style) setStyle(made.style);
   };
   const make = async () => {
@@ -67,9 +83,9 @@ export function SetComposer({
       await createDraft({
         kind,
         ...asset,
-        ...quality,
-        imageModel: painter.id,
-        meshModel: builder.id,
+        ...(written
+          ? { llm, triangles: quality.triangles }
+          : { ...quality, imageModel: painter.id, meshModel: builder.id }),
         project: project?.id,
         ...(!project?.style && { style: effectiveStyle.trim() }),
         pack: target,
@@ -104,6 +120,7 @@ export function SetComposer({
       <fieldset disabled={Boolean(working)} className="flex min-w-0 flex-col gap-6">
         {!planned ? (
           <>
+            <MethodField methods={methods} value={method} onChange={onMethod} />
             <label className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium">What belongs to the set?</span>
               <Textarea
@@ -169,7 +186,7 @@ export function SetComposer({
               ))}
             </ul>
             {project?.style ? (
-              <p className="text-sm text-muted-foreground">Drawn in the style of {project.name}.</p>
+              <p className="text-sm text-muted-foreground">Made in the style of {project.name}.</p>
             ) : (
               <label className="flex flex-col gap-1.5 text-sm">
                 <span className="font-medium">Art style (optional)</span>
@@ -181,33 +198,46 @@ export function SetComposer({
                 />
               </label>
             )}
-            <ModelField
-              label="Draw them with"
-              models={state.models.image}
-              value={painter.id}
-              onChange={setImageModel}
-            />
-            <ModelField
-              label="Build them with"
-              models={state.models.mesh}
-              value={builder.id}
-              onChange={(next) => {
-                setMeshModel(next);
-                setQuality(qualityPreset("standard", kind, least));
-              }}
-            />
-            <QualityPicker
-              // Another mesh model starts at Standard again.
-              key={builder.id}
-              kind={kind}
-              limits={state.triangleLimits[kind]}
-              value={quality}
-              rough={Boolean(builder.rough)}
-              usual={(level) =>
-                usualSeconds(state.drafts, "mesh", { model: builder.id, quality: level })
-              }
-              onChange={setQuality}
-            />
+            {written ? (
+              <>
+                <LlmField kind={kind} value={llm} drafts={state.drafts} onChange={setLlm} />
+                <TriangleField
+                  limits={state.triangleLimits[kind]}
+                  value={quality.triangles}
+                  onChange={(triangles) => setQuality({ ...quality, triangles })}
+                />
+              </>
+            ) : (
+              <>
+                <ModelField
+                  label="Draw them with"
+                  models={state.models.image}
+                  value={painter.id}
+                  onChange={setImageModel}
+                />
+                <ModelField
+                  label="Build them with"
+                  models={state.models.mesh}
+                  value={builder.id}
+                  onChange={(next) => {
+                    setMeshModel(next);
+                    setQuality(qualityPreset("standard", kind, least));
+                  }}
+                />
+                <QualityPicker
+                  // Another mesh model starts at Standard again.
+                  key={builder.id}
+                  kind={kind}
+                  limits={state.triangleLimits[kind]}
+                  value={quality}
+                  rough={Boolean(builder.rough)}
+                  usual={(level) =>
+                    usualSeconds(state.drafts, "mesh", { model: builder.id, quality: level })
+                  }
+                  onChange={setQuality}
+                />
+              </>
+            )}
             <PackField choice={pack} />
             <div className="flex flex-col gap-2">
               <Button type="submit" size="lg" disabled={!pack.packs}>
@@ -219,9 +249,11 @@ export function SetComposer({
                 Plan again
               </Button>
               <p className="text-xs text-muted-foreground">
-                Each is drawn, built, checked and saved to the pack without stopping. One that fails
-                its check stays under Failed. Pictures are sent to {eitherOf(state.checkedBy)} for
-                the check.
+                {written
+                  ? "Each is built, checked, corrected once if something is wrong, and saved to the pack. Every one uses some of your plan's limit."
+                  : "Each is drawn, built, checked and saved to the pack without stopping."}{" "}
+                One that fails its check stays under Failed. Pictures are sent to{" "}
+                {eitherOf(state.checkedBy)} for the check.
               </p>
             </div>
           </>
