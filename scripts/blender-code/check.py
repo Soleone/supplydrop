@@ -9,6 +9,9 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+import xatlas  # not bundled with Blender: setup installs it into Blender's Python
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stage
@@ -118,22 +121,75 @@ def clip_facts(action):
     return dict(frames=[first, last], stretched_percent=round(worst * 100, 2), lowest_z=round(lowest, 3))
 
 
-def paint_through_emission(material, socket):
-    """Shows one input of the material's Principled node as plain light, so a bake catches exactly that."""
+def paint_through_emission(material, sockets):
+    """Shows inputs of the material's Principled node as plain light, so a bake catches exactly those: one as it is, or
+    roughness and metal together as green and blue."""
     tree = material.node_tree
     output = next(n for n in tree.nodes if n.type == "OUTPUT_MATERIAL" and n.is_active_output)
     shader = output.inputs["Surface"].links[0].from_node
     if shader.type != "BSDF_PRINCIPLED":
         raise ValueError(f"{material.name}: Surface must come straight from one Principled BSDF")
     emission = tree.nodes.new("ShaderNodeEmission")
-    source = shader.inputs[socket]
-    if source.links:
-        tree.links.new(source.links[0].from_socket, emission.inputs["Color"])
-    else:
-        value = source.default_value
-        emission.inputs["Color"].default_value = tuple(value) if hasattr(value, "__len__") else (value, value, value, 1)
+    added = [emission]
+    targets = [emission.inputs["Color"]]
+    if len(sockets) == 2:
+        both = tree.nodes.new("ShaderNodeCombineColor")
+        added.append(both)
+        both.inputs["Red"].default_value = 1
+        tree.links.new(both.outputs[0], emission.inputs["Color"])
+        targets = [both.inputs["Green"], both.inputs["Blue"]]
+    for name, target in zip(sockets, targets):
+        source = shader.inputs[name]
+        if source.links:
+            tree.links.new(source.links[0].from_socket, target)
+        else:
+            target.default_value = source.default_value
     tree.links.new(emission.outputs[0], output.inputs["Surface"])
-    return lambda: (tree.links.new(shader.outputs[0], output.inputs["Surface"]), tree.nodes.remove(emission))
+
+    def back():
+        tree.links.new(shader.outputs[0], output.inputs["Surface"])
+        for node in added:
+            tree.nodes.remove(node)
+    return back
+
+
+def unwrap():
+    """One layout for all parts. Blender's smart_project can lay two sides of a fold on the same spot; xatlas doesn't."""
+    atlas = xatlas.Atlas()
+    for o in low:
+        points = np.empty(len(o.data.vertices) * 3, np.float32)
+        o.data.vertices.foreach_get("co", points)
+        m = np.array(o.matrix_world, np.float32)
+        faces = np.empty(len(o.data.polygons) * 3, np.int32)
+        o.data.polygons.foreach_get("vertices", faces)
+        atlas.add_mesh(np.ascontiguousarray(points.reshape(-1, 3) @ m[:3, :3].T), faces.reshape(-1, 3))
+    pack = xatlas.PackOptions()
+    pack.resolution, pack.padding = TEXTURE, 4
+    atlas.generate(pack_options=pack)
+    if atlas.atlas_count != 1:
+        raise ValueError(f"The parts need {atlas.atlas_count} textures")
+    for i, o in enumerate(low):
+        _, indices, uvs = atlas[i]
+        while o.data.uv_layers:
+            o.data.uv_layers.remove(o.data.uv_layers[0])
+        o.data.uv_layers.new(name="UVMap").data.foreach_set("uv", uvs[indices.reshape(-1)].reshape(-1))
+
+
+def gap(o, twin):
+    """How far apart the detailed twin and the game mesh lie nearly everywhere: from the game mesh to the twin, and out to the hairs
+    and rivets right above it, since a ray must not start inside one. What the twin has inside or
+    beyond an edge of the game mesh doesn't count."""
+    graph = bpy.context.evaluated_depsgraph_get()
+
+    def nearest(points, other):
+        tree, inside = BVHTree.FromObject(other, graph), other.matrix_world.inverted()
+        for point in points[::max(1, len(points) // 20000)]:
+            point = inside @ Vector(point)
+            place, normal, _, distance = tree.find_nearest(point)
+            yield distance, (point - place).dot(normal) > .9 * distance
+    near = [distance for distance, _ in nearest(world_points(o), twin)]
+    out = [distance for distance, above in nearest(world_points(twin), o) if above]
+    return float(max(np.percentile(near, 98), np.percentile(out or [0], 99)))
 
 
 def spread(image, steps=8):
@@ -158,6 +214,8 @@ def bake():
         poses = [m for m in o.modifiers if m.type == "ARMATURE"]
         for m in poses:
             m.show_viewport = False
+        # xatlas takes triangles. Splitting the faces any later would lose the shading of bevels.
+        o.modifiers.new("Triangles", "TRIANGULATE").keep_custom_normals = True
     graph.update()
     solid = {o: bpy.data.meshes.new_from_object(o.evaluated_get(graph), preserve_all_data_layers=True, depsgraph=graph) for o in low}
     for o, mesh in solid.items():
@@ -166,26 +224,13 @@ def bake():
         o.data = mesh
         for m in o.modifiers:
             m.show_viewport = True
-        while mesh.uv_layers:
-            mesh.uv_layers.remove(mesh.uv_layers[0])
-        mesh.uv_layers.new(name="UVMap")
         if not mesh.materials:
             raise ValueError(f"{o.name} has no material")
-    bpy.ops.object.select_all(action="DESELECT")
-    for o in low:
-        o.hide_set(False)
-        o.select_set(True)
-    bpy.context.view_layer.objects.active = low[0]
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="SELECT")
-    bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=.004)
-    bpy.ops.uv.select_all(action="SELECT")
-    bpy.ops.uv.average_islands_scale()
-    bpy.ops.uv.pack_islands(margin=.004)
-    bpy.ops.object.mode_set(mode="OBJECT")
+    unwrap()
 
-    images = {name: bpy.data.images.new(name, TEXTURE, TEXTURE, alpha=True) for name in ("BaseColor", "Roughness", "Metallic", "Emission", "Normal")}
-    for name in ("Roughness", "Metallic", "Normal"):
+    channels = {"BaseColor": ["Base Color"], "ORM": ["Roughness", "Metallic"], "Emission": ["Emission Color"], "Normal": None}
+    images = {name: bpy.data.images.new(name, TEXTURE, TEXTURE, alpha=True) for name in channels}
+    for name in ("ORM", "Normal"):
         images[name].colorspace_settings.name = "Non-Color"
     for image in images.values():
         image.generated_color = (0, 0, 0, 0)
@@ -208,13 +253,14 @@ def bake():
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.render.threads_mode, scene.render.threads = "FIXED", stage.THREADS
-    reach = .02 * float(np.linalg.norm(np.subtract(*stage.bounds(low))))
+    far = .02 * float(np.linalg.norm(np.subtract(*stage.bounds(low))))
+    # Long rays reach past thin parts into their neighbors, so they only fill what the short ones miss.
+    reaches = {o: (far, min(far, max(1.2 * gap(o, detailed[o.name]), far * .05))) for o in low if o.name in detailed}
     for name, image in images.items():
         for node in targets.values():
             node.image = image
-        socket = {"BaseColor": "Base Color", "Roughness": "Roughness", "Metallic": "Metallic", "Emission": "Emission Color"}.get(name)
-        undo = [paint_through_emission(m, socket) for m in materials] if socket else []
-        scene.cycles.samples = 1 if socket else 4
+        undo = [paint_through_emission(m, channels[name]) for m in materials] if channels[name] else []
+        scene.cycles.samples = 1 if channels[name] else 4
         for o in low:
             twin = detailed.get(o.name)
             # Parts lie inside each other. Only the part itself and its twin may be seen by its bake.
@@ -226,19 +272,18 @@ def bake():
                 twin.hide_set(False)
                 twin.select_set(True)
             bpy.context.view_layer.objects.active = o
-            bpy.ops.object.bake(type="EMIT" if socket else "NORMAL", margin=0, use_clear=False, use_selected_to_active=bool(twin),
-                                cage_extrusion=reach if twin else 0, max_ray_distance=reach * 2 if twin else 0)
+            for reach in reaches.get(o, (0,)):
+                before = stage.pixels_of(image)
+                bpy.ops.object.bake(type="EMIT" if channels[name] else "NORMAL", margin=0, use_clear=False, use_selected_to_active=bool(twin),
+                                    cage_extrusion=reach, max_ray_distance=reach * 2)
+                after = stage.pixels_of(image)
+                missed = (after[..., 3] < .5) & (before[..., 3] > .5)
+                after[missed] = before[missed]
+                image.pixels.foreach_set(after.ravel())
         for back in undo:
             back()
     for image in images.values():
         spread(image)
-
-    pixels = {name: stage.pixels_of(images[name]) for name in ("Roughness", "Metallic")}
-    packed = np.ones_like(pixels["Roughness"])
-    packed[..., 1], packed[..., 2] = pixels["Roughness"][..., 0], pixels["Metallic"][..., 0]
-    orm = bpy.data.images.new("ORM", TEXTURE, TEXTURE)
-    orm.colorspace_settings.name = "Non-Color"
-    orm.pixels.foreach_set(packed.ravel())
     baked = bpy.data.materials.new("M_Asset")
     nodes, links = baked.node_tree.nodes, baked.node_tree.links
     shader = nodes["Principled BSDF"]
@@ -249,7 +294,7 @@ def bake():
         return node.outputs["Color"]
     links.new(texture(images["BaseColor"]), shader.inputs["Base Color"])
     parts = nodes.new("ShaderNodeSeparateColor")
-    links.new(texture(orm), parts.inputs[0])
+    links.new(texture(images["ORM"]), parts.inputs[0])
     links.new(parts.outputs["Green"], shader.inputs["Roughness"])
     links.new(parts.outputs["Blue"], shader.inputs["Metallic"])
     bump = nodes.new("ShaderNodeNormalMap")

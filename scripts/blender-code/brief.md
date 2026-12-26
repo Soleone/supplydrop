@@ -23,6 +23,6 @@ Rules
   Generated or UV. They become one shared 2048 texture. Real materials vary: worn edges, dirt in corners, grain along the piece. No transparency.
 - Parts that move on their own are separate objects with their origin on the hinge or axle.
 - Clips are Actions named after the clip, at 24 fps, keyed on the object or armature that moves, starting at frame 1. Loops end on the pose they start with.
-- With a skeleton: exactly one armature, every vertex weighted, joints with enough edge loops to bend. `stretched_percent` in the
+- With a skeleton: exactly one armature, every vertex weighted, joints with enough edge loops to bend. Hard things such as a sword follow one bone. `stretched_percent` in the
   report should stay under 1 and nothing should go below the floor.
 
