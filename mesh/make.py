@@ -418,7 +418,7 @@ def build_mesh(kind, cutout, stem, model, quality, seed, triangles, back, animal
 
 def tell_mesh(stem, triangles):
     notes = json.loads(stem.with_name(f"{stem.name}.json").read_text())
-    print(json.dumps({"open_edges": notes["open_edges"][str(triangles)], **({"head": notes["head"]} if "head" in notes else {})}), flush=True)
+    print(json.dumps({"open_edges": notes["open_edges"][str(triangles)], **{key: notes[key] for key in ("head", "grew") if key in notes}}), flush=True)
 
 
 def heads_of(stem):
@@ -450,12 +450,12 @@ def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, mar
         tell_mesh(stem, triangles)
 
 
-def show_place(cutout, stem, marks, picture, out):
+def show_place(cutout, stem, marks, picture, out, close_up):
     free_gpu()
     # Before anything is drawn, since the mesh can't be changed without it.
     rough_encoder()
     step("Finding the spot in the picture")
-    relay(run_in_trellis("one_place.py", cutout, stem, marks, picture, out))
+    relay(run_in_trellis("one_place.py", cutout, stem, marks, picture, out, *(["close-up"] if close_up else [])))
 
 
 def change_head(kind, cutout, stem, triangles, build, head_of, head):
@@ -482,10 +482,11 @@ def run_in_trellis(script, *args):
     return made.stdout
 
 
-def touch_up(stem, out, mode, marks):
+def touch_up(kind, stem, out, mode, marks):
     free_gpu()
     step({"remove": "Removing the marked spots", "smooth": "Smoothing the marked spots"}[mode])
-    run_in_trellis("touch_up.py", f"{stem}.ply", f"{out}.ply", mode, marks)
+    run_in_trellis("touch_up.py", kind, f"{stem}.ply", f"{out}.ply", mode, marks)
+    print(json.dumps({"grew": json.loads(out.with_name(f"{out.name}.json").read_text())["grew"]}), flush=True)
 
 
 def build_heads(kind, cutout, stem, seed, triangles, build):
@@ -873,9 +874,9 @@ def execute(argv):
                     {"strength": args.glow, "colors": args.glow_colors} if args.glow else None, args.underside,
                     args.assembly, args.match, args.pivot, args.build, args.heads, args.parts)
     elif args.step == "place":
-        show_place(args.cutout, args.stem, args.marks, args.picture, args.out)
+        show_place(args.cutout, args.stem, args.marks, args.picture, args.out, args.close_up)
     elif args.step == "touch":
-        touch_up(args.stem, args.out, args.mode, args.marks)
+        touch_up(args.kind, args.stem, args.out, args.mode, args.marks)
     elif args.step == "preview":
         step("Preparing animation preview")
         blender("preview.py", args.fbx)
@@ -969,7 +970,9 @@ p.add_argument("stem", type=Path)
 p.add_argument("marks", help="as for touch")
 p.add_argument("picture", type=Path)
 p.add_argument("out", type=Path)
+p.add_argument("--close-up", action="store_true", help="its head is built from a close-up of the picture")
 p = sub.add_parser("touch")
+p.add_argument("kind", choices=KINDS)
 p.add_argument("stem", type=Path)
 p.add_argument("out", type=Path)
 p.add_argument("mode", choices=["remove", "smooth"])

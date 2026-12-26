@@ -81,25 +81,31 @@ async function execute([step, kind, out, ...rest]) {
       for (const name of ['picture', 0, 1, 2, 3, 4, 5, 6, 7]) writeFileSync(join(`${stem}-heads`, `${name}.png`), await png('#c09070'));
     }
     // A radius of 8 stands for a marked head.
-    const headChanged = change > 0 && JSON.parse(after('--marks'))[0][3] === 8;
-    return console.log(JSON.stringify({ open_edges: openEdges[stem], ...(!headChanged && (after('--head') || rest.includes('--heads')) && { head: Number(after('--head') ?? 2) }) }));
+    const radius = change > 0 && JSON.parse(after('--marks'))[0][3];
+    const headChanged = radius === 8;
+    return console.log(JSON.stringify({ open_edges: openEdges[stem], ...(change > 0 && { grew: radius === 6 ? 1.5 : 1 }), ...(!headChanged && (after('--head') || rest.includes('--heads')) && { head: Number(after('--head') ?? 2) }) }));
   }
   if (step === 'place') {
     const [marks, picture, marked] = rest;
     for (const file of [kind, `${out}.glb`, picture]) readFileSync(file);
     if (JSON.parse(marks)[0][3] === 9) throw new Error("The picture doesn't show the marked spot");
-    // A radius of 7 stands for a spot on its back.
-    if (JSON.parse(marks)[0][3] === 7) {
+    // A radius of 7 stands for a spot on its back, and one of 6 for one at the edge of the picture.
+    const radius = JSON.parse(marks)[0][3];
+    if ([6, 7].includes(radius)) {
       for (const name of ['side', 'was']) writeFileSync(marked.replace('-marked', `-${name}`), await png('#706050'));
-      console.log(JSON.stringify({ view: [3.1, 0.2, 0.3] }));
+      console.log(JSON.stringify({ view: radius === 7 ? [3.1, 0.2, 0.3] : null }));
     }
     return writeFileSync(marked, await png('#ff0000'));
   }
   if (step === 'touch') {
-    readFileSync(`${kind}.glb`);
-    if (JSON.parse(rest[1])[0][3] === 9) throw new Error('That would remove most of the mesh. Mark a smaller spot.');
+    readFileSync(`${out}.glb`);
+    const [stem, , marks] = rest;
+    const radius = JSON.parse(marks)[0][3];
+    if (radius === 9) throw new Error('That would remove most of the mesh. Mark a smaller spot.');
     console.log('step: Touching it up');
-    return writeFileSync(`${out}.glb`, await scene());
+    writeFileSync(`${stem}.glb`, await scene());
+    // A radius of 6 stands for what sticks out: half as long again when it is changed, and as it was once removed.
+    return console.log(JSON.stringify({ grew: radius === 6 ? 0.6667 : 1 }));
   }
   mkdirSync(out, { recursive: true });
   if (step === 'images') {

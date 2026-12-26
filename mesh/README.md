@@ -88,6 +88,8 @@ or the mesh came out in another shape than its picture, `side_view.py` renders t
 The painter changes that, and TRELLIS builds the place from it: it needs no picture from the front, since what is held already
 says which way the mesh faces. Without holding, a new picture gives a new mesh everywhere, even with the same seed: a post came
 out turned by 90 degrees.
+What is drawn past the end of a mesh has no room in the cube TRELLIS builds in, so the mesh shrinks into it first and is put back at
+its own scale afterwards. Such a mesh is larger than 1. `real_size.py` says how much, and the asset's size grows with it.
 A local painter only gets the marked part, up close (`close_up.py`), because it draws tints and masks into the picture.
 Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_place_test.py` and `mesh_close_up_test.py`, and the encoding with
 `mesh_encoding_test.py`, which says how to start it.

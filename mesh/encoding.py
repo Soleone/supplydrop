@@ -69,16 +69,18 @@ def paint_of(stem, grid, vertices, faces, vertex_colors):
 
 
 @torch.no_grad()
-def encode(stem, vertices, faces, vertex_colors, ckpts, shape_scale, color_scale):
-    """What one_place.holding() needs of the mesh. The scales are what TRELLIS divides by before it samples."""
+def encode(stem, vertices, faces, vertex_colors, size, shift, ckpts, shape_scale, color_scale):
+    """What one_place.holding() needs of the mesh, lying in the unit cube as one_place.room_for() says. The scales are what
+    TRELLIS divides by before it samples."""
     path = stem.with_name(f"{stem.name}.grid.npz")
     grid = dict(np.load(path)) if path.exists() else None
     # Rebuilding wrapped both sides of every wall. TRELLIS's own surfaces, which the encoder knows, have one.
     skin = cumesh.CuMesh()
-    # A mesh can reach a hair out of the cube.
-    skin.init(vertices.clamp(-.4999, .4999), faces)
+    skin.init(vertices, faces)
     drop_hidden(skin, grid)
-    points, triangles = (part.cpu() for part in skin.read())
+    points, triangles = skin.read()
+    # It can reach a hair out of the cube.
+    points, triangles = (points * size + shift).clamp(-.4999, .4999).cpu(), triangles.cpu()
     del skin
     shapes, shape_encoder = [], encoder(f"{ckpts}/shape_enc_next_dc_f16c32_fp16")
     for count in (512, 1024):
@@ -90,7 +92,7 @@ def encode(stem, vertices, faces, vertex_colors, ckpts, shape_scale, color_scale
         shapes.append((coarse, standard(values, shape_scale)))
     del shape_encoder
     paint = paint_of(stem, grid, vertices, faces, vertex_colors)
-    painted = torch.cat([paint((part[:, 1:] + .5) / 1024 - .5) for part in coords.split(2_000_000)])
+    painted = torch.cat([paint(((part[:, 1:] + .5) / 1024 - .5 - shift) / size) for part in coords.split(2_000_000)])
     coarse, values = in_slices(encoder(f"{ckpts}/tex_enc_next_dc_f16c32_fp16"), coords, painted * 2 - 1)
     filled = torch.zeros((1, 1, 64, 64, 64), device="cuda")
     filled[0, 0][tuple(coarse[:, 1:].long().T)] = 1

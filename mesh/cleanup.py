@@ -21,6 +21,7 @@ import glow
 import tones
 from contact_sheet import render_preview, use_cycles
 from processes import python_of
+from real_size import longest_side
 from surface_fit import refit
 
 # Where the origin of a prop that doesn't just stand on its base lies between its least and greatest x, y and z. Its front faces -y.
@@ -56,13 +57,6 @@ def timed(key):
 
 def tri_count(obj):
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
-
-
-def longest_side(points):
-    """Along the world's axes or, where that box is tighter, the mesh's own: a spear often stands diagonally."""
-    centered = points - points.mean(0)
-    own = centered @ np.linalg.svd(centered.T @ centered)[0]
-    return max(min((np.ptp(points, 0), np.ptp(own, 0)), key=np.prod))
 
 
 def picture(path):

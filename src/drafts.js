@@ -186,12 +186,18 @@ export function draftStore(root) {
     save({ ...rest, size: picked(rest, 'finish')?.size });
   }
 
-  // Later steps follow a pick: what was already made from it comes back, the rest waits to run.
+  // Later steps follow a pick: what was already made from it comes back, the rest waits to run. The size follows a mesh that
+  // got longer or shorter at a marked spot, so the rest of the asset stays as big as it was.
   function choose(draft, step, take) {
     if (!draft.takes[step]?.some(({ id }) => id === take)) throw new Error('That take no longer exists');
     draft.pick[step] = take;
     for (let i = steps.indexOf(step) + 1; i < steps.length; i++) {
       draft.pick[steps[i]] = draft.takes[steps[i]].findLast(({ from }) => from && from === draft.pick[steps[i - 1]])?.id ?? null;
+    }
+    const { grew = 1 } = picked(draft, 'mesh') ?? { grew: draft.grew };
+    if (grew !== (draft.grew ?? 1)) {
+      if (draft.size) draft.size = Math.round(draft.size * grew / (draft.grew ?? 1) * 1e4) / 1e4;
+      draft.grew = grew;
     }
   }
 
@@ -212,6 +218,9 @@ export function draftStore(root) {
     return save(draft);
   }
 
+  // How much longer a mesh is than the first one it was changed from.
+  const growth = (before, grew = 1) => grew * (before.grew ?? 1) === 1 ? {} : { grew: grew * (before.grew ?? 1) };
+
   // A skin has the same steps, but paints over the picture and the mesh of the asset it is for.
   const skinArgs = (draft, dir) => draft.skinOf ? ['--skin-of', join(dir, 'original')] : [];
 
@@ -228,19 +237,22 @@ export function draftStore(root) {
       const made = [];
       const place = marks && { mesh: draft.pick.mesh, marks };
       const shown = marks && `image/${randomUUID()}`;
+      let redone = false;
       const marked = marks && join(dir, `${shown}-marked.png`);
       if (marks) {
         const { picture } = picked(draft, 'cutout');
-        const [{ view } = {}] = await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked]);
-        // The picture doesn't show the spot. What is drawn over instead is the mesh from another side.
-        if (view) place.view = view;
+        const [changed] = await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked, ...(headFrom(draft) ? ['--close-up'] : [])]);
+        // The picture doesn't show the spot, or has no room there. What is drawn over instead is the mesh from another side, or
+        // the picture with a border.
+        redone = Boolean(changed);
+        if (changed?.view) place.view = changed.view;
       }
       // Each picture is kept as soon as it is there, so it can be looked at while the next one is drawn. The first is picked.
-      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: place?.view ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
+      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: redone ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
         const id = randomUUID();
         writeFileSync(join(dir, 'image', `${id}.png`), bytes);
         const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed,
-          ...(place?.view ? { picture: over, side: `image/${id}.png`, was: `${shown}-was.png` } : { picture: `image/${id}.png` }) };
+          ...(place?.view ? { picture: over, side: `image/${id}.png` } : { picture: `image/${id}.png` }), ...(redone && { was: `${shown}-was.png` }) };
         made.push(take);
         add(draft.id, 'image', [take], made[0].id);
       });
@@ -270,8 +282,8 @@ export function draftStore(root) {
       if (touch) {
         const { warnings, seconds, touched = [], headChoices, headOf, head: _, ...before } = picked(draft, 'mesh');
         const id = randomUUID();
-        await run(['touch', join(dir, 'mesh', before.id), join(dir, 'mesh', id), touch.mode, JSON.stringify(touch.marks)]);
-        return [{ ...before, id, before: before.id, scene: `mesh/${id}.glb`, touched: [...touched, touch.mode], review: undefined }];
+        const [{ grew } = {}] = await run(['touch', draft.kind, join(dir, 'mesh', before.id), join(dir, 'mesh', id), touch.mode, JSON.stringify(touch.marks)]);
+        return [{ ...before, ...growth(before, grew), id, before: before.id, scene: `mesh/${id}.glb`, touched: [...touched, touch.mode], review: undefined }];
       }
       const cutout = picked(draft, 'cutout');
       const { triangles } = draft.settings;
@@ -282,7 +294,7 @@ export function draftStore(root) {
         const [id, body] = [randomUUID(), headOf ?? before.id];
         const [{ open_edges: openEdges }] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', before.seed,
           '--triangles', triangles, '--build', draft.settings.build ?? 'character', '--head-of', join(dir, 'mesh', body), '--head', head]);
-        return [{ id, from: before.from, model: before.model, quality: before.quality, seed: before.seed, scene: `mesh/${id}.glb`, headOf: body, head, openEdges, ...warned(openEdges) }];
+        return [{ id, from: before.from, model: before.model, quality: before.quality, seed: before.seed, ...growth(before), scene: `mesh/${id}.glb`, headOf: body, head, openEdges, ...warned(openEdges) }];
       }
       const { place, was } = picked(draft, 'image');
       const before = place && draft.takes.mesh.find(({ id }) => id === place.mesh);
@@ -296,14 +308,14 @@ export function draftStore(root) {
         const seed = seeds[number] ?? number;
         const id = randomUUID();
         const started = Date.now();
-        const [{ open_edges: openEdges, head } = {}] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', seed,
+        const [{ open_edges: openEdges, head, grew } = {}] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', seed,
           ...(before ? ['--triangles', triangles, '--change-of', join(dir, 'mesh', bodyOf(before)), '--was', join(dir, was ?? draft.takes.cutout.find(({ id }) => id === before.from).picture), '--marks', JSON.stringify(place.marks),
             ...(place.view ? ['--side', join(dir, cutout.side), '--view', JSON.stringify(place.view)] : []),
             ...(before.head === undefined ? [] : ['--build', closeUp, '--head', before.head])]
             : draft.skinOf ? skinArgs(draft, dir) : ['--model', meshModel, '--quality', quality, '--triangles', triangles, ...(closeUp ? ['--build', closeUp] : []), ...(cutout.back && meshModels[meshModel].back ? ['--back', join(dir, cutout.back)] : [])])]);
         const holes = warned(openEdges);
         built.push({ id, from: cutout.id, model: meshModel, quality, seed, seconds: (Date.now() - started) / 1000, scene: `mesh/${id}.glb`,
-          openEdges, ...(before && { before: before.id, ...(head !== undefined && { head, headChoices }) }), ...holes });
+          openEdges, ...(before && { before: before.id, ...growth(before, grew), ...(head !== undefined && { head, headChoices }) }), ...holes });
         // Nobody looks at it before the game mesh, so the most closed of a few goes on. Where only a place changes, most
         // holes are in what stays.
         if (!through || before || !holes || built.length === mostBuilds) break;

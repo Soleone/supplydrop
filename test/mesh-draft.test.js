@@ -410,6 +410,31 @@ test('generate.spot: a marked spot changes in the picture and in the mesh, and t
   assert.equal(asset().takes.mesh.at(-1).before, touched);
 });
 
+test('generate.spot: the rest stays as big as it was when a change makes the asset longer', async t => {
+  const { meshes } = fixture(t);
+  const asset = () => meshes.drafts().drafts[0];
+  const { id } = await meshes.draft({ ...lid, size: 0.6, check: false, auto: true });
+  await meshes.wait();
+  const { pick } = asset();
+  const sizes = () => { const { size, takes, pick } = asset(); return [size, takes.finish.find(({ id }) => id === pick.finish)?.size]; };
+  await meshes.draft({ action: 'change', id, change: 'a long handle', marks: [[0, 0, 0, 6]], auto: true });
+  await meshes.wait();
+  assert.deepEqual(sizes(), [0.9, 0.9]);
+  const drawn = asset().takes.image.at(-1);
+  assert.deepEqual([drawn.side, drawn.picture, existsSync(join(meshes.draftFile(id, drawn.id, 'picture'), '../..', drawn.was))], [undefined, `image/${drawn.id}.png`, true]);
+  await meshes.draft({ action: 'change', id, change: 'a brass lock', marks: [[0, 0, 0, 0.1]], auto: true });
+  await meshes.wait();
+  assert.deepEqual(sizes(), [0.9, 0.9]);
+  await meshes.draft({ action: 'touch', id, mode: 'remove', marks: [[0, 0, 0, 6]] });
+  await meshes.wait();
+  assert.equal(asset().size, 0.6);
+  // The first mesh has the size it had, also after another one was given by hand.
+  await meshes.draft({ action: 'pick', id, step: 'mesh', take: asset().takes.mesh[2].id });
+  await meshes.draft({ action: 'set', id, size: 1.2 });
+  await meshes.draft({ action: 'pick', id, step: 'mesh', take: pick.mesh });
+  assert.equal(asset().size, 0.8);
+});
+
 test('generate.part: a part of a picture becomes an asset of its own, in the size and style of the whole', async t => {
   const { directory, meshes } = fixture(t);
   await fakeCodex(t, directory);

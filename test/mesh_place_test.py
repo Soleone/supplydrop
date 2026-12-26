@@ -131,6 +131,40 @@ class PlaceTest(unittest.TestCase):
         self.assertLess(float(middles[:, 0].abs().max()), .11)
         self.assertLess(float(middles[:, 1].abs().max()), .11)
 
+    def test_a_mesh_shrinks_and_moves_for_what_was_drawn_past_its_end(self):
+        def picture(top):  # twice as wide as the unit cube
+            pixels = np.zeros((256, 256, 4), np.uint8)
+            pixels[top:192, 124:132] = 255
+            return Image.fromarray(pixels)
+
+        def look(points, width):
+            return torch.stack([points[:, 0] + 1, 1 - points[:, 2]], 1) * width / 2, points[:, 1]
+        post = one_place.cells(64).reshape(-1, 3) * torch.tensor([.06, .06, 1], device=one_place.DEVICE)
+        marks = [[0, 0, .5, .15]]
+        size, shift = one_place.room_for(marks, look, picture(64), picture(64), post)
+        self.assertEqual((size, shift.tolist()), (1, [0, 0, 0]))
+        size, shift = one_place.room_for(marks, look, picture(64), picture(40), post)  # .1875 higher
+        self.assertAlmostEqual(size, .98 / 1.1875, delta=.02)
+        low, high = -.5 * size + shift[2], .6875 * size + shift[2]
+        self.assertTrue(-.5 < low < -.47 and .47 < high < .5, (low, high))
+        look.toward = torch.tensor([0, -1., 0], device=one_place.DEVICE)
+        facing = torch.tensor([[0, -1., 0]], device=one_place.DEVICE).expand(len(post), 3)
+        place = one_place.reached(marks, look, picture(64), picture(40), post, facing, size, shift)
+        heights = (one_place.cells(one_place.FINE)[place][:, 2] - shift[2]) / size
+        self.assertAlmostEqual(float(heights.min()), .35, delta=.02)
+        self.assertGreater(float(heights.max()), .68)
+
+    def test_a_picture_gets_a_border_where_something_new_would_reach_its_edge(self):
+        def look(points, width):
+            return torch.stack([points[:, 0] + .5, .5 - points[:, 2]], 1) * width, points[:, 1]
+        self.assertEqual(one_place.border_for([[0, 0, .2, .1]], look), 0)
+        self.assertAlmostEqual(one_place.border_for([[0, 0, .2, .1], [0, 0, .45, .1]], look), .15, delta=.01)
+        pixels = np.full((200, 200, 3), 90, np.uint8)
+        pixels[50:150, 50:150] = 250
+        wider = np.asarray(one_place.with_border(Image.fromarray(pixels), .5))
+        self.assertEqual(wider.shape, pixels.shape)
+        self.assertTrue((wider[80:120, 80:120] == 250).all() and (wider[:70] == 90).all())
+
     def test_a_spot_is_rendered_from_the_side_it_is_on(self):
         ball = torch.nn.functional.normalize(torch.randn(500_000, 3, generator=torch.Generator().manual_seed(0)), dim=1).to(one_place.DEVICE)
         part = ball[:50_000]

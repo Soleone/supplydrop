@@ -40,6 +40,7 @@ import full_color
 import one_place
 import tones
 from creature import likeness, portrait
+from real_size import growth
 from simplify import drop_hidden, for_budgets, remesh, save_preview, simplify
 import numpy as np
 import torch
@@ -130,7 +131,7 @@ def answer(value):
 def save_grid(path, coords, attrs, turned, moved):
     layout = pipeline.pbr_attr_layout
     full_color.save(path, coords, torch.cat([attrs[:, layout[key]] for key in ("base_color", "roughness", "metallic", "alpha")], 1),
-                    np.block([[turned, np.full((3, 1), moved)], [np.zeros((1, 3)), 1]]))
+                    np.block([[turned, np.reshape(moved, (3, 1))], [np.zeros((1, 3)), 1]]))
 
 
 def on_surface(points, vertices, faces):
@@ -171,27 +172,31 @@ def make_change(change_of, marks, was, image, out, seed, lows, low_resolution, k
 
     def build():
         import encoding
-        old = Image.open(was)
+        old, new = Image.open(was), Image.open(image)
         look = one_place.Look(old, change_of, view)
-        place = one_place.reached(spots, look, old, Image.open(image), look.points, look.normals)
-        before = encoding.encode(change_of, look.points, look.faces, look.colors, f"{MODEL}/ckpts",
+        size, shift = one_place.room_for(spots, look, old, new, look.points)
+        place = one_place.reached(spots, look, old, new, look.points, look.normals, size, shift)
+        before = encoding.encode(change_of, look.points, look.faces, look.colors, size, shift, f"{MODEL}/ckpts",
                                  pipeline.shape_slat_normalization, pipeline.tex_slat_normalization)
         del look
         with one_place.holding(pipeline, before, place):
-            return reconstruct(pipeline, image, None, seed, "1024_cascade", one_place.frame_of(old))
+            made = reconstruct(pipeline, image, None, seed, "1024_cascade", one_place.frame_of(old if size == 1 else new))
+        return made, size, shift.cpu().numpy()
 
     make_take(image, None, out, seed, "1024_cascade", lows, low_resolution, kind, build)
-    if one_place.head_marked(change_of, spots):
-        notes = out.with_name(f"{out.name}.json")
-        notes.write_text(json.dumps({**json.loads(notes.read_text()), "head_changed": True}, indent=2))
+    points = (np.asarray(trimesh.load(stem.with_name(f"{stem.name}.ply"), process=False).vertices) for stem in (change_of, out))
+    notes = out.with_name(f"{out.name}.json")
+    notes.write_text(json.dumps({**json.loads(notes.read_text()), "grew": growth(kind, *points),
+                                 **({"head_changed": True} if one_place.head_marked(change_of, spots) else {})}, indent=2))
 
 
 def make_take(image, back, out, seed, type, lows, low_resolution, kind, build=None):
     """Everything one take allocates on the GPU lives in here, so it is freed before the next take starts.
-    build makes the raw surface where the picture alone doesn't."""
+    build makes the raw surface where the picture alone doesn't, and says how much it shrank and then moved the mesh to do so,
+    which is undone."""
     torch.cuda.reset_peak_memory_stats()
     started = time.perf_counter()
-    mesh = build() if build else reconstruct(pipeline, image, back, seed, type)
+    mesh, size, shift = build() if build else (reconstruct(pipeline, image, back, seed, type), 1, np.zeros(3))
     generate_seconds = time.perf_counter() - started
     # Rebuilding the 14M-face raw surface needs most of a 24 GB card (keeping more than 1M faces pages for minutes),
     # and cumesh allocates outside torch's pool: park the model in RAM and hand back what generation reserved.
@@ -220,13 +225,14 @@ def make_take(image, back, out, seed, type, lows, low_resolution, kind, build=No
     turn = np.eye(3) if TURN is None else np.array(TURN)
     if TURN is not None:
         vertices = vertices @ torch.tensor(TURN, device="cuda").T
+    vertices = (vertices - torch.tensor(shift, dtype=torch.float32, device="cuda")) / size
     out.parent.mkdir(parents=True, exist_ok=True)
     ply = out.with_name(f"{out.name}.ply")
     trimesh.Trimesh(vertices.cpu().numpy(), faces.cpu().numpy(), vertex_colors=rgba, process=False).export(ply)
     # Blender's PLY importer keeps RGB but not custom vertex properties. Keep linear material values alongside it.
     material = torch.cat([attrs[:, pipeline.pbr_attr_layout[k]] for k in ("roughness", "metallic")], dim=1)
-    # Its cells fill the unit cube the vertices lie in before the turn.
-    save_grid(ply.with_suffix(".grid.npz"), mesh.coords, mesh.attrs, turn.T / mesh.voxel_size, .5 / mesh.voxel_size)
+    # Its cells fill the unit cube the vertices lay in before the turn.
+    save_grid(ply.with_suffix(".grid.npz"), mesh.coords, mesh.attrs, turn.T * size / mesh.voxel_size, (turn.T @ shift + .5) / mesh.voxel_size)
     np.save(ply.with_suffix(".material.npy"), (material * 255).round().byte().cpu().numpy())
     stats = {
         "model": MODEL, "image": str(image), "back": bool(back), "seed": seed, "pipeline_type": type,
@@ -312,9 +318,9 @@ def make_head(head_of, image, kept, out, lows, low_resolution, kind, seed=None, 
     def build():
         nonlocal head
         if head is not None:
-            return kept_head(kept, head)
+            return kept_head(kept, head), 1, np.zeros(3)
         mesh, head = closest_head(kept, face, seed, kind)
-        return mesh
+        return mesh, 1, np.zeros(3)
 
     make_take(head_image, None, out, seed, "1024_cascade", [], low_resolution, kind, build)
     started = time.perf_counter()
@@ -360,8 +366,11 @@ def make_skin(skin_of, image, out, seed):
     mesh = trimesh.load(skin_of, process=False)
     vertices = torch.tensor(np.asarray(mesh.vertices), dtype=torch.float32)
     faces = torch.tensor(np.asarray(mesh.faces))
-    # A long object reaches the very edge of the grid, where nothing is painted: both ends of a key came out black.
-    inside = vertices * 0.99
+    # A long object reaches the very edge of the grid, where nothing is painted: both ends of a key came out black. One that
+    # grew at a marked spot is larger than the grid.
+    low, high = vertices.amin(0), vertices.amax(0)
+    middle, size = (low + high) / 2, .99 / max(1., float((high - low).max()))
+    inside = (vertices - middle) * size
     grid_size = 1024
     while len(torch.unique(((inside + 0.5) * grid_size / 16).int().cuda(), dim=0)) > MAX_SKIN_CELLS:
         grid_size -= 64
@@ -384,7 +393,7 @@ def make_skin(skin_of, image, out, seed):
                                grid=((inside.cuda() + 0.5) * grid_size).reshape(1, -1, 3), mode="trilinear")[0].clamp(0, 1)
     out.parent.mkdir(parents=True, exist_ok=True)
     grid = out.with_name(f"{out.name}.grid.npz")
-    save_grid(grid, texture.coords[:, 1:], texture.feats, np.eye(3) * 0.99 * grid_size, grid_size / 2)
+    save_grid(grid, texture.coords[:, 1:], texture.feats, np.eye(3) * size * grid_size, (.5 - middle.numpy() * size) * grid_size)
     del texture, shape
     unload(pipeline)
     torch.cuda.empty_cache()

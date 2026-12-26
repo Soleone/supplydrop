@@ -3,10 +3,12 @@ fine shape, and colors. Its samplers go from noise to a result, so holding the c
 are in the mesh leaves only the place to make up, and it has to fit what is around it.
 
 mesh_trellis.py uses the functions. As a script it shows a painter the place, tinted in the picture a mesh was built from:
-usage: python one_place.py <cutout> <stem> <marks> <picture> <out.png>
+usage: python one_place.py <cutout> <stem> <marks> <picture> <out.png> [close-up]
 marks is JSON, a list of [x, y, z, radius] in the coordinates of the mesh's .glb. For a place that the picture doesn't show
-it renders the mesh from a side that does, and prints that camera as {"view": [yaw, pitch, nearness]}. <out.png> has to end in
--marked.png: the render goes beside it as -side.png, and cut out as -was.png. Runs in the TRELLIS env.
+it renders the mesh from a side that does. A picture where something new at the place could reach the edge gets a border,
+unless "close-up" says that a head is built from a close-up, which is always at the same place in the picture. Then it
+prints {"view": [yaw, pitch, nearness]}, or null for the picture's own camera. <out.png> has to end in -marked.png: the
+picture to change goes beside it as -side.png, and cut out as -was.png. Runs in the TRELLIS env.
 """
 import json
 import sys
@@ -220,36 +222,77 @@ def outward(middle, radius, look, points, normals):
     return -side_view.axes(view, points.device)[2] if view else torch.zeros(3, device=points.device)
 
 
-def reached(marks, look, before, after, points, normals):
-    """Which cells of the unit cube change: those in the marks, and what the painter drew past them, pixels that changed and
-    hang together with them. That goes up to twice as far out as a mark, and no deeper than it, since the picture doesn't say
-    how deep. Into a body it goes half as deep, or a mark on the back would change the front too, and the picture says
-    nothing about what it hides. points and normals are the surface of the mesh."""
-    size = 256
-    was, now = (cv2.GaussianBlur(np.asarray(cutout.resize((size, size), Image.Resampling.BOX), np.float32) / 255, (0, 0), 1)
+def room_for(marks, look, before, after, points):
+    """A mesh fills the unit cube, so what was drawn past its ends has none left. How big it has to be, and then how far to
+    move, for both to fit. Its size stays 1 where they do."""
+    width = before.width
+    was, now = (torch.tensor(np.asarray(cutout.getchannel("A").resize((width, width))), device=DEVICE) > 128 for cutout in (before, after))
+    middles = 2 * cells(FINE).reshape(-1, 3)
+    pixels, depth = look(middles, width)
+    pixels = pixels.long()
+    column, row = pixels.clamp(0, width - 1).T
+    drawn = ((pixels >= 0) & (pixels < width)).all(1) & (now & ~was)[row, column]
+    low, high = points.amin(0), points.amax(0)
+    for *middle, radius in marks:
+        middle = torch.tensor(middle, dtype=torch.float32, device=DEVICE)
+        # The picture doesn't say how deep it goes, so only what is level with the mark counts.
+        level = (depth - look(middle[None], width)[1]).abs() < 2 / FINE
+        new = middles[drawn & level & (((middles - middle) ** 2).sum(1) < (2 * radius) ** 2)]
+        if len(new):
+            low, high = torch.minimum(low, new.amin(0)), torch.maximum(high, new.amax(0))
+    # Pixels and cells are about this coarse.
+    if max(-low.min(), high.max()) < .5 + 2 / FINE:
+        return 1., torch.zeros(3, device=DEVICE)
+    size = min(1., .98 / float((high - low).max()))
+    return size, -size * (low + high) / 2
+
+
+def reached(marks, look, before, after, points, normals, size=1., shift=0.):
+    """Which cells of the unit cube change, when the mesh lies in it as room_for() says: those in the marks, and what the
+    painter drew past them, pixels that changed and hang together with them. That goes up to twice as far out as a mark,
+    and no deeper than it, since the picture doesn't say how deep. Into a body it goes half as deep, or a mark on the
+    back would change the front too, and the picture says nothing about what it hides. points and normals are the surface
+    of the mesh."""
+    width = 256
+    was, now = (cv2.GaussianBlur(np.asarray(cutout.resize((width, width), Image.Resampling.BOX), np.float32) / 255, (0, 0), 1)
                 for cutout in (before, after))
     # Colors count only where there is something.
     changed = np.abs(was[:, :, :3] * was[:, :, 3:] - now[:, :, :3] * now[:, :, 3:]).max(2) > .15
     # Dark iron on dark wood hardly differs in places.
     changed = cv2.dilate(cv2.morphologyEx(changed.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8)), np.ones((3, 3), np.uint8))
-    tint = tint_of(marks, look, size)
+    tint = tint_of(marks, look, width)
     _, parts = cv2.connectedComponents(changed | tint)
     connected = torch.tensor(np.isin(parts, np.unique(parts[tint > 0])), device=DEVICE)
-    middles = cells(FINE).reshape(-1, 3)
-    pixels, depth = look(middles, size)
+    middles = (cells(FINE).reshape(-1, 3) - shift) / size
+    pixels, depth = look(middles, width)
     pixels = pixels.long()
-    shown = ((pixels >= 0) & (pixels < size)).all(1)
-    column, row = pixels.clamp(0, size - 1).T
-    behind = depth - side_view.nearest(*look(points, size), size)[row, column]
+    shown = ((pixels >= 0) & (pixels < width)).all(1)
+    column, row = pixels.clamp(0, width - 1).T
+    behind = depth - side_view.nearest(*look(points, width), width)[row, column]
     drawn = shown & connected[row, column]
     place = torch.zeros(len(middles), dtype=torch.bool, device=DEVICE)
     for *middle, radius in marks:
         middle = torch.tensor(middle, dtype=torch.float32, device=DEVICE)
         away = ((middles - middle) ** 2).sum(1)
-        level = (depth - look(middle[None], size)[1]).abs() < radius
+        level = (depth - look(middle[None], width)[1]).abs() < radius
         shallow = (middles - middle) @ outward(middle, radius, look, points, normals) > -radius / 2
         place |= shallow & ((away < radius ** 2) | drawn & level & (behind < radius / 2) & (away < (2 * radius) ** 2))
     return place.reshape((FINE,) * 3)
+
+
+def border_for(marks, look):
+    """How wide a border a picture needs, in shares of its width, for what is new to reach twice as far out as the marks."""
+    ball = F.normalize(torch.randn(2000, 3, generator=torch.Generator().manual_seed(0)), dim=1).to(DEVICE)
+    ends = torch.cat([look(torch.tensor(middle, dtype=torch.float32, device=DEVICE) + ball * 2 * radius, 1)[0] for *middle, radius in marks])
+    return max(0., float(-ends.min()), float(ends.max()) - 1)
+
+
+def with_border(picture, border):
+    """As large as before, with everything on it smaller."""
+    edge = round(border * picture.width)
+    # What is at the edge goes on, so a backdrop that isn't one plain color shows no frame.
+    wider = cv2.copyMakeBorder(np.asarray(picture), edge, edge, edge, edge, cv2.BORDER_REPLICATE)
+    return Image.fromarray(wider).resize(picture.size, Image.Resampling.LANCZOS)
 
 
 def head_marked(stem, marks):
@@ -261,9 +304,9 @@ def head_marked(stem, marks):
         return "head_coords" in grid and bool(full_color.on_head(np.asarray(marks)[:, :3], grid).any())
 
 
-def show(cutout, stem, marks, picture, out):
+def show(cutout, stem, marks, picture, out, close_up):
     cutout = Image.open(cutout)
-    look = Look(cutout, stem)
+    look, view = Look(cutout, stem), None
     marks, picture = turned(marks), Image.open(picture).convert("RGB")
     marked = torch.zeros(len(look.points), dtype=torch.bool, device=DEVICE)
     for *middle, radius in marks:
@@ -277,11 +320,16 @@ def show(cutout, stem, marks, picture, out):
         view = side_view.best_view(look.points, look.normals, marked)
         if not view:
             raise SystemExit("Nothing shows the marked spot from outside, so it can't be changed there.")
-        was = side_view.render(look.points, look.faces, look.colors, view)
-        was.save(out.with_name(out.name.replace("-marked", "-was")))
-        picture = side_view.on_grey(was)
+        cutout = side_view.render(look.points, look.faces, look.colors, view)
+        picture = side_view.on_grey(cutout)
+        look = Look(cutout, stem, view)
+    border = 0 if close_up and not view else border_for(marks, look)
+    if border:
+        cutout, picture = with_border(cutout, border), with_border(picture, border)
+        look.frame = (look.frame + [border, border, 0]) / (1 + 2 * border)
+    if view or border:
+        cutout.save(out.with_name(out.name.replace("-marked", "-was")))
         picture.save(out.with_name(out.name.replace("-marked", "-side")))
-        look = Look(was, stem, view)
         print(json.dumps({"view": view}))
     shown = np.asarray(picture, np.float32)
     tint = tint_of(marks, look, picture.width)[:, :, None] > 0
@@ -289,4 +337,4 @@ def show(cutout, stem, marks, picture, out):
 
 
 if __name__ == "__main__":
-    show(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), Path(sys.argv[5]))
+    show(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), Path(sys.argv[5]), "close-up" in sys.argv[6:])
