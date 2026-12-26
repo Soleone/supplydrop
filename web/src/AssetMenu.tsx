@@ -1,6 +1,15 @@
-import { Copy, ImageIcon, MessageSquareTextIcon, NotebookPen, Star, Tag } from "lucide-react";
+import {
+  AudioLines,
+  Copy,
+  ImageIcon,
+  MessageSquareTextIcon,
+  NotebookPen,
+  Star,
+  Tag,
+  Wrench,
+} from "lucide-react";
 import type { ReactElement } from "react";
-import { type Asset, SHOWCASE } from "@/api";
+import { type Asset, SHOWCASE, generatedMesh, generatedSound } from "@/api";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -20,6 +29,8 @@ export function AssetMenu({
   onTag,
   onLabel,
   onRegenerate,
+  onFix,
+  onMoreLike,
   children,
 }: {
   assets: Asset[];
@@ -31,9 +42,12 @@ export function AssetMenu({
   onTag: () => void;
   onLabel: () => void;
   onRegenerate: (what: Regenerated[]) => void;
+  onFix: (mesh: Asset) => void;
+  onMoreLike: (sound: Asset) => void;
   children: ReactElement;
 }) {
   const applies = (what: Regenerated) => stepsFor([what], assets).length > 0;
+  const only = assets.length === 1 ? assets[0] : undefined;
   return (
     <ContextMenu
       onOpenChange={(open, details) => {
@@ -81,6 +95,24 @@ export function AssetMenu({
               <ContextMenuItem inset onClick={() => onRegenerate(["preview", "description"])}>
                 Regenerate both
               </ContextMenuItem>
+            )}
+            {only && generatedMesh(only) && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem onClick={() => onFix(only)}>
+                  <Wrench />
+                  Fix or change it…
+                </ContextMenuItem>
+              </>
+            )}
+            {only && generatedSound(only) && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem onClick={() => onMoreLike(only)}>
+                  <AudioLines />
+                  Generate more like this…
+                </ContextMenuItem>
+              </>
             )}
           </>
         )}

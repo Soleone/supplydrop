@@ -45,6 +45,7 @@ import {
   lastMesh,
   loadCatalog,
   loadAsset,
+  loadLinks,
   loadPicks,
   changeProjects,
   loadProjects,
@@ -935,6 +936,15 @@ export function App() {
       refreshGenerated();
     },
   };
+  const fixMesh = async (asset: Asset) => {
+    try {
+      const { draft } = await loadLinks(asset);
+      if (draft) assetHandlers.onSteps(draft);
+      else setListed("The steps it was made in are no longer kept, so it can't be changed");
+    } catch (failed) {
+      setListed((failed as Error).message);
+    }
+  };
   const resultCount = `${page.results.length}${page.nextOffset ? "+" : ""} ${page.results.length === 1 && !page.nextOffset ? "asset" : "assets"}`;
   const reading = showProject && !inProject && !page.error;
   const place = activeGroup?.name ?? (showProject ? project : "");
@@ -1434,6 +1444,8 @@ export function App() {
             onTag={() => setTagging(true)}
             onLabel={() => (activeProject ? setLabeling(true) : setManaging(true))}
             onRegenerate={(what) => void regenerate(what)}
+            onFix={(mesh) => void fixMesh(mesh)}
+            onMoreLike={assetHandlers.onGenerate}
           >
             <main
               ref={cards}
