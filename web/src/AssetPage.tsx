@@ -18,6 +18,7 @@ import {
   SHOWCASE,
   changeDraft,
   changePicture,
+  changeSpots,
   fixMesh,
   createPart,
   deleteDraft,
@@ -144,6 +145,7 @@ export function AssetPage({
   // The spots marked on a mesh, with the take they are on.
   const [marked, setMarked] = useState<{ take: string; marks: Mark[] } | null>(null);
   const [markSize, setMarkSize] = useState(4);
+  const [spotMode, setSpotMode] = useState<SpotMode>("change");
   const step = chosen ?? working ?? reachedStep(draft);
   const steps = stepsOf(draft);
   const { llm } = draft.settings;
@@ -406,6 +408,7 @@ export function AssetPage({
                                 ? {
                                     marks,
                                     radius: markSize / 100,
+                                    room: spotMode === "change",
                                     onMark: (mark) =>
                                       setMarked({ take: current.id, marks: [...marks, mark] }),
                                   }
@@ -566,11 +569,11 @@ export function AssetPage({
                     setChosen("mesh");
                   }}
                 >
-                  Mark a bad spot
+                  Mark a spot
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Removes or smooths only that, such as a lump or a torn tip. Everything else stays
-                  as it is.
+                  Changes, removes or smooths only that: another lock on a chest, a lump, a torn
+                  tip. Everything else stays as it is.
                 </p>
               </div>
             )}
@@ -591,12 +594,16 @@ export function AssetPage({
               <TouchUp
                 marks={marks}
                 size={markSize}
+                mode={spotMode}
                 disabled={locked}
                 onSize={setMarkSize}
+                onMode={setSpotMode}
                 onMarks={(next) => setMarked(next && { take: current.id, marks: next })}
-                onSend={(mode) =>
+                onSend={(change) =>
                   void act(async () => {
-                    await touchMesh(draft.id, mode, marks!);
+                    await (spotMode === "change"
+                      ? changeSpots(draft.id, change, marks!)
+                      : touchMesh(draft.id, spotMode, marks!));
                     setChosen(null);
                   })
                 }
@@ -1101,29 +1108,46 @@ function FixForm({
   );
 }
 
-/** Marks spots on the mesh beside it, to remove or smooth only those. */
+type SpotMode = "change" | TouchMode;
+const spotActions: Record<SpotMode, { action: string; hint: string }> = {
+  change: {
+    action: "Change it",
+    hint: "Draws it into the picture, then rebuilds only what is inside the red balls and what it drew a little past them.",
+  },
+  remove: {
+    action: "Remove it",
+    hint: "Cuts out what is red and closes the hole. What it cuts loose goes too, so for a whole part, mark only where it is attached.",
+  },
+  smooth: { action: "Smooth it", hint: "Flattens bumps smaller than the mark." },
+};
+
+/** Marks spots on the mesh beside it, to change, remove or smooth only those. */
 function TouchUp({
   marks,
   size,
+  mode,
   disabled,
   onSize,
+  onMode,
   onMarks,
   onSend,
 }: {
   /** Undefined until the user wants to mark something. */
   marks?: Mark[];
   size: number;
+  mode: SpotMode;
   disabled: boolean;
   onSize: (size: number) => void;
+  onMode: (mode: SpotMode) => void;
   onMarks: (marks: Mark[] | null) => void;
-  onSend: (mode: TouchMode) => void;
+  onSend: (change: string) => void;
 }) {
-  const [mode, setMode] = useState<TouchMode>("remove");
+  const [text, setText] = useState("");
   if (!marks)
     return (
       <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
         <Button variant="outline" disabled={disabled} onClick={() => onMarks([])}>
-          Mark a bad spot
+          Mark a spot
         </Button>
       </div>
     );
@@ -1132,7 +1156,7 @@ function TouchUp({
       disabled={disabled}
       className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4"
     >
-      <p className="text-sm">Click the bad spot on the mesh. Drag to turn it, scroll to zoom.</p>
+      <p className="text-sm">Click the spot on the mesh. Drag to turn it, scroll to zoom.</p>
       <div className="flex items-center gap-3 text-sm">
         <span id="mark-size-label" className="font-medium">
           Size
@@ -1141,7 +1165,7 @@ function TouchUp({
           aria-labelledby="mark-size-label"
           className="flex-1"
           min={1}
-          max={15}
+          max={30}
           step={0.5}
           value={[size]}
           onValueChange={(next) => onSize([next].flat()[0])}
@@ -1150,20 +1174,33 @@ function TouchUp({
       <Segments
         label="What to do with it"
         items={[
+          { value: "change", label: "Change" },
           { value: "remove", label: "Remove" },
           { value: "smooth", label: "Smooth" },
         ]}
         value={mode}
-        onChange={setMode}
+        onChange={onMode}
       />
-      <p className="text-xs text-muted-foreground">
-        {mode === "remove"
-          ? "Cuts out what is red and closes the hole. What it cuts loose goes too, so for a whole part, mark only where it is attached."
-          : "Flattens bumps smaller than the mark."}
-      </p>
+      {mode === "change" && (
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span className="font-medium">What should be there</span>
+          <Textarea
+            rows={2}
+            maxLength={500}
+            value={text}
+            placeholder="A heavy iron ring instead of the hook"
+            onChange={(event) => setText(event.target.value)}
+          />
+        </label>
+      )}
+      <p className="text-xs text-muted-foreground">{spotActions[mode].hint}</p>
       <div className="flex gap-2">
-        <Button className="flex-1" disabled={!marks.length} onClick={() => onSend(mode)}>
-          {mode === "remove" ? "Remove it" : "Smooth it"}
+        <Button
+          className="flex-1"
+          disabled={!marks.length || (mode === "change" && !text.trim())}
+          onClick={() => onSend(text)}
+        >
+          {spotActions[mode].action}
         </Button>
         <Button
           variant="outline"

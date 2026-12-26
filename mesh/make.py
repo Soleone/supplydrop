@@ -430,6 +430,38 @@ def copy_mesh(source, target):
         shutil.copyfile(source.with_name(source.name + part), target.with_name(target.name + part))
 
 
+def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, marks, head):
+    """The mesh change_of with only the marked places made again, from a new picture. It keeps its head."""
+    triangles = triangles or KINDS[kind]["tris"]
+    check_triangles(kind, triangles)
+    loaded.load("trellis2")
+    step("Rebuilding the marked spot")
+    grid = rebuild_grid(kind, triangles, build)
+    loaded.ask("trellis2", change_of=change_of, was=was, marks=marks, image=cutout, out=stem, seed=seed, lows=[triangles],
+               low_resolution=grid, kind=kind)
+    if head is not None:
+        shutil.copytree(heads_of(change_of), heads_of(stem))
+        copy_mesh(stem, heads_of(stem) / "body")
+        change_head(kind, cutout, stem, triangles, build, stem, head)
+    else:
+        tell_mesh(stem, triangles)
+
+
+def show_place(cutout, stem, marks, picture, out, back):
+    free_gpu()
+    steps = stem.with_name(f"{stem.name}.steps.npz")
+    if not steps.exists():
+        # Before anything is drawn, since it can turn out not to work.
+        loaded.load("trellis2")
+        step("Making the mesh again to hold on to it")
+        loaded.ask("trellis2", steps_of=stem, image=cutout, back=back)
+        if not steps.exists():
+            raise ValueError("This mesh is from an older version and comes out different now, so its other parts wouldn't stay. "
+                             "Build another mesh from its picture and mark that one.")
+    step("Finding the spot in the picture")
+    run_in_trellis("one_place.py", cutout, stem, marks, picture, out)
+
+
 def change_head(kind, cutout, stem, triangles, build, head_of, head):
     triangles = triangles or KINDS[kind]["tris"]
     check_triangles(kind, triangles)
@@ -445,13 +477,18 @@ def change_head(kind, cutout, stem, triangles, build, head_of, head):
     tell_mesh(stem, triangles)
 
 
-def touch_up(stem, out, mode, marks):
-    free_gpu()
-    step({"remove": "Removing the marked spots", "smooth": "Smoothing the marked spots"}[mode])
-    made = subprocess.run([str(part) for part in (python_of(TRELLIS / "env"), HERE / "touch_up.py", f"{stem}.ply", f"{out}.ply", mode, marks)],
+def run_in_trellis(script, *args):
+    """Runs a script that ends with a sentence for the user when it can't do what was asked."""
+    made = subprocess.run([str(part) for part in (python_of(TRELLIS / "env"), HERE / script, *args)],
                           stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=subprocess.PIPE, text=True)
     if made.returncode:
         raise ValueError(made.stderr.strip().rsplit("\n", 1)[-1])
+
+
+def touch_up(stem, out, mode, marks):
+    free_gpu()
+    step({"remove": "Removing the marked spots", "smooth": "Smoothing the marked spots"}[mode])
+    run_in_trellis("touch_up.py", f"{stem}.ply", f"{out}.ply", mode, marks)
 
 
 def build_heads(kind, cutout, stem, seed, triangles, build):
@@ -825,6 +862,8 @@ def execute(argv):
         cut_out(args.image, args.out, args.skin_of)
     elif args.step == "mesh" and args.skin_of:
         build_skin(args.cutout, args.stem, args.seed, args.skin_of)
+    elif args.step == "mesh" and args.change_of:
+        change_place(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build, args.change_of, args.was, args.marks, args.head)
     elif args.step == "mesh" and args.head_of:
         change_head(args.kind, args.cutout, args.stem, args.triangles, args.build, args.head_of, args.head)
     elif args.step == "mesh" and args.heads:
@@ -835,6 +874,8 @@ def execute(argv):
         finish_mesh(args.kind, args.out, args.stem, args.image, args.cutout, args.size, args.triangles,
                     {"strength": args.glow, "colors": args.glow_colors} if args.glow else None, args.underside,
                     args.assembly, args.match, args.pivot, args.build, args.heads, args.parts)
+    elif args.step == "place":
+        show_place(args.cutout, args.stem, args.marks, args.picture, args.out, args.back)
     elif args.step == "touch":
         touch_up(args.stem, args.out, args.mode, args.marks)
     elif args.step == "preview":
@@ -899,7 +940,10 @@ p.add_argument("--back", type=Path)
 p.add_argument("--build", choices=("character", *HALF_HUMAN), help="what has a human half")
 p.add_argument("--heads", action="store_true", help="builds only the head, several times, for the mesh that is at the stem already")
 p.add_argument("--head-of", type=Path, help="an earlier mesh with --heads: this one gets the same body")
-p.add_argument("--head", type=int, help="with --head-of, which of the heads built for it to put on, from 0")
+p.add_argument("--head", type=int, help="with --head-of or --change-of, which of the heads built for it to put on, from 0")
+p.add_argument("--change-of", type=Path, help="an earlier TRELLIS.2 mesh in standard quality: only what --marks says is made from the cutout")
+p.add_argument("--was", type=Path, help="with --change-of, the cutout it was built from")
+p.add_argument("--marks", help="with --change-of, JSON, a list of [x, y, z, radius] in the coordinates of its .glb")
 p.add_argument("--skin-of", type=Path)
 p = sub.add_parser("finish")
 p.add_argument("kind", choices=KINDS)
@@ -918,6 +962,13 @@ p.add_argument("--assembly", choices=HUMAN_ASSEMBLIES, default="freeform")
 p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")
 p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how many heads a creature gets, copied from its own")
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
+p = sub.add_parser("place", help="tints the marked places of a mesh in the picture it was built from")
+p.add_argument("cutout", type=Path)
+p.add_argument("stem", type=Path)
+p.add_argument("marks", help="as for touch")
+p.add_argument("picture", type=Path)
+p.add_argument("out", type=Path)
+p.add_argument("--back", type=Path, help="the cutout from behind, if the mesh was built from one too")
 p = sub.add_parser("touch")
 p.add_argument("stem", type=Path)
 p.add_argument("out", type=Path)

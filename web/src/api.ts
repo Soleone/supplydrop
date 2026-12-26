@@ -516,6 +516,9 @@ export const fixMesh = (id: string, change: string) => draftAction({ action: "fi
 /** A ball over the picked mesh, in the coordinates of its file: x, y, z and radius. */
 export type Mark = [x: number, y: number, z: number, radius: number];
 export type TouchMode = "remove" | "smooth";
+/** Changes the picture and the picked mesh, both only at the marked spots, and builds it. */
+export const changeSpots = (id: string, change: string, marks: Mark[]) =>
+  draftAction({ action: "change", id, change, marks, auto: true });
 /** Removes or smooths marked spots of the picked mesh, as another take. */
 export const touchMesh = (id: string, mode: TouchMode, marks: Mark[]) =>
   draftAction({ action: "touch", id, mode, marks });

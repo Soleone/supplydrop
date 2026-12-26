@@ -294,10 +294,10 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // Gives each picture to onPicture as soon as it is drawn.
   async function drawLocally(job, directory, { model: painter, takes, seed = 0, ...asked }, onPicture) {
-    const { kind, over, original, build, parts = [], examples = [] } = asked;
+    const { kind, over, marked, original, build, parts = [], examples = [] } = asked;
     let drawn = 0;
     await make(job, ['images', kind, directory, pictureBrief({ ...asked, body: creatureBuilds[build] }), '--model', painter, '--takes', takes, '--seed', seed,
-      ...(build ? ['--build', build] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(over ? ['--over', over] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
+      ...(build ? ['--build', build] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(over ? ['--over', over, ...(marked ? ['--examples', marked] : [])] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
       ({ image }) => onPicture({ bytes: readFileSync(nativePath(image)), seed: seed + drawn++ }));
   }
 
@@ -357,7 +357,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       }, signalOf(job));
     };
     if (job.step !== 'save') {
-      const tools = { run, build, draw, drawBack, change: job.change, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
+      const tools = { run, build, draw, drawBack, change: job.change, marks: job.marks, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
       if (job.check && drafts.get(job.draft).settings.llm) await writeChecked(job, tools);
       else if (job.check && job.auto) await buildChecked(job, tools);
       else {
@@ -615,7 +615,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       await useGpu(job, () => runOnGpu(job, work), job.action === 'motion' ? 'kimodo' : undefined);
     } catch (error) {
       if (job.state !== 'stopping') job.error = error.message;
-      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, touch: job.touch, head: job.head } });
+      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, marks: job.marks, touch: job.touch, head: job.head } });
       // A job the server's end interrupts goes on from where it is.
       if (job.action === 'draft' && !closing.signal.aborted) backToFinished(job);
       if (job.motion && job.error) motions.note(job.motion, { error: job.error });
@@ -669,6 +669,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   const pictureSteps = (model, takes) => model === 'openai' ? [{ id: 'image 1', name: 'Draw with OpenAI', turn: 'image', time: 'image openai' }]
     : Array.from({ length: takes }, (_, i) => ({ id: `image ${i + 1}`, name: takes > 1 ? `Draw picture ${i + 1}` : 'Draw the picture', turn: 'image', time: `image ${model}`, model }));
   const backStep = model => ({ ...pictureSteps(model, 1)[0], id: 'back', name: 'Draw its back', turn: 'back' });
+  const placeStep = { id: 'place', name: 'Find the spot in the picture', turn: 'place', time: 'place' };
   const sizeStep = { id: 'size', name: 'Estimate the size', turn: 'size', time: 'size' };
   const checkStep = { id: 'check', name: 'Check the result', turn: 'check', time: 'check' };
   const previewStep = { id: 'preview', name: 'Pose the preview', turn: 'preview', time: 'preview' };
@@ -676,16 +677,19 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   const saveStep = kind => ({ id: 'save', name: 'Save to the pack', turn: 'save', time: `save ${kind}` });
 
   // What each step of a draft takes on this machine.
-  function madeBy(draft, { head } = {}) {
-    const { kind, size, skinOf, settings: { imageModel, takes, meshModel, quality, underside, assembly, back, pivot, llm } } = draft;
+  function madeBy(draft, { head, marks } = {}) {
+    const { kind, size, skinOf, pick, settings: { imageModel, takes, meshModel, quality, underside, assembly, back, pivot, llm } } = draft;
     if (llm) return { finish: () => [buildStep(draft), ...(draft.settings.check ? [checkStep] : [])] };
     const cutout = { id: 'cutout', name: 'Cut it out', turn: 'cutout', time: 'cutout' };
+    const place = marks || (pick.image && drafts.picked(draft, 'image').place);
     const sized = assembly === 'metahuman-garment' || (size && (kind !== 'prop' || pivot));
     return {
-      image: () => pictureSteps(imageModel, takes),
-      cutout: () => [cutout, ...(back && !skinOf && meshModelInfo[meshModel].back ? [backStep(imageModel), { ...cutout, name: 'Cut out its back' }] : [])],
+      place: () => [placeStep],
+      image: () => [...(marks ? [placeStep] : []), ...pictureSteps(imageModel, takes)],
+      cutout: () => [cutout, ...(back && !skinOf && !place && meshModelInfo[meshModel].back ? [backStep(imageModel), { ...cutout, name: 'Cut out its back' }] : [])],
       mesh: () => [skinOf ? { id: 'mesh', name: 'Paint the mesh', turn: 'mesh', time: 'skin', model: 'trellis2' }
         : head !== undefined ? { id: 'mesh', name: 'Put on another head', turn: 'mesh', time: 'head', model: 'trellis2' }
+        : place ? { id: 'mesh', name: 'Rebuild the marked spot', turn: 'mesh', time: 'mesh place', model: 'trellis2' }
         : { id: 'mesh', name: 'Build the mesh', turn: 'mesh', time: `mesh ${meshModel} ${quality}${headFrom(draft) ? ' heads' : ''}`, model: meshModel }],
       touch: () => [{ id: 'touch', name: 'Touch up the mesh', turn: 'mesh', time: 'touch' }],
       finish: () => [...(sized ? [] : [sizeStep]),
@@ -722,12 +726,12 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     return job;
   }
 
-  function startDraft(id, { step, auto, pack, change, touch, head }) {
+  function startDraft(id, { step, auto, pack, change, marks, touch, head }) {
     const missing = setup();
     if (missing) throw new Error(missing);
     const { prompt, kind, skinOf, settings, pick } = drafts.get(id);
     // A skin is painted over a shape that is known to be right.
-    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, touch, head, check: settings.check && !skinOf, prompt, kind });
+    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, marks, touch, head, check: settings.check && !skinOf, prompt, kind });
   }
 
   // Everything but the look comes from the mesh. A skin of a skin belongs to the same original.
@@ -742,6 +746,11 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       // Its colors are new, so the ones that glow have to be found again.
       glow: delivery.glow ? { strength: delivery.glow.strength } : undefined,
       skinOf: { master: original.master, name: original.name, prompt: original.prompt, pack } }, { original: inputs });
+  }
+
+  function checkMarks(marks) {
+    if (!Array.isArray(marks) || !marks.length || marks.length > 100
+      || !marks.every(mark => Array.isArray(mark) && mark.length === 4 && mark.every(Number.isFinite) && mark[3] > 0)) throw new Error('Mark 1 to 100 spots, each as x, y, z and radius');
   }
 
   // Everything the page and the CLI can do with an asset in progress.
@@ -787,7 +796,16 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     }
     if (action === 'change') {
       if (!drafts.get(id).pick.image) throw new Error('The image step comes first');
-      startDraft(id, { step: 'image', change: change.trim(), auto, pack });
+      if (marks !== undefined) {
+        // With marks, only those places of the mesh change with the picture.
+        const mesh = drafts.picked(drafts.get(id), 'mesh');
+        if (!mesh) throw new Error('The mesh comes first');
+        checkMarks(marks);
+        if (drafts.get(id).skinOf) throw new Error("A skin keeps the shape of its original");
+        if (mesh.model !== 'trellis2' || mesh.quality !== 'standard') throw new Error(`Only a mesh from ${meshModelInfo.trellis2.label} in standard quality can be changed in one place`);
+        if (mesh.touched) throw new Error('This mesh had spots removed or smoothed, which would come back. Pick the take before that, change it, and remove or smooth last');
+      }
+      startDraft(id, { step: 'image', change: change.trim(), marks, auto, pack });
       return drafts.get(id);
     }
     // The picture is right but the mesh isn't, so another one is built from it.
@@ -802,8 +820,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     if (action === 'touch') {
       if (!drafts.get(id).pick.mesh) throw new Error('The mesh comes first');
       if (!['remove', 'smooth'].includes(mode)) throw new Error('Choose what to do with the marked spots: remove or smooth');
-      if (!Array.isArray(marks) || !marks.length || marks.length > 100
-        || !marks.every(mark => Array.isArray(mark) && mark.length === 4 && mark.every(Number.isFinite) && mark[3] > 0)) throw new Error('Mark 1 to 100 spots, each as x, y, z and radius');
+      checkMarks(marks);
       startDraft(id, { step: 'mesh', touch: { mode, marks } });
       return drafts.get(id);
     }

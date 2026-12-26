@@ -52,6 +52,8 @@ export const halfHuman = ['centaur', 'naga', 'arachne', 'satyr', 'minotaur', 'we
 export const headFrom = ({ kind, skinOf, settings: { assembly, build, quality } }) => skinOf ? undefined
   : halfHuman.includes(build) ? (['minotaur', 'werewolf'].includes(build) ? undefined : build)
   : kind === 'character' && quality === 'standard' && !isGarment({ kind, assembly }) ? 'character' : undefined;
+// A mesh that got another of its heads shares everything else with the one the heads were built for.
+const bodyOf = ({ id, headOf }) => headOf ?? id;
 export const oneHeaded = ['spider', 'scorpion', 'crab', 'ant', 'beetle', 'wasp', 'dragonfly', 'moth', ...halfHuman];
 // The bodies whose skeleton and first animations come from the Khronos Fox, so they carry its credit.
 export const foxBodies = ['legs', 'hanging', 'heavy', 'griffin', 'pegasus', 'dragon', 'triceratops', 'stegosaurus', 'sauropod', 'hydra', 'centaur'];
@@ -215,7 +217,7 @@ export function draftStore(root) {
 
   // Each step makes its takes in the draft's folder with the tools the mesh queue lends it.
   const make = {
-    async image(draft, dir, { draw, wording, change }) {
+    async image(draft, dir, { run, draw, wording, change, marks }) {
       const { imageModel } = draft.settings;
       const takes = change ? 1 : draft.settings.takes;
       const before = change && picked(draft, 'image');
@@ -224,11 +226,17 @@ export function draftStore(root) {
       const effective = wording || (draft.direction?.effective ?? draft.prompt);
       mkdirSync(join(dir, 'image'), { recursive: true });
       const made = [];
+      const place = marks && { mesh: draft.pick.mesh, marks };
+      const marked = marks && join(dir, 'image', `${randomUUID()}-marked.png`);
+      if (marks) {
+        const { picture, back } = picked(draft, 'cutout');
+        await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked, ...(back ? ['--back', join(dir, back)] : [])]);
+      }
       // Each picture is kept as soon as it is there, so it can be looked at while the next one is drawn. The first is picked.
-      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: over && join(dir, over), part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
+      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
         const id = randomUUID();
         writeFileSync(join(dir, 'image', `${id}.png`), bytes);
-        const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), seed, picture: `image/${id}.png` };
+        const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed, picture: `image/${id}.png` };
         made.push(take);
         add(draft.id, 'image', [take], made[0].id);
       });
@@ -240,7 +248,8 @@ export function draftStore(root) {
       const take = { id, from: image.id, picture: `cutout/${id}.png` };
       await run(['cutout', join(dir, image.picture), join(dir, take.picture), ...skinArgs(draft, dir)]);
       const { back, imageModel, meshModel } = draft.settings;
-      if (!back || draft.skinOf || !meshModels[meshModel].back) return [take];
+      // A mesh that only changes in one place keeps the back it has.
+      if (!back || draft.skinOf || image.place || !meshModels[meshModel].back) return [take];
       const { bytes, warning } = await drawBack({ kind: draft.kind, over: join(dir, image.picture), model: imageModel });
       if (warning) return [{ ...take, warnings: [warning] }];
       const drawn = join(dir, 'image', `${id}-back.png`);
@@ -256,7 +265,7 @@ export function draftStore(root) {
         return [{ ...before, id, scene: `mesh/${id}.glb`, touched: [...touched, touch.mode], review: undefined }];
       }
       const cutout = picked(draft, 'cutout');
-      const { meshModel, triangles } = draft.settings;
+      const { triangles } = draft.settings;
       const closeUp = headFrom(draft);
       const warned = openEdges => openEdges > ragged(triangles) && { warnings: [`${openEdges.toLocaleString('en')} open edges. Look for holes and ragged rims.`] };
       if (head !== undefined) {
@@ -266,7 +275,11 @@ export function draftStore(root) {
           '--triangles', triangles, '--build', draft.settings.build ?? 'character', '--head-of', join(dir, 'mesh', body), '--head', head]);
         return [{ id, from: before.from, model: before.model, quality: before.quality, seed: before.seed, scene: `mesh/${id}.glb`, headOf: body, head, openEdges, ...warned(openEdges) }];
       }
-      const quality = draft.skinOf ? undefined : draft.settings.quality;
+      const { place } = picked(draft, 'image');
+      const before = place && draft.takes.mesh.find(({ id }) => id === place.mesh);
+      // Only a place of an earlier mesh changes, so the new one is made like that one.
+      const meshModel = before?.model ?? draft.settings.meshModel;
+      const quality = draft.skinOf ? undefined : before?.quality ?? draft.settings.quality;
       const same = draft.takes.mesh.filter(take => !take.touched && take.from === cutout.id && take.model === meshModel && take.quality === quality);
       const built = [];
       for (;;) {
@@ -275,15 +288,18 @@ export function draftStore(root) {
         const id = randomUUID();
         const started = Date.now();
         const [{ open_edges: openEdges } = {}] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', seed,
-          ...(draft.skinOf ? skinArgs(draft, dir) : ['--model', meshModel, '--quality', quality, '--triangles', triangles, ...(closeUp ? ['--build', closeUp] : []), ...(cutout.back && meshModels[meshModel].back ? ['--back', join(dir, cutout.back)] : [])])]);
+          ...(before ? ['--triangles', triangles, '--change-of', join(dir, 'mesh', bodyOf(before)), '--was', join(dir, draft.takes.cutout.find(({ id }) => id === before.from).picture), '--marks', JSON.stringify(place.marks),
+            ...(before.head === undefined ? [] : ['--build', closeUp, '--head', before.head])]
+            : draft.skinOf ? skinArgs(draft, dir) : ['--model', meshModel, '--quality', quality, '--triangles', triangles, ...(closeUp ? ['--build', closeUp] : []), ...(cutout.back && meshModels[meshModel].back ? ['--back', join(dir, cutout.back)] : [])])]);
         const holes = warned(openEdges);
         built.push({ id, from: cutout.id, model: meshModel, quality, seed, seconds: (Date.now() - started) / 1000, scene: `mesh/${id}.glb`,
-          openEdges, ...holes });
-        // Nobody looks at it before the game mesh, so the most closed of a few goes on.
-        if (!through || !holes || built.length === mostBuilds) break;
+          openEdges, ...(before && { placeOf: before.id, ...(before.head !== undefined && { head: before.head, headChoices }) }), ...holes });
+        // Nobody looks at it before the game mesh, so the most closed of a few goes on. Where only a place changes, most
+        // holes are in what stays.
+        if (!through || before || !holes || built.length === mostBuilds) break;
       }
       built.sort((a, b) => a.openEdges - b.openEdges);
-      if (closeUp) {
+      if (closeUp && !before) {
         const { warnings, ...best } = built[0];
         const started = Date.now();
         const [{ open_edges: openEdges, head }] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', best.id), '--seed', best.seed,

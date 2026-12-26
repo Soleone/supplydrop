@@ -354,6 +354,48 @@ test('generate.touch: marked spots are removed or smoothed as another mesh, whic
   }
 });
 
+test('generate.spot: a marked spot changes in the picture and in the mesh, and the mesh before stays', async t => {
+  const { meshes, pack } = fixture(t);
+  const asset = () => meshes.drafts().drafts[0];
+  const { id } = await meshes.draft({ ...lid, check: false, auto: true, pack: pack.pack });
+  await meshes.wait();
+  const { pick: finished } = asset();
+  const marks = [[0.1, 0.2, 0.3, 0.05]];
+  await assert.rejects(meshes.draft({ action: 'change', id, change: 'a brass lock', marks: [] }), /Mark 1 to 100/);
+
+  await meshes.draft({ action: 'change', id, change: 'a brass lock', marks, auto: true });
+  assert.deepEqual(meshes.list().jobs[0].steps.map(({ id }) => id).filter(id => !id.startsWith('load')), ['place', 'image 1', 'cutout', 'mesh', 'finish']);
+  await meshes.wait();
+  let { error, takes, pick } = asset();
+  assert.equal(error, undefined);
+  assert.deepEqual([takes.image.at(-1).changes, takes.image.at(-1).place], [['a brass lock'], { mesh: finished.mesh, marks }]);
+  assert.deepEqual([takes.mesh.length, takes.mesh[1].placeOf, takes.mesh[1].from], [2, finished.mesh, pick.cutout]);
+  assert.deepEqual([pick.mesh, pick.finish], [takes.mesh[1].id, takes.finish[1].id]);
+  assert.ok(meshes.list().jobs[0].steps.every(({ endedAt }) => endedAt), 'nothing it planned is left over');
+
+  // Another mesh from that picture holds on to the same one, and a change of the whole picture lets go of it.
+  await meshes.draft({ action: 'run', id, step: 'mesh' });
+  await meshes.wait();
+  assert.equal(asset().takes.mesh[2].placeOf, finished.mesh);
+  await meshes.draft({ action: 'change', id, change: 'all in silver', auto: true });
+  await meshes.wait();
+  assert.equal(asset().takes.mesh[3].placeOf, undefined);
+
+  // A spot the picture doesn't show leaves what there was, and trying again does the same.
+  ({ pick } = asset());
+  for (const input of [{ action: 'change', change: 'a hinge', marks: [[0, 0, 0, 9]], auto: true }, { action: 'retry' }]) {
+    await meshes.draft({ ...input, id });
+    await meshes.wait();
+    assert.match(asset().error.message, /doesn't show the marked spot/);
+    assert.deepEqual(asset().pick, pick);
+  }
+
+  // What was removed would come back.
+  await meshes.draft({ action: 'touch', id, mode: 'remove', marks });
+  await meshes.wait();
+  await assert.rejects(meshes.draft({ action: 'change', id, change: 'a brass lock', marks }), /removed or smoothed/);
+});
+
 test('generate.part: a part of a picture becomes an asset of its own, in the size and style of the whole', async t => {
   const { directory, meshes } = fixture(t);
   await fakeCodex(t, directory);

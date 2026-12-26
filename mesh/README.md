@@ -81,6 +81,12 @@ Textures don't come from the vertices: `<take>.grid.npz` keeps the mesh model's 
 times more detail. `cleanup.py` bakes where on the surface every texel lies, and `full_color.py` reads the grid there.
 Meshes made before it was kept still bake from their vertices.
 
+`<take>.steps.npz` keeps what each of TRELLIS.2's steps ended in. With it `one_place.py` changes one place of a mesh from a
+changed picture: after every sampling step it puts all cells outside the marked balls back to what they were, so only
+the place is made up, and it fits what is around it. Without that, a new picture gives a new mesh everywhere, even with the same seed:
+a post came out turned by 90 degrees. A take from before the file was kept is made again first, from its cutout and seed.
+Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_place_test.py`.
+
 `cleanup.py --occlusion` also bakes ambient occlusion, which `make.py` always asks for. It goes in the red of the packed
 texture. FBX has no slot for that one, so it travels in the roughness slot and the importer finds it by its name.
 `--pivot hangs|wall|door|lid` moves the origin from the base to where a game holds the prop (`PIVOTS` in `cleanup.py`).

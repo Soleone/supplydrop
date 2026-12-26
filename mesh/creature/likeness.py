@@ -17,15 +17,20 @@ SIZE = 768
 TINT, LIGHT = .0025, .0095
 
 
-def seen(points, colors, view, size):
-    """What a camera at yaw, pitch and nearness sees of the points, framed like the mesh models frame a picture: they
-    fill it. Colors from 0 to 1, and which pixels are covered."""
+def project(points, view):
+    """Where a camera at yaw, pitch and nearness sees the points, across and down, and how far away each is."""
     yaw, pitch, near = view
     right = np.array([np.cos(yaw), np.sin(yaw), 0])
     away = np.array([-np.sin(yaw) * np.cos(pitch), np.cos(yaw) * np.cos(pitch), -np.sin(pitch)])
     right, up, away = torch.tensor(np.stack([right, np.cross(right, away), away]), dtype=torch.float32, device=points.device)
     depth = points @ away
-    across = torch.stack([points @ right, -(points @ up)], 1) / (1 + near * depth)[:, None]
+    return torch.stack([points @ right, -(points @ up)], 1) / (1 + near * depth)[:, None], depth
+
+
+def seen(points, colors, view, size):
+    """What a camera sees of the points, framed like the mesh models frame a picture: they fill it. Colors from 0 to 1,
+    and which pixels are covered."""
+    across, depth = project(points, view)
     low, high = across.min(0).values, across.max(0).values
     column, row = (((across - (low + high) / 2) / (high - low).max() + .5) * (size - 1)).long().clamp(0, size - 2).T
     # Two pixels wide, so that nothing behind shines through.

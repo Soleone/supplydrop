@@ -19,7 +19,13 @@ import { Fit, Studio } from "@/viewers/ModelView";
 import { WebGLContextGuard } from "@/viewers/ViewerErrorBoundary";
 
 /** While this is set, a click on the mesh marks a spot. */
-export type Marking = { marks: Mark[]; radius: number; onMark: (mark: Mark) => void };
+export type Marking = {
+  marks: Mark[];
+  radius: number;
+  /** Shows the marks as balls, for something new that has to fit in them. */
+  room: boolean;
+  onMark: (mark: Mark) => void;
+};
 const markColor = new Color("red");
 const activeTakes = new Map<string, number>();
 
@@ -145,14 +151,22 @@ function Take({
           marking.onMark([point.x, point.y, point.z, marking.radius]);
         }}
       />
-      {pointer && (
-        // It must not be what the pointer hits.
-        <mesh position={pointer} raycast={() => null}>
-          <sphereGeometry args={[marking.radius, 32, 16]} />
-          <meshBasicMaterial color={markColor} transparent opacity={0.3} depthWrite={false} />
-        </mesh>
-      )}
+      {pointer && <Ball position={pointer.toArray()} radius={marking.radius} />}
+      {marking.room &&
+        marking.marks.map(([x, y, z, radius], i) => (
+          <Ball key={i} position={[x, y, z]} radius={radius} />
+        ))}
     </>
+  );
+}
+
+/** Never what the pointer hits, so the mesh behind it can be marked. */
+function Ball({ position, radius }: { position: [number, number, number]; radius: number }) {
+  return (
+    <mesh position={position} raycast={() => null}>
+      <sphereGeometry args={[radius, 32, 16]} />
+      <meshBasicMaterial color={markColor} transparent opacity={0.3} depthWrite={false} />
+    </mesh>
   );
 }
 

@@ -72,12 +72,20 @@ async function execute([step, kind, out, ...rest]) {
       process.env.FAKE_OPEN_EDGES = later.join();
       openEdges[stem] = Number(next);
     }
+    const change = rest.indexOf('--change-of');
+    if (change > 0) { readFileSync(`${rest[change + 1]}.glb`); readFileSync(rest[rest.indexOf('--was') + 1]); }
     const after = name => rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined;
     if (rest.includes('--heads')) {
       mkdirSync(`${stem}-heads`);
       for (const name of ['picture', 0, 1, 2, 3, 4, 5, 6, 7]) writeFileSync(join(`${stem}-heads`, `${name}.png`), await png('#c09070'));
     }
     return console.log(JSON.stringify({ open_edges: openEdges[stem], ...((after('--head') || rest.includes('--heads')) && { head: Number(after('--head') ?? 2) }) }));
+  }
+  if (step === 'place') {
+    const [marks, picture, marked] = rest;
+    for (const file of [kind, `${out}.glb`, picture]) readFileSync(file);
+    if (JSON.parse(marks)[0][3] === 9) throw new Error("The picture doesn't show the marked spot");
+    return writeFileSync(marked, await png('#ff0000'));
   }
   if (step === 'touch') {
     readFileSync(`${kind}.glb`);
@@ -88,6 +96,7 @@ async function execute([step, kind, out, ...rest]) {
   mkdirSync(out, { recursive: true });
   if (step === 'images') {
     const [description] = rest;
+    if (rest.includes('--examples')) readFileSync(rest[rest.indexOf('--examples') + 1]);
     if (rest.includes('--over')) { readFileSync(rest[rest.indexOf('--over') + 1]); console.log(`step: ${description}`); }
     if (/(^|into )wait\./.test(description)) { console.log('step: Waiting'); await new Promise(() => {}); }
     if (description.includes('tell.')) throw new Error(description);
