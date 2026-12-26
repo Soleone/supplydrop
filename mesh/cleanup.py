@@ -41,6 +41,7 @@ parser.add_argument("--rigged", action="store_true", help="it gets a skeleton: n
 parser.add_argument("--match", type=Path, help="cutout whose colors the mesh gets")
 parser.add_argument("--occlusion", action="store_true", help="bake ambient occlusion too")
 parser.add_argument("--pivot", choices=["stands", *PIVOTS], default="stands", help="how the prop is used, which decides its origin")
+parser.add_argument("--glassy", action="store_true", help="what the mesh model took for metal is smooth glass")
 parser.add_argument("--glow", type=float, default=0, help="strength of the glow, 0 for none")
 parser.add_argument("--glow-colors", nargs="+", help="colors of the parts that glow, else the brightest ones")
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
@@ -53,6 +54,12 @@ stats = {"input": str(args.input)}
 def timed(key):
     start = time.perf_counter()
     return lambda: stats.__setitem__(key, round(time.perf_counter() - start, 2))
+
+
+def as_glass(roughness, metallic):
+    """Mesh models take the glass of bottles for solid metal, and duller than it is. Changes both arrays."""
+    metal = metallic > .5
+    roughness[metal], metallic[metal] = .1, 0
 
 
 def tri_count(obj):
@@ -95,9 +102,12 @@ if args.input.suffix == ".ply" and material_path.exists():
     values = np.load(material_path)
     if values.shape != (len(high.data.vertices), len(channels)) or values.dtype != np.uint8:
         raise ValueError(f"{material_path} does not match {args.input}")
+    values = values.astype(np.float32) / 255
+    if args.glassy:
+        as_glass(*values.T)
     for channel, data in zip(channels, values.T):
         attr = high.data.attributes.new(channel, "FLOAT", "POINT")
-        attr.data.foreach_set("value", data.astype(np.float32) / 255)
+        attr.data.foreach_set("value", np.ascontiguousarray(data))
 # Where on the mesh model's own surface every point is, to read its color grid there. full_color.py tells
 # them from texels without a point by the distance it adds.
 grid_path = args.input.with_suffix(".grid.npz")
@@ -326,6 +336,8 @@ def bake_textures(low, size):
             values, spots = np.split(np.load(colors).reshape(size * size, -1), [-3], axis=1)
         if match:
             values[:, :3] = match_body(match, values[:, :3], spots)
+        if args.glassy:
+            as_glass(values[:, 3], values[:, 4])
         return values
 
     def paint_map(kind, values, opacity=1):

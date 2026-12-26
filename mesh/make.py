@@ -7,7 +7,7 @@ usage: python3 make.py images <kind> <out> <prompt> [--model flux2] [--takes 4] 
                                      [--back cutout] [--skin-of m] [--build naga|character [--heads]]
        python3 make.py finish <kind> <out> <mesh stem> <image> <cutout> [--size m] [--triangles n]
                                      [--glow strength [--glow-colors #40e0d0 ...]] [--underside "plain planks"] [--match]
-                                     [--pivot stands|hangs|wall|door|lid] [--build wolf]
+                                     [--glassy] [--pivot stands|hangs|wall|door|lid] [--build wolf]
        python3 make.py motion <out> <manny.glb> --prompt <text> [--duration 4] [--takes 3] [--loop] --seed n
        python3 make.py serve
 kind is prop, character or creature. Props and creatures need --size, the real length of their longest side in meters.
@@ -532,13 +532,15 @@ def paint_underside(mesh, look):
     run(*tool, "paint", mesh, folder / "painted-0.png")
 
 
-def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, pivot, animal, heads, parts):
+def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, glassy, pivot, animal, heads, parts):
     if assembly != "freeform" and kind != "character":
         raise ValueError("MetaHuman assembly only applies to characters")
+    if glassy and kind != "prop":
+        raise ValueError("Only props can be glass")
     if (kind == "creature") != bool(animal):
         raise ValueError("Creatures need --build, and only they have one")
     settings = dict(KINDS[kind], tris=triangles or KINDS[kind]["tris"], occlusion=True, glow=glow, assembly=assembly,
-                    match=match, pivot=pivot, build=animal, heads=heads, parts=parts, size=size)
+                    match=match, glassy=glassy, pivot=pivot, build=animal, heads=heads, parts=parts, size=size)
     check_triangles(kind, settings["tris"])
     measure = real_size(kind, size)
     free_gpu()
@@ -601,7 +603,7 @@ def replay(kind, out, archive, target, route):
         run(python_of(TRELLIS / "env"), HERE / "simplify.py", out / "mesh/winner.ply", target, grid, kind)
     settings = {"tris": target, "low_resolution": grid, "texture": recipe["texture"],
                 "occlusion": recipe.get("occlusion"), "glow": recipe.get("glow"),
-                "assembly": recipe.get("assembly", "freeform"), "match": recipe.get("match"),
+                "assembly": recipe.get("assembly", "freeform"), "match": recipe.get("match"), "glassy": recipe.get("glassy"),
                 "pivot": recipe.get("pivot", "stands"), "build": recipe.get("build"), "heads": recipe.get("heads", 1),
                 "parts": recipe.get("parts", []), "size": recipe.get("size")}
     cutout = out / "winner.png"
@@ -627,6 +629,8 @@ def clean(kind, out, take, cutout, measure, settings):
         options.append("--occlusion")
     if settings.get("match"):
         options += ["--match", cutout]
+    if settings.get("glassy"):
+        options.append("--glassy")
     options += ["--pivot", settings["pivot"]]
     if glow := settings.get("glow"):
         options += ["--glow", glow["strength"]]
@@ -874,7 +878,7 @@ def execute(argv):
     elif args.step == "finish":
         finish_mesh(args.kind, args.out, args.stem, args.image, args.cutout, args.size, args.triangles,
                     {"strength": args.glow, "colors": args.glow_colors} if args.glow else None, args.underside,
-                    args.assembly, args.match, args.pivot, args.build, args.heads, args.parts)
+                    args.assembly, args.match, args.glassy, args.pivot, args.build, args.heads, args.parts)
     elif args.step == "place":
         show_place(args.cutout, args.stem, args.marks, args.picture, args.out, args.close_up)
     elif args.step == "touch":
@@ -961,6 +965,7 @@ p.add_argument("--glow", type=float)
 p.add_argument("--glow-colors", nargs="+")
 p.add_argument("--underside", help="what it looks like from below, to paint it")
 p.add_argument("--match", action="store_true", help="give the mesh the colors of the cutout")
+p.add_argument("--glassy", action="store_true", help="what the mesh model took for metal is smooth glass")
 p.add_argument("--pivot", choices=["stands", "hangs", "wall", "door", "lid"], default="stands", help="how the prop is used, which decides its origin")
 p.add_argument("--assembly", choices=HUMAN_ASSEMBLIES, default="freeform")
 p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")

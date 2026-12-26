@@ -208,6 +208,7 @@ export function AssetPage({
       (form.underside ?? "") !== (current?.underside ?? "") ||
       (form.pivot ?? "stands") !== (current?.pivot ?? "stands") ||
       Boolean(form.match) !== Boolean(current?.match) ||
+      Boolean(form.glassy) !== Boolean(current?.glassy) ||
       form.build !== current?.build ||
       (form.heads ?? 1) !== (current?.heads ?? 1) ||
       (draft.kind === "character" &&
@@ -953,6 +954,21 @@ export function AssetPage({
                       Mesh models drift to darker and other colors. This corrects them.
                     </p>
                   </div>
+                  {draft.kind === "prop" && (
+                    <div className="flex flex-col gap-1.5 text-sm">
+                      <label className="flex items-center justify-between gap-2">
+                        <span className="font-medium">Glass instead of metal</span>
+                        <Switch
+                          checked={Boolean(form.glassy)}
+                          onCheckedChange={(glassy) => change({ glassy })}
+                        />
+                      </label>
+                      <p className="text-xs text-muted-foreground">
+                        For bottles and potions that look like metal. Real metal parts turn to glass
+                        too.
+                      </p>
+                    </div>
+                  )}
                   <GlowField
                     value={form.glow}
                     made={current}

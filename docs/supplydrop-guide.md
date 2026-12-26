@@ -85,7 +85,7 @@ Choose **Generate**, then **Prop**, **Character** or **Creature**, describe the 
 | Picture | Pick one of the pictures, change the description or style and draw more, or switch to another model. **Change this picture** redraws it with one thing changed, like "make the lid flatter". |
 | Cutout | Check that nothing is missing. Only this part becomes a mesh. |
 | Mesh | Turn it around. Build another take, or try the other mesh model on a difficult shape. |
-| Game mesh | Cleaned up, unwrapped and textured, rigged for characters, and rigged and animated for creatures. Change the triangles, size, underside, colors or glow without building the mesh again. Then choose a pack and **Save**, or **Save and add to project** to import it into your Unreal project right after. |
+| Game mesh | Cleaned up, unwrapped and textured, rigged for characters, and rigged and animated for creatures. Change the triangles, size, underside, colors, glass or glow without building the mesh again. Then choose a pack and **Save**, or **Save and add to project** to import it into your Unreal project right after. |
 
 It stops for you after Picture and Mesh. **Go on without stopping**, or **Build it in one go** in the form, goes straight to the game mesh and waits there for you to save it. If the mesh has holes it builds up to three and goes on with the most closed one. Every take is kept: picking an earlier one brings back what was made from it, and only steps without a result run again. Assets wait in the list until you delete them, also after a restart, under `generated.drafts` beside `generated` (about 100 to 200 MB each). Deleting one leaves saved meshes alone.
 
@@ -165,6 +165,7 @@ supplydrop draft set <id> --glow 3 && supplydrop draft run <id> --step finish   
 supplydrop draft set <id> --glow 3 --glow-colors '#41b4a8,#43cab9'                 # colors from the take's "palette"
 supplydrop draft set <id> --underside "plain weathered planks"                    # paints it; "" keeps the mesh model's guess
 supplydrop draft set <id> --match-colors off                                       # keeps the mesh model's own colors
+supplydrop draft set <id> --glass on      # for a bottle that looks like metal: all its metal becomes smooth glass
 supplydrop draft set <id> --back on                                                # draws it from behind too; on by default for characters
 supplydrop draft set <id> --size 0.8      # meters of the longest side, or a character's height; "auto" estimates it again
 supplydrop draft set <id> --pivot hangs   # or stands, wall, door, lid: where a prop's origin is

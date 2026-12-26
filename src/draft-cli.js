@@ -43,17 +43,18 @@ export async function motionCommand(args, defaultPort, api) {
 // supplydrop draft ...: the same steps as the Generate page, on the running server.
 export async function draftCommand(args, defaultPort, api) {
   const { values, positionals: [action = 'list', ...rest] } = parseArgs({ args, allowPositionals: true, options: {
-    ...Object.fromEntries(['server', 'kind', 'pack', 'size', 'style', 'image', 'reference', 'images', 'takes', 'mesh-model', 'llm', 'quality', 'triangles', 'step', 'prompt', 'glow', 'glow-colors', 'underside', 'build', 'heads', 'parts', 'skin-of', 'match-colors', 'back', 'pivot', 'project', 'persona']
+    ...Object.fromEntries(['server', 'kind', 'pack', 'size', 'style', 'image', 'reference', 'images', 'takes', 'mesh-model', 'llm', 'quality', 'triangles', 'step', 'prompt', 'glow', 'glow-colors', 'underside', 'build', 'heads', 'parts', 'skin-of', 'match-colors', 'glass', 'back', 'pivot', 'project', 'persona']
       .map(name => [name, { type: 'string' }])), auto: { type: 'boolean' }, unchecked: { type: 'boolean' } } });
   const port = number(values.server) ?? defaultPort;
   const settings = { kind: values.kind, size: values.size === 'auto' ? null : number(values.size), style: values.style, imageModel: values.images,
     takes: number(values.takes), meshModel: values['mesh-model'], llm: values.llm, quality: values.quality, triangles: number(values.triangles), underside: values.underside, pivot: values.pivot, build: values.build, heads: number(values.heads), parts: values.parts?.split(','),
     match: values['match-colors'] === undefined ? undefined : values['match-colors'] === 'on',
+    glassy: values.glass === undefined ? undefined : values.glass === 'on',
     back: values.back === undefined ? undefined : values.back === 'on',
     // 0 turns it off. Colors alone can't be changed, since the server takes the glow as one setting.
     glow: values.glow === undefined ? undefined : values.glow === '0' ? null : { strength: number(values.glow), colors: values['glow-colors']?.split(',') } };
   if (values['glow-colors'] && !settings.glow) throw new Error('--glow-colors needs --glow with its strength');
-  for (const name of ['match-colors', 'back']) if (!['on', 'off', undefined].includes(values[name])) throw new Error(`Use --${name} on or off`);
+  for (const name of ['match-colors', 'glass', 'back']) if (!['on', 'off', undefined].includes(values[name])) throw new Error(`Use --${name} on or off`);
   const post = async body => (await api(port, 'drafts', body)).draft;
 
   // Follows the steps until the asset waits for a pick, is finished or failed.

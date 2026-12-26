@@ -333,6 +333,8 @@ export type DraftTake = {
   pivot?: Pivot;
   /** It has the colors of its picture instead of the mesh model's. */
   match?: boolean;
+  /** What the mesh model took for metal is smooth glass. */
+  glassy?: boolean;
   assembly?: HumanAssembly;
   /** The animal a creature is built like. */
   build?: string;
@@ -395,6 +397,8 @@ type DraftSettings = {
   pivot?: Pivot;
   /** Correct its colors toward the picture. */
   match?: boolean;
+  /** Make what the mesh model took for metal smooth glass. */
+  glassy?: boolean;
   /** Draw the back of the picture too, for the mesh model. */
   back?: boolean;
   /** Have a vision model look at the pictures and the game mesh. */

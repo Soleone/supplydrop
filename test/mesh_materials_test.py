@@ -121,6 +121,37 @@ image = mesh.materials[0].node_tree.nodes["Principled BSDF"].inputs["Base Color"
 assert image.channels == 4 and min(image.pixels[3::4]) < .6
 ''', "--", root / "sphere_1000.fbx"], check=True)
 
+    def test_what_came_out_as_metal_can_be_smooth_glass(self):
+        blender = Path(os.environ["MESH_MODELS"]) / "blender"
+        cleanup = Path(__file__).resolve().parents[1] / "mesh" / "cleanup.py"
+        for grid in (True, False):
+            with self.subTest(grid=grid), TemporaryDirectory() as temp:
+                root = Path(temp)
+                # A metal bottle below, a rough cork on top.
+                sphere = trimesh.creation.icosphere(subdivisions=4)
+                sphere.visual.vertex_colors = [128, 128, 128, 255]
+                sphere.export(root / "sphere.ply")
+                cork = sphere.vertices[:, 2] > .3
+                np.save(root / "sphere.material.npy", np.where(cork[:, None], [230, 0], [85, 255]).astype(np.uint8))
+                if grid:
+                    cells = np.argwhere(np.ones((64, 64, 64), bool)).astype(np.uint16)
+                    values = np.where(cells[:, 2:] > 41, [90, 60, 30, 230, 0, 255], [90, 20, 120, 85, 255, 255]).astype(np.uint8)
+                    to_grid = np.diag([30., 30, 30, 1])
+                    to_grid[:3, 3] = 32
+                    np.savez(root / "sphere.grid.npz", coords=cells, values=values, to_grid=to_grid)
+                packed = {}
+                for name, options in (("plain", []), ("glassy", ["--glassy"])):
+                    subprocess.run([blender, "-b", "--python-exit-code", "1", "--python", cleanup, "--", root / "sphere.ply",
+                                    root / name, "--size", "1", "--texture", "256", "--tris", "1000", *options],
+                                   check=True, stdout=subprocess.DEVNULL)
+                    material = trimesh.load(root / name / "sphere_1000.glb", force="mesh", process=False).visual.material
+                    packed[name] = np.asarray(material.metallicRoughnessTexture)[:, :, 1:].astype(int)
+                bottle = packed["plain"][:, :, 1] > 250
+                cork = (packed["plain"][:, :, 1] < 5) & (packed["plain"][:, :, 0] > 225)
+                self.assertGreater(min(bottle.sum(), cork.sum()), 2000)
+                np.testing.assert_allclose(np.median(packed["glassy"][bottle], axis=0), [26, 0], atol=2)
+                np.testing.assert_allclose(np.median(packed["glassy"][cork], axis=0), [230, 0], atol=2)
+
     def test_size_is_the_longest_side_however_it_lies(self):
         blender = Path(os.environ["MESH_MODELS"]) / "blender"
         cleanup = Path(__file__).resolve().parents[1] / "mesh" / "cleanup.py"

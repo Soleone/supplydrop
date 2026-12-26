@@ -56,6 +56,22 @@ test('generate.steps: stop after the pictures and the mesh, keep every take, and
   assert.deepEqual(meshes.drafts().drafts.map(({ id }) => id), [next.id]);
 });
 
+test('generate.metal-glass: turning metal into glass only remakes the game mesh of a prop, and turning it off brings the first one back', async t => {
+  const { meshes } = fixture(t);
+  const { id } = await meshes.draft({ action: 'new', kind: 'prop', prompt: 'a potion', size: 0.15, imageModel: 'flux2', auto: true });
+  await meshes.wait();
+  const finish = async glassy => {
+    await meshes.draft({ action: 'set', id, glassy });
+    await meshes.draft({ action: 'run', id, step: 'finish' });
+    await meshes.wait();
+    const { takes, pick } = meshes.drafts().drafts.find(draft => draft.id === id);
+    return [takes.mesh.length, takes.finish.map(take => take.glassy), takes.finish.findIndex(take => take.id === pick.finish)];
+  };
+  assert.deepEqual(await finish(true), [1, [undefined, true], 1]);
+  assert.deepEqual(await finish(false), [1, [undefined, true], 0]);
+  await assert.rejects(meshes.draft({ action: 'new', kind: 'character', prompt: 'a knight', imageModel: 'flux2', glassy: true }), /Only props can be glass/);
+});
+
 test('generate.pictures: each picture can be seen while the next is drawn, and stays when the rest is stopped', async t => {
   const { meshes } = fixture(t);
   const { id } = await meshes.draft({ action: 'new', kind: 'prop', prompt: 'wait after one', size: 1, imageModel: 'flux2', takes: 3 });

@@ -106,6 +106,9 @@ Glass needs no option. The grid keeps TRELLIS.2's opacity, which is about .5 on 
 a blended material of their own. The FBX keeps one, and the importer makes its instance masked, with dithering. Characters
 stay solid, or their empty heads would show behind their glasses.
 
+TRELLIS.2 can also take a whole bottle for opaque, slightly dull metal. `make.py finish --glassy` turns everything over half
+metallic into nonmetal with a roughness of .1. It can't tell real metal apart, so it is for things without any.
+
 `make.py finish --match` gives the mesh the colors of its cutout (`tones.py`): it looks for the view where both
 overlap best and learns from there how far each color is off. Below 70% overlap only brightness and strength follow.
 Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_tones_test.py`.
