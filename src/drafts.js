@@ -53,7 +53,8 @@ export const medium = { prop: 'Prop', character: 'Character', creature: 'Creatur
 // wanted fixed in its earlier meshes.
 export function wanted({ kind, prompt, settings: { assembly, heads, build, parts = [] }, takes, pick }) {
   const { changes = [] } = takes.image.find(({ id }) => id === pick.image) ?? {};
-  const asked = parts.length ? `${prompt}. It has the body of a ${build} with ${parts.map(part => creatureParts[part].name).join(' and ')}` : prompt;
+  const tailed = parts.some(part => creatureParts[part].place === 'tail');
+  const asked = parts.length ? `${prompt}. It has the body of a ${build} with ${parts.map(part => creatureParts[part].name).join(' and ')}${tailed ? '. The ordinary tail it was born with may still hang down behind it in a picture: that one is cut off the mesh later, so leave it out when counting tails' : ''}` : prompt;
   const subject = isGarment({ kind, assembly }) ? `Only the outfit of this character, on a plain grey mannequin whose head and hands stay bare: ${prompt}`
     : heads > 1 ? `${asked}. Shown with one head: the other ${heads - 1} are added later`
     : halfHuman.includes(build) ? `${prompt}. Its hands are empty and nothing hangs on its back: weapons and bags are added later` : asked;

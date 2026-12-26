@@ -217,7 +217,7 @@ without its neck and wings, and `human.py` puts the rest on top, bull's head and
 Hybrids are one of `BUILDS` with `PARTS` of other animals. `pose.py` puts the grey picture they are painted over together from a
 body and those parts, so a new mix needs no new file. The whole hybrid is one mesh. Horns stay part of the head. Wings are
 replaced by `graft.py`, like a griffin's. `sting.py` cuts the tail off before the animal is rigged, leaving a stub, and puts it back
-at the end with six joints of its own. For `Sting`, or `TailBite` with a snake, it looks for the way over the animal that brings the tip farthest past its nose
+at the end with six joints of its own. FLUX often draws the tail the animal was born with as well, whatever the prompt says: that one is cut off too. For `Sting`, or `TailBite` with a snake, it looks for the way over the animal that brings the tip farthest past its nose
 without touching it. To add a part: draw it in `pose.py`, describe it in `creatureParts` in `src/openai-images.js`, name it in `PARTS`,
 and give it a step in `animate` if it moves by itself.
 

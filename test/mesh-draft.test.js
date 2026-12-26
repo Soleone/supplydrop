@@ -129,6 +129,8 @@ test('generate.hybrid: parts of other animals are drawn, rigged and kept with a 
   const asset = () => meshes.drafts().drafts.find(draft => draft.id === id);
   assert.equal(asset().error, undefined);
   assert.deepEqual(asset().takes.finish[0].parts, hybrid.parts);
+  // The game mesh loses the tail it was born with, so the check of its picture must not refuse that one.
+  assert.match(wanted(asset()), /leave it out when counting tails/);
   const saved = JSON.parse(readFileSync(join(packs.target(pack.pack).directory, `${asset().saved[0].path}.json`), 'utf8'));
   assert.deepEqual(saved.delivery.parts, hybrid.parts);
 

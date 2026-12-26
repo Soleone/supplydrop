@@ -36,15 +36,22 @@ def off(src, folder):
         raise Reject(reason)
     v = (v - (v.min(0) + v.max(0)) / 2) * SIZE / np.ptp(v, 0).max()
     v[:, 2] -= v[:, 2].min()
+    body.data.vertices.foreach_set('co', v.astype(np.float32).ravel())
     p = bridged(surface_points(v, f, 60000))
-    # The longest thing off the ground that stays thin, which a wing does not. The bulb of a sting is much thicker than its point.
-    lines = [(away, *follow(p, tip, away, np.inf)) for tip, away, _ in branches(p) if tip[2] > 0.35 * v[:, 2].max()]
-    if not lines:
-        raise Reject('This mesh has no raised tail')
-    away, line, thick, at = max(lines, key=lambda x: x[3][0])
-    # The tail it was born with, which was drawn beside the other. A hind foot is on the ground, a wing far to the side.
-    if any(tip[2] > 0.06 and tip[1] > line[0][1] and abs(tip[0] - line[0][0]) < 0.12 and long > 0.15 and np.linalg.norm(tip - line[-1]) > 0.1 for tip, _, long in branches(p)):
-        raise Reject('This mesh has a second tail')
+    away, line, thick, at = raised(p, v[:, 2].max())
+    back = unit(line[0][:2] - np.median(p, 0)[:2])
+    # An animal is often drawn with the tail it was born with as well. A hind foot is on the ground, a wing far to the side.
+    for tip, far, long in branches(p):
+        behind, aside = (tip - line[0])[:2] @ back, (tip - line[0])[:2] @ [-back[1], back[0]]
+        if tip[2] > 0.06 and behind > 0 and abs(aside) < 0.12 and long > 0.12 and np.linalg.norm(tip - line[-1]) > 0.1:
+            take_off(body, p, tip, far)
+            v, f = arrays(body)
+            if torn(v, f):
+                raise Reject('This mesh has a second tail')
+            p = bridged(surface_points(v, f, 60000))
+            away, line, thick, at = raised(p, v[:, 2].max())
+            print('took off a tail of', round(long, 3))
+            break
     # its first rings are still the back of the body
     k = np.argmax(thick <= 1.4 * np.median(thick))
     line, thick, at = line[k:], thick[k:], at[k:]
@@ -58,11 +65,29 @@ def off(src, folder):
     c = np.argmax(at < 0.88 * at[0])
     way = unit(line[c + 3] - line[c - 3])
     print('tail', at[0].round(3), 'thick', np.median(thick).round(3), 'cut at', line[c].round(3))
-    body.data.vertices.foreach_set('co', v.astype(np.float32).ravel())
     part(body, line[c], way, thick[c], away < at[c], p)
     v, _ = arrays(body)
     save(body, v, folder / 'beast.blend')
     np.savez(folder / 'part.npz', joints=line[ks], thick=thick[ks], top=at[ks], p=p, away=away)
+
+def raised(p, top):
+    """Its new tail: how far each point is from the tip, and the line through its middle."""
+    # The longest thing off the ground that stays thin, which a wing does not. The bulb of a sting is much thicker than its point.
+    lines = [(away, *follow(p, tip, away, np.inf)) for tip, away, _ in branches(p) if tip[2] > 0.35 * top]
+    if not lines:
+        raise Reject('This mesh has no raised tail')
+    return max(lines, key=lambda x: x[3][0])
+
+def take_off(body, p, tip, away):
+    """Cuts off what ends at that tip, close to the body, and closes the skin."""
+    line, thick, at = follow(p, tip, away, np.inf)
+    # up to where it gets much thicker
+    c = min(np.argmax(thick <= 1.5 * np.median(thick)) + 2, len(line) - 4)
+    way = unit(line[c + 3] - line[max(c - 3, 0)])
+    part(body, line[c], way, thick[c], away < at[c], p)
+    bpy.data.objects.remove(bpy.data.objects['Part'])
+    for name in ('was', 'lid'):
+        body.data.attributes.remove(body.data.attributes[name])
 
 def part(body, middle, way, thick, beyond, p):
     """Cuts the mesh across the tail. What is beyond that moves into an object of its own."""
