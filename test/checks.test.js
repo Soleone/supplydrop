@@ -24,4 +24,10 @@ test('generate.hands: of the pictures that passed, one with a wrong hand is refu
   shown.length = 0;
   assert.equal((await judgePictures(decide, { kind: 'creature', prompt: 'a wolf', build: 'wolf' }, pictures)).pick, 0);
   assert.deepEqual(shown, [3]);
+  shown.length = 0;
+  assert.equal((await judgePictures(decide, { kind: 'character', prompt: 'a mechanic' }, pictures)).pick, 2);
+  assert.deepEqual(shown, [3, 4]);
+  shown.length = 0;
+  assert.equal((await judgePictures(decide, { kind: 'character', prompt: 'a mechanic', assembly: 'metahuman-garment' }, pictures)).pick, 0);
+  assert.deepEqual(shown, [3]);
 });

@@ -36,8 +36,8 @@ const faults = {
 const posed = { prop: '', character: ' It is drawn on purpose with its arms held out and nothing in its hands, whatever pose or action the request asks for: animations do that later, so never reject it for its pose.',
   creature: ' It is drawn on purpose standing in one fixed pose with its legs apart and any wings spread, whatever pose or action the request asks for: animations fold the wings, open the mouth and lie it down later, so never reject it for its pose.' };
 
-// Where the hands are on the pose pictures of mesh/creature, as parts of their width and height.
-const handSpots = { centaur: [[.246, .414], [.743, .5]], naga: [[.083, .511], [.624, .697]], arachne: [[.146, .26], [.821, .34]] };
+// Where the hands are on the pose pictures of the mannequin and mesh/creature, as parts of their width and height.
+const handSpots = { character: [[.235, .46], [.765, .46]], centaur: [[.246, .414], [.743, .5]], naga: [[.083, .511], [.624, .697]], arachne: [[.146, .26], [.821, .34]] };
 
 // What is wrong with the hands of each picture, or undefined. In a whole picture a vision model sees five fingers on every
 // hand, so it is shown each one enlarged.
@@ -60,7 +60,7 @@ async function handFaults(decide, spots, pictures) {
 
 // Every picture gets its own verdict, so the others can be tried later without asking again. pick is an index into
 // verdicts or -1, and redraw is another wording to draw when none is usable.
-export async function judgePictures(decide, { kind, prompt, build }, pictures) {
+export async function judgePictures(decide, { kind, prompt, build, assembly }, pictures) {
   const answer = await decide(`These ${pictures.length} pictures were drawn for one game ${kind}: ${JSON.stringify(prompt)}. Each usable one is turned into a 3D mesh, so it has to show exactly the object asked for.${posed[kind]} Judge every picture, in order, by its 1-based number.
 First write in "shows" what is really there: name the object, and count its countable parts (legs, hooks, bars, wheels, limbs).${kind === 'creature' ? ' Count the tails by where they leave the body: one raised behind it and another hanging down behind its hind legs are two.' : ''}
 A picture is not usable when:
@@ -77,9 +77,10 @@ Shades, wear, ornament and small proportions don't matter. "reason" says in one 
   if (verdicts.some(verdict => !verdict) || !Number.isInteger(answer.pick) || (answer.pick && !verdicts[answer.pick - 1]?.usable)) throw new Error('Invalid picture check');
   let pick = answer.pick - 1;
   const usable = verdicts.filter(verdict => verdict.usable);
-  if (handSpots[build] && usable.length > 1) {
-    const faults = await handFaults(decide, handSpots[build], pictures.filter((_, i) => verdicts[i].usable));
-    // A creature with a wrong finger is better than none.
+  const spots = handSpots[build] ?? (kind === 'character' && assembly !== 'metahuman-garment' ? handSpots.character : undefined);
+  if (spots && usable.length > 1) {
+    const faults = await handFaults(decide, spots, pictures.filter((_, i) => verdicts[i].usable));
+    // A character or creature with a wrong finger is better than none.
     if (faults.includes(undefined)) {
       usable.forEach((verdict, i) => { if (faults[i]) Object.assign(verdict, { usable: false, reason: faults[i] }); });
       if (!verdicts[pick]?.usable) pick = verdicts.findIndex(verdict => verdict.usable);
