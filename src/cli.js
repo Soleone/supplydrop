@@ -189,8 +189,11 @@ async function serverJson(port, route, body, tries = 3) {
     if (body || tries === 1 || !(error.name === 'TimeoutError' || error.cause?.code === 'ECONNRESET' || error.cause?.code === 'UND_ERR_SOCKET')) throw error;
     return serverJson(port, route, body, tries - 1);
   }
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? `Server returned ${response.status}`);
+  const text = await response.text();
+  let result;
+  try { result = text ? JSON.parse(text) : {}; }
+  catch { throw new Error(response.ok ? `Expected Supplydrop JSON on port ${port}` : `Server returned ${response.status}`); }
+  if (!response.ok) throw new Error(result?.error ?? `Server returned ${response.status}`);
   return result;
 }
 
@@ -207,7 +210,10 @@ async function fetchServerAvailable(port) {
       throw new Error(`Could not check Supplydrop on port ${port}`, { cause: error });
     });
   if (!response) return false;
-  if (!response.ok || !Object.hasOwn(await response.json(), 'job')) throw new Error(`Expected Supplydrop on port ${port}`);
+  let body;
+  try { body = await response.json(); }
+  catch { throw new Error(`Expected Supplydrop on port ${port}`); }
+  if (!response.ok || !body || typeof body !== 'object' || !Object.hasOwn(body, 'job')) throw new Error(`Expected Supplydrop on port ${port}`);
   return true;
 }
 
@@ -416,10 +422,11 @@ async function main([command, ...args]) {
     if (action && !['load', 'unload'].includes(action)) {
       let models = action === 'list' ? (await serverJson(port, 'drafts')).models : (await serverJson(port, 'models', { action, id: name })).models;
       const named = () => Object.values(models).flat().find(({ id }) => id === name);
-      for (let last; action === 'install' && named().progress; await sleep(1000), models = (await serverJson(port, 'drafts')).models) {
+      if (name && !named()) throw new Error(`Unknown model: ${name}`);
+      for (let last; action === 'install' && named()?.progress; await sleep(1000), models = (await serverJson(port, 'drafts')).models) {
         if (named().progress !== last) console.error(last = named().progress);
       }
-      if (action === 'install' && !named().installed) process.exitCode = 1;
+      if (action === 'install' && !named()?.installed) process.exitCode = 1;
       console.log(JSON.stringify(name ? named() : models, null, 2));
       return;
     }
@@ -557,19 +564,31 @@ async function main([command, ...args]) {
     console.log(JSON.stringify({ url: `http://127.0.0.1:${port}/` }));
     let stopping = false;
     let reopening;
+    let reopenAgain = false;
     // Settings changed on the page take effect by opening the server anew, once nothing is running.
     function reopenWhenIdle() {
-      reopening ??= (async () => {
-        do await sleep(200); while (server.busy() && !stopping);
-        if (stopping) return;
-        reopening = undefined;
-        const config = readConfig(configFile());
-        const closed = new Promise(done => server.once('close', done));
-        await close(server);
-        server.closeAllConnections();
-        await closed;
-        applyToEnvironment(config);
-        server = await open(config, withSettings(given, config, options), port);
+      if (reopening) {
+        reopenAgain = true;
+        return;
+      }
+      reopening = (async () => {
+        try {
+          do {
+            reopenAgain = false;
+            do await sleep(200); while (server.busy() && !stopping);
+            if (stopping) return;
+            const config = readConfig(configFile());
+            const closed = new Promise(done => server.once('close', done));
+            await close(server);
+            server.closeAllConnections();
+            await closed;
+            if (stopping) return;
+            applyToEnvironment(config);
+            server = await open(config, withSettings(given, config, options), port);
+          } while (reopenAgain && !stopping);
+        } finally {
+          reopening = undefined;
+        }
       })().catch(error => {
         console.error(`supplydrop: could not apply the settings: ${error.message}`);
         process.exit(1);
@@ -578,14 +597,14 @@ async function main([command, ...args]) {
     const stop = () => {
       if (stopping) return;
       stopping = true;
-      void Promise.all([close(server), server.stopInstalling()]).finally(() => {
-        db.close();
-        process.exit();
+      void Promise.allSettled([close(server), server.stopInstalling()]).finally(() => {
+        try { db.close(); } catch { /* ignore */ }
+        process.exit(0);
       });
     };
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop);
     // The desktop parent closes its pipe even if Windows cannot deliver a signal.
-    if (process.env.SUPPLYDROP_DESKTOP === '1') process.stdin.on('end', stop).resume();
+    if (process.env.SUPPLYDROP_DESKTOP === '1') process.stdin.on('end', stop).on('close', stop).on('error', stop).resume();
     return;
   }
   try {

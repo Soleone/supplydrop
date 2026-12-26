@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import { defaultLlms, parseVision } from './labelers.js';
@@ -9,13 +10,17 @@ export const configFile = () => join(process.env.XDG_CONFIG_HOME || join(homedir
 export const settingFlags = { db: 'db', port: 'port', stageWorker: 'stage-worker', scratch: 'scratch', cache: 'cache', unrealExe: null, metahumanProject: null, audioModels: null, generatedSounds: null, generatePython: null, meshModels: null,
   vision: 'vision', llms: null, limits: null, editors: 'editors' };
 
+const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
 function check(config, file) {
+  if (!isPlainObject(config)) throw new Error(`${file} must hold a JSON object`);
   for (const [key, value] of Object.entries(config)) {
     if (!(key in settingFlags)) throw new Error(`Unknown setting ${key} in ${file}`);
     if (key === 'vision') {
       if (!Array.isArray(value) || !value.length) throw new Error(`vision in ${file} must list lanes like "codex:gpt-6-luna:medium"`);
       value.forEach(parseVision);
     } else if (key === 'llms') {
+      if (!isPlainObject(value)) throw new Error(`llms in ${file} must be an object`);
       for (const [role, specs] of Object.entries(value)) {
         if (!Object.hasOwn(defaultLlms, role) || !Array.isArray(specs) || !specs.length) {
           throw new Error(`llms in ${file} takes ${Object.keys(defaultLlms).join(' and ')}, each a list of models like "claude:claude-haiku-5-5:medium", the first choice first`);
@@ -23,7 +28,10 @@ function check(config, file) {
         specs.forEach(parseVision);
       }
     } else if (key === 'limits') {
-      for (const [provider, { windows, reserve, parallel, ...rest }] of Object.entries(value)) {
+      if (!isPlainObject(value)) throw new Error(`limits in ${file} must be an object`);
+      for (const [provider, entry] of Object.entries(value)) {
+        if (!isPlainObject(entry)) throw new Error(`limits.${provider} in ${file} must be an object`);
+        const { windows, reserve, parallel, ...rest } = entry;
         if (!['codex', 'claude'].includes(provider) || Object.keys(rest).length
           || (windows !== undefined && !(Number.isInteger(windows) && windows >= 1))
           || (reserve !== undefined && !(Number.isInteger(reserve) && reserve >= 0 && reserve < 100))
@@ -48,13 +56,37 @@ export function readConfig(file) {
   return config;
 }
 
-/** Changes some settings and keeps the others. null takes one out. */
-export function changeConfig(file, changes) {
+/** Validates prospective settings changes without touching disk. */
+export function previewConfig(file, changes) {
   const config = Object.fromEntries(Object.entries({ ...readConfig(file), ...changes }).filter(([, value]) => value !== null));
   check(config, file);
+  return config;
+}
+
+function replaceFile(part, target) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      renameSync(part, target);
+      return;
+    } catch (error) {
+      if (attempt === 4 || (error.code !== 'EPERM' && error.code !== 'EBUSY')) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (attempt + 1));
+    }
+  }
+}
+
+/** Changes some settings and keeps the others. null takes one out. */
+export function changeConfig(file, changes) {
+  const config = previewConfig(file, changes);
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(`${file}.part`, `${JSON.stringify(config, null, 2)}\n`);
-  renameSync(`${file}.part`, file);
+  const part = `${file}.${process.pid}.${randomUUID()}.part`;
+  try {
+    writeFileSync(part, `${JSON.stringify(config, null, 2)}\n`);
+    replaceFile(part, file);
+  } catch (error) {
+    rmSync(part, { force: true });
+    throw error;
+  }
   return config;
 }
 

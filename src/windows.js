@@ -22,13 +22,18 @@ export const workerCommand = (worker, args) => win32 && /\.m?js$/.test(worker) ?
 
 // npm installs a command on Windows as a .cmd file, which Node only starts through a shell, where a question's quotes and
 // line breaks don't survive. It just runs a script with Node, so this names that script. The same as in @soleone/agent-host.
-export function agentCommand(command, path = process.env.PATH, windows = win32) {
+export function agentCommand(command, path = process.env.PATH ?? process.env.Path ?? '', windows = win32) {
   if (!windows || /[\\/]/.test(command)) return [command];
-  for (const folder of path.split(delimiter)) {
+  for (const raw of String(path ?? '').split(delimiter)) {
+    const folder = raw.trim().replace(/^"(.*)"$/, '$1');
+    if (!folder) continue;
     if (existsSync(join(folder, `${command}.exe`))) return [join(folder, `${command}.exe`)];
     const shim = join(folder, `${command}.cmd`);
-    const script = existsSync(shim) && readFileSync(shim, 'utf8').match(/"%(?:~dp0|dp0%)\\([^"]+\.[cm]?js)"/)?.[1];
-    if (script) return [process.execPath, resolve(dirname(shim), script.replaceAll('\\', '/'))];
+    if (!existsSync(shim)) continue;
+    try {
+      const script = readFileSync(shim, 'utf8').match(/"%(?:~dp0|dp0%)\\([^"]+\.[cm]?js)"/)?.[1];
+      if (script) return [process.execPath, resolve(dirname(shim), script.replaceAll('\\', '/'))];
+    } catch { /* ignore unreadable shim */ }
   }
   return [command];
 }

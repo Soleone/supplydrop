@@ -53,7 +53,8 @@ export function importJob(db, embedder, settings) {
     if (!pages.size) return;
     const message = frame(event, data);
     for (const page of pages) {
-      if (!page.write(message)) page.destroy();
+      if (page.destroyed || page.writableEnded) { pages.delete(page); continue; }
+      try { page.write(message); } catch { pages.delete(page); }
     }
   };
   const snapshot = () => frame('snapshot', { job: view(), canStage: Boolean(settings.stage), describes: settings.visions.length > 0, log: logTail(`${settings.file}.queue.log`) });
@@ -64,7 +65,11 @@ export function importJob(db, embedder, settings) {
       settings.visions = visions;
       describing.abort();
       describing = new AbortController();
-      for (const page of pages) page.write(snapshot());
+      const message = snapshot();
+      for (const page of pages) {
+        if (page.destroyed || page.writableEnded) { pages.delete(page); continue; }
+        try { page.write(message); } catch { pages.delete(page); }
+      }
     },
     busy: () => Boolean(run && !run.endedAt),
     overview() {

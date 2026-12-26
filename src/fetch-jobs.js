@@ -13,7 +13,10 @@ export function fetchJobs(db, fetching) {
   function publish(job) {
     if (!pages.size) return;
     const message = frame('job', job);
-    for (const page of pages) if (!page.write(message)) page.destroy();
+    for (const page of pages) {
+      if (page.destroyed || page.writableEnded) { pages.delete(page); continue; }
+      try { page.write(message); } catch { pages.delete(page); }
+    }
   }
   return {
     list,
@@ -68,8 +71,12 @@ export function fetchJobs(db, fetching) {
     },
     follow(res) {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+      res.on('error', () => {});
       pages.add(res);
-      const heartbeat = setInterval(() => { if (!res.write(': heartbeat\n\n')) res.destroy(); }, 20_000).unref();
+      const heartbeat = setInterval(() => {
+        if (res.destroyed || res.writableEnded) return;
+        try { res.write(': heartbeat\n\n'); } catch { pages.delete(res); }
+      }, 20_000).unref();
       res.on('close', () => { pages.delete(res); clearInterval(heartbeat); });
       res.write(frame('snapshot', list()));
     },
