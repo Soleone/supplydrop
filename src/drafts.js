@@ -5,7 +5,7 @@ import { imageModels, meshModels } from './generation-models.js';
 import { pivots, validSize } from './checks.js';
 import { meshSizeCm } from './mesh-size.js';
 import { triangleLimits } from './mesh-master.js';
-import { defaultStyle, isGarment } from './openai-images.js';
+import { creatureParts, defaultStyle, isGarment } from './openai-images.js';
 import { approvedDirection } from './direction.js';
 
 // An asset on its way to a pack is a folder: draft.json and every take of every step. Each take names the take it was
@@ -28,6 +28,15 @@ const humanAssemblies = ['freeform', 'metahuman-garment'];
 // What a creature can be built like, and the body that goes with it: how it is drawn, rigged and animated.
 // mesh/make.py knows the proportions.
 export const creatureBuilds = { wolf: 'hanging', lion: 'hanging', bear: 'heavy', horse: 'hanging', deer: 'legs', bull: 'heavy', boar: 'heavy', badger: 'heavy', rat: 'legs', lizard: 'lizard', snake: 'snake', spider: 'spider', scorpion: 'scorpion', crab: 'crab', ant: 'ant', beetle: 'beetle', wasp: 'wasp', dragonfly: 'dragonfly', moth: 'moth', bird: 'bird', bat: 'bat', wyvern: 'wyvern', griffin: 'griffin', pegasus: 'pegasus', dragon: 'dragon', raptor: 'raptor', rex: 'rex', ostrich: 'ostrich', triceratops: 'triceratops', stegosaurus: 'stegosaurus', sauropod: 'sauropod', hydra: 'hydra', centaur: 'centaur', naga: 'naga', arachne: 'arachne' };
+// The bodies that can have parts of other animals. The rest have wings or moves of their own.
+export const partBodies = ['legs', 'hanging', 'heavy'];
+export const partNames = Object.keys(creatureParts);
+export function checkParts(build, parts) {
+  if (!Array.isArray(parts) || parts.some(part => !partNames.includes(part))) throw new Error(`Choose its parts: ${partNames.join(', ')}`);
+  if (parts.length && !partBodies.includes(creatureBuilds[build])) throw new Error(`Parts of other animals only fit a ${Object.keys(creatureBuilds).filter(name => partBodies.includes(creatureBuilds[name])).join(', ')}`);
+  if (new Set(parts.map(part => creatureParts[part].place)).size < parts.length) throw new Error('Choose one kind of wings, tail and horns');
+}
+const sameParts = (a = [], b = []) => [...a].sort().join() === [...b].sort().join();
 // A creature is drawn with one head. More are copied from it when the game mesh is made, which takes a neck.
 export const headCounts = [1, 2, 3, 5];
 export const halfHuman = ['centaur', 'naga', 'arachne'];
@@ -42,11 +51,12 @@ export const medium = { prop: 'Prop', character: 'Character', creature: 'Creatur
 
 // What an asset has to show: its description, what was changed about the picture it is built from, and what the user
 // wanted fixed in its earlier meshes.
-export function wanted({ kind, prompt, settings: { assembly, heads, build }, takes, pick }) {
+export function wanted({ kind, prompt, settings: { assembly, heads, build, parts = [] }, takes, pick }) {
   const { changes = [] } = takes.image.find(({ id }) => id === pick.image) ?? {};
+  const asked = parts.length ? `${prompt}. It has the body of a ${build} with ${parts.map(part => creatureParts[part].name).join(' and ')}` : prompt;
   const subject = isGarment({ kind, assembly }) ? `Only the outfit of this character, on a plain grey mannequin whose head and hands stay bare: ${prompt}`
-    : heads > 1 ? `${prompt}. Shown with one head: the other ${heads - 1} are added later`
-    : halfHuman.includes(build) ? `${prompt}. Its hands are empty and nothing hangs on its back: weapons and bags are added later` : prompt;
+    : heads > 1 ? `${asked}. Shown with one head: the other ${heads - 1} are added later`
+    : halfHuman.includes(build) ? `${prompt}. Its hands are empty and nothing hangs on its back: weapons and bags are added later` : asked;
   const fixes = takes.finish.filter(({ review }) => review?.fix).map(({ review }) => review.reason);
   return [subject, ...changes.map(change => `Changed afterwards: ${change}`), ...fixes.map(fix => `An earlier mesh was rejected for this, so it has to be right now: ${fix}`)].join('\n');
 }
@@ -72,13 +82,14 @@ function checked(draft) {
   if (settings.quality === 'draft' && !meshModels[settings.meshModel].rough) throw new Error(`${meshModels[settings.meshModel].label} has no rough detail. Choose Standard or another mesh model`);
   const [least, limit] = triangleLimits[kind];
   if (!Number.isInteger(settings.triangles) || settings.triangles < least || settings.triangles > limit) throw new Error(`Choose ${least} to ${limit} triangles`);
-  const { glow, underside, assembly, match, check, back, pivot, build, heads } = settings;
+  const { glow, underside, assembly, match, check, back, pivot, build, heads, parts } = settings;
   if (match !== undefined && typeof match !== 'boolean') throw new Error('Match the colors of the picture: true or false');
   if (check !== undefined && typeof check !== 'boolean') throw new Error('Check the results: true or false');
   if (back !== undefined && typeof back !== 'boolean') throw new Error('Draw the back too: true or false');
   if (kind === 'creature') oneOf('what the creature is built like', build, Object.keys(creatureBuilds));
   else if (build) throw new Error('Only creatures are built like an animal');
   if (heads !== undefined) oneOf('how many heads it has', heads, kind === 'creature' && !oneHeaded.includes(creatureBuilds[build]) ? headCounts : [1]);
+  if (parts !== undefined) checkParts(build, parts);
   if (assembly && (kind !== 'character' || !humanAssemblies.includes(assembly))) throw new Error(`Choose a character assembly: ${humanAssemblies.join(', ')}`);
   if (pivot) oneOf('a use', pivot, kind === 'prop' ? pivots : ['stands']);
   if (underside && (kind !== 'prop' || typeof underside !== 'string' || underside.length > 300)) throw new Error('Describe the underside of a prop in up to 300 characters');
@@ -98,15 +109,16 @@ function redirected({ direction, prompt: before }, prompt) {
   return { ...direction, raw: prompt, effective: prompt.trim() + direction.effective.slice(old.length) };
 }
 
-function withChanges(draft, { prompt, style, size, imageModel, takes, meshModel, quality, triangles, glow, underside, assembly, match, check, back, pivot, build, heads }) {
+function withChanges(draft, { prompt, style, size, imageModel, takes, meshModel, quality, triangles, glow, underside, assembly, match, check, back, pivot, build, heads, parts }) {
   const given = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
   // Another painter starts at its own number of pictures.
   if (imageModel && imageModel !== draft.settings.imageModel) takes ??= imageModels[imageModel]?.takes;
   if (build && draft.takes.image.length && creatureBuilds[build] !== creatureBuilds[draft.settings.build]) {
     throw new Error(`Its picture was drawn with the body of a ${draft.settings.build}. Make a new creature that is built like a ${build}`);
   }
+  if (parts && draft.takes.image.length && !sameParts(parts, draft.settings.parts)) throw new Error('Its picture was drawn with other parts. Make a new creature with these');
   return checked({ ...draft, ...given({ prompt, style: typeof style === 'string' ? style.trim() : style, size }), direction: redirected(draft, prompt),
-    settings: { ...draft.settings, ...given({ imageModel, takes, meshModel, quality, triangles, underside, assembly, match, check, back, pivot, build, heads,
+    settings: { ...draft.settings, ...given({ imageModel, takes, meshModel, quality, triangles, underside, assembly, match, check, back, pivot, build, heads, parts,
       glow: glow && { strength: glow.strength, colors: glow.colors } }) } });
 }
 
@@ -196,7 +208,7 @@ export function draftStore(root) {
       mkdirSync(join(dir, 'image'), { recursive: true });
       const made = [];
       // Each picture is kept as soon as it is there, so it can be looked at while the next one is drawn. The first is picked.
-      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, prompt: change || effective, over: over && join(dir, over), part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
+      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: over && join(dir, over), part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
         const id = randomUUID();
         writeFileSync(join(dir, 'image', `${id}.png`), bytes);
         const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), seed, picture: `image/${id}.png` };
@@ -265,7 +277,7 @@ export function draftStore(root) {
     },
     async finish(draft, dir, { run, estimateSize }) {
       const mesh = picked(draft, 'mesh');
-      const { triangles, glow, underside, assembly, match = false, build, heads = 1 } = draft.settings;
+      const { triangles, glow, underside, assembly, match = false, build, heads = 1, parts = [] } = draft.settings;
       const mode = draft.kind === 'character' ? (assembly || 'freeform') : undefined;
       let { size } = draft;
       let { pivot } = draft.settings;
@@ -289,12 +301,12 @@ export function draftStore(root) {
         join(dir, picked(draft, 'image').picture), join(dir, picked(draft, 'cutout').picture),
         ...(size ? ['--size', size] : []), '--pivot', pivot, '--triangles', triangles, ...(underside ? [`--underside=${underside}`] : []), ...(match ? ['--match'] : []),
         ...(mode && mode !== 'freeform' ? ['--assembly', mode] : []),
-        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []),
+        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []),
         ...(glow ? ['--glow', glow.strength, ...(glow.colors ? ['--glow-colors', ...glow.colors] : [])] : [])]);
       const inside = file => relative(dir, file).replaceAll('\\', '/');
       const files = Object.fromEntries(['glb', 'fbx', 'hands', 'preview', 'stats', 'rig', 'master'].flatMap(key => built[key] ? [[key, inside(built[key])]] : []));
       const textures = built.textures ? Object.fromEntries(Object.entries(built.textures).map(([k, v]) => [k, inside(v)])) : undefined;
-      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), clips: built.clips && Object.keys(built.clips), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview,
+      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), clips: built.clips && Object.keys(built.clips), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview,
         files, ...(textures && { textures }), warnings: built.delivery.warnings, built: { ...built, ...files, image: undefined } }];
     },
   };

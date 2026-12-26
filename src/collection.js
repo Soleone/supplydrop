@@ -116,7 +116,7 @@ export async function collection(args, root, defaultPort, api, readPicture, { de
       if (await find(item.draft)) {
         await post({ action: 'set', id: item.draft, imageModel, prompt: item.redraw || item.prompt });
         await post({ action: 'run', id: item.draft, step: 'image' });
-      } else await post({ action: 'new', id: item.draft, partOf: item.whole && await wholes.get(item.whole)(), kind, prompt: item.prompt, size: item.size, pivot: item.pivot, underside: item.underside, build: item.build, heads: item.heads, style: state.style, ...settings, imageModel, ...(item.glows && { glow: { strength: glowStrength } }) });
+      } else await post({ action: 'new', id: item.draft, partOf: item.whole && await wholes.get(item.whole)(), kind, prompt: item.prompt, size: item.size, pivot: item.pivot, underside: item.underside, build: item.build, heads: item.heads, parts: item.parts, style: state.style, ...settings, imageModel, ...(item.glows && { glow: { strength: glowStrength } }) });
       const { error } = await find(item.draft);
       if (error?.step !== 'image') { item.rounds = (item.rounds ?? 0) + 1; save(); return; }
       if (imageModel !== 'openai') throw new Error(error.message);

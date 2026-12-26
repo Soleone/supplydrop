@@ -118,6 +118,25 @@ test('generate.notify: once nothing is left to do, one note says how it all went
   assert.deepEqual(told, [{ title: '3 generation jobs are done', body: '1 saved to a pack, 1 ready to look at, 1 failed.' }, { title: 'Lamp', body: 'Ready to look at.' }]);
 });
 
+test('generate.hybrid: parts of other animals are drawn, rigged and kept with a creature', async t => {
+  const { meshes, pack, packs } = fixture(t);
+  const hybrid = { action: 'new', kind: 'creature', prompt: 'a manticore', size: 3, imageModel: 'flux2', build: 'lion', parts: ['scorpion-tail', 'goat-horns'] };
+  await assert.rejects(meshes.draft({ ...hybrid, parts: ['tentacles'] }), /Choose its parts/);
+  await assert.rejects(meshes.draft({ ...hybrid, parts: ['bat-wings', 'feathered-wings'] }), /one kind of wings/);
+  await assert.rejects(meshes.draft({ ...hybrid, build: 'spider' }), /only fit a wolf/);
+  const { id } = await meshes.draft({ ...hybrid, auto: true, pack: pack.pack });
+  await meshes.wait();
+  const asset = () => meshes.drafts().drafts.find(draft => draft.id === id);
+  assert.equal(asset().error, undefined);
+  assert.deepEqual(asset().takes.finish[0].parts, hybrid.parts);
+  const saved = JSON.parse(readFileSync(join(packs.target(pack.pack).directory, `${asset().saved[0].path}.json`), 'utf8'));
+  assert.deepEqual(saved.delivery.parts, hybrid.parts);
+
+  // The picture shows them, so they stay. The body can still become a similar one.
+  await assert.rejects(meshes.draft({ action: 'set', id, parts: [] }), /drawn with other parts/);
+  await meshes.draft({ action: 'set', id, build: 'horse', parts: hybrid.parts.toReversed() });
+});
+
 test('generate.creature: a creature is drawn over its own pose, rigged by its build, and saved with its clips', async t => {
   const { db, directory, meshes, pack, packs } = fixture(t);
   const creature = { kind: 'creature', prompt: 'a gaunt wolf', size: 1.6, imageModel: 'flux2' };

@@ -1,4 +1,4 @@
-"""Hand-keyed combat clips on the fitted rig: blender -b -P clips.py -- folder paws|hooves [kind]. Starts from the first idle frame, so every clip blends from idle.
+"""Hand-keyed combat clips on the fitted rig: blender -b -P clips.py -- folder paws|hooves [kind] [sting]. Starts from the first idle frame, so every clip blends from idle.
 Units: degrees, and hip heights for distances. Creature faces -Y. Pitch + is nose down, yaw + is to its left, roll + falls on its left side."""
 import sys, json, numpy as np
 from pathlib import Path
@@ -56,6 +56,10 @@ CLIPS={
   FR={0:(0,0,0),8:(0,0,0),13:(0,.02,.55),17:(0,-.2,1.12),21:(0,.0,1.0),25:(0,-.22,1.2),29:(0,-.06,.9),33:(0,-.05,.25),36:(0,0,0)}),
 }
 # Hooves can't swipe or pounce.
+# For an animal with the tail of a scorpion. It goes down in front, so that the sting has a way over its head.
+STING = dict(end=40, jaw={0:(0,0,0),10:(16,0,0),15:(26,0,0),22:(20,0,0),34:(0,0,0),40:(0,0,0)}, move={0:(0,0,0),10:(0,.10,-.10),15:(0,-.14,-.24),21:(0,-.12,-.23),40:(0,0,0)},
+  turn={0:(0,0,0),10:(-3,0,0),15:(17,0,0),21:(16,0,0),40:(0,0,0)}, neck={0:(0,0,0),10:(4,0,0),15:(38,0,0),21:(36,0,0),40:(0,0,0)}, head={0:(0,0,0),15:(-30,0,0),21:(-28,0,0),40:(0,0,0)},
+  FL={0:(0,0,0),9:(0,0,0),12:(.03,-.14,.10),14:(.06,-.28,0),28:(.06,-.28,0),32:(.03,-.12,.08),35:(0,0,0),40:(0,0,0)}, FR={0:(0,0,0),10:(0,0,0),13:(-.03,-.12,.08),15:(-.06,-.24,0),30:(-.06,-.24,0),34:(-.03,-.10,.07),37:(0,0,0),40:(0,0,0)})
 HOOVES = {
  'Kick':dict(end=30,
   move={0:(0,0,0),7:(0,-.10,-.06),12:(0,-.22,.02),15:(0,-.20,.04),21:(0,-.08,-.04),30:(0,0,0)},turn={0:(0,0,0),7:(-3,0,0),12:(18,0,0),15:(21,0,0),21:(5,0,0),30:(0,0,0)},
@@ -283,7 +287,7 @@ def anatomy(d):
         np.flatnonzero(w[:, [7, 8, 24, 10, 11, 25, 16, 17, 18, 20, 21, 22]].sum(1) > 0.5))
     return below, parts
 
-def main(folder, hooves, kind=None):
+def main(folder, hooves, sting, kind=None):
     d = np.load(folder / 'rigged.npz')
     base = np.load(folder / 'Idle.npz')['M'][0].astype(float)
     report = json.loads((folder / 'clips.json').read_text())
@@ -292,6 +296,8 @@ def main(folder, hooves, kind=None):
     if kind:
         keeps, adds = OWN[kind]
         clips = {k: clips[k] for k in keeps} | adds
+    if sting:
+        clips = clips | {'Sting': STING}
     if kind in TROTS:
         (folder / 'Trot.npz').replace(folder / 'Run.npz')
         report['Run'] = report.pop('Trot')
@@ -305,4 +311,4 @@ def main(folder, hooves, kind=None):
 
 if __name__ == '__main__':
     folder, feet, *kind = sys.argv[sys.argv.index('--') + 1:]
-    main(Path(folder), feet == 'hooves', *kind)
+    main(Path(folder), feet == 'hooves', 'sting' in kind, *(x for x in kind if x != 'sting'))

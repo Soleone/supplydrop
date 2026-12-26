@@ -15,6 +15,7 @@ import {
   createMotion,
   startSavedGeneration,
 } from "@/api";
+import { partLabel } from "@/mixes";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { type Library, type Medium, approved, resolveDirection, selected } from "@/direction";
@@ -35,6 +36,8 @@ export type Proposal = {
   pack?: string;
   /** The animal a creature is built like. */
   build?: string;
+  /** What it has from other animals. */
+  parts?: string[];
 };
 
 const types: Record<Proposal["type"], [LucideIcon, Medium]> = {
@@ -50,7 +53,17 @@ const takesOf = ({ type, takes }: Proposal) => takes ?? (type === "motion" ? 3 :
 const packName = (pack: string) => pack.split("/").at(-1);
 
 function details(item: Proposal) {
-  const { type, size, quality = "standard", auto, seconds, loop, pack, build } = item;
+  const {
+    type,
+    size,
+    quality = "standard",
+    auto,
+    seconds,
+    loop,
+    pack,
+    build,
+    parts: mixed = [],
+  } = item;
   const takes = takesOf(item);
   const parts =
     type === "motion" || type === "sound"
@@ -62,6 +75,8 @@ function details(item: Proposal) {
         ]
       : [
           build && `built like a ${build}`,
+          mixed.length > 0 &&
+            `with ${mixed.map((part) => partLabel(part).toLowerCase()).join(" and ")}`,
           `${quality} quality`,
           size && `${size} m`,
           auto ? "built in one go" : "stops for you to pick a picture",
@@ -81,6 +96,7 @@ export function startProposal(item: Proposal, library: Library, state: MeshSnaps
     loop,
     pack,
     build,
+    parts,
   } = item;
   const resolved = resolveDirection(library, types[type][1], prompt, []);
   const direction = resolved.layers.length ? approved(resolved) : undefined;
@@ -113,7 +129,7 @@ export function startProposal(item: Proposal, library: Library, state: MeshSnaps
     auto,
     direction,
     ...(type !== "character" && { size }),
-    ...(type === "creature" && { build, ...(build === "hydra" && { heads: 3 }) }),
+    ...(type === "creature" && { build, parts, ...(build === "hydra" && { heads: 3 }) }),
     ...(type === "character" && {
       assembly: (localStorage.getItem("humanAssembly") as HumanAssembly | null) ?? "freeform",
     }),

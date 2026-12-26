@@ -39,6 +39,7 @@ import {
 import { BuildField } from "@/BuildField";
 import { HeadChoices } from "@/HeadChoices";
 import { HeadsField } from "@/HeadsField";
+import { partLabel } from "@/mixes";
 import { CheckResult } from "@/CheckResult";
 import { Button } from "@/components/ui/button";
 import { DirectionProvenance } from "@/DirectionBar";
@@ -797,6 +798,12 @@ export function AssetPage({
                       value={form.build}
                       onChange={(build) => change({ build })}
                     />
+                  )}
+                  {form.parts && form.parts.length > 0 && (
+                    <span className="text-sm text-muted-foreground">
+                      With {form.parts.map((part) => partLabel(part).toLowerCase()).join(" and ")}{" "}
+                      from other animals
+                    </span>
                   )}
                   {form.build && !state.oneHeaded.includes(state.creatureBuilds[form.build]) && (
                     <HeadsField

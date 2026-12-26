@@ -93,6 +93,9 @@ BUILDS = {
 OWN_MOVES = ("triceratops", "stegosaurus", "sauropod", "hydra", "centaur")
 # Four-legged animals that can fly, and what their wings are made of.
 WINGS = {"griffin": "feathers", "pegasus": "feathers", "dragon": "skin"}
+# Parts of other animals that any of BUILDS can have. pose.py draws them.
+WING_PARTS = {"feathered-wings": "feathers", "bat-wings": "skin"}
+PARTS = ("scorpion-tail", "goat-horns", *WING_PARTS)
 # What stands on two legs beside its wings, and its teeth.
 FLYERS = {"bird": "beak", "bat": "fangs", "wyvern": "fangs"}
 # What runs on two legs, and its teeth.
@@ -310,10 +313,20 @@ def free_gpu():
         loaded.close()
 
 
-def images(kind, out, prompt, model, takes, seed, skin_of, over, examples, animal):
+def pose_of(animal, parts, out):
+    """The grey picture a creature is drawn over. One for a hybrid is put together first."""
+    if not parts:
+        return POSES.get(animal, POSES["legs"])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    blender("creature/pose.py", out, animal, *parts)
+    return out
+
+
+def images(kind, out, prompt, model, takes, seed, skin_of, over, examples, animal, parts):
     name = re.sub(r"[^a-z0-9]+", "-", prompt.lower())[:40].strip("-") or "asset"
-    figure = (animal if animal in POSES else "legs") if kind == "creature" else kind
-    with original(skin_of, "reference.png") if skin_of else nullcontext([over or POSES.get(figure)]) as [pose]:
+    if not over and not skin_of:
+        over = pose_of(animal, parts, out / "pose.png") if kind == "creature" else POSES.get(kind)
+    with original(skin_of, "reference.png") if skin_of else nullcontext([over]) as [pose]:
         drawn = set()
 
         def on_line(line):
@@ -447,13 +460,13 @@ def paint_underside(mesh, look):
     run(*tool, "paint", mesh, folder / "painted-0.png")
 
 
-def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, pivot, animal, heads):
+def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, pivot, animal, heads, parts):
     if assembly != "freeform" and kind != "character":
         raise ValueError("MetaHuman assembly only applies to characters")
     if (kind == "creature") != bool(animal):
         raise ValueError("Creatures need --build, and only they have one")
     settings = dict(KINDS[kind], tris=triangles or KINDS[kind]["tris"], occlusion=True, glow=glow, assembly=assembly,
-                    match=match, pivot=pivot, build=animal, heads=heads, size=size)
+                    match=match, pivot=pivot, build=animal, heads=heads, parts=parts, size=size)
     check_triangles(kind, settings["tris"])
     measure = real_size(kind, size)
     free_gpu()
@@ -517,7 +530,8 @@ def replay(kind, out, archive, target, route):
     settings = {"tris": target, "low_resolution": grid, "texture": recipe["texture"],
                 "occlusion": recipe.get("occlusion"), "glow": recipe.get("glow"),
                 "assembly": recipe.get("assembly", "freeform"), "match": recipe.get("match"),
-                "pivot": recipe.get("pivot", "stands"), "build": recipe.get("build"), "heads": recipe.get("heads", 1), "size": recipe.get("size")}
+                "pivot": recipe.get("pivot", "stands"), "build": recipe.get("build"), "heads": recipe.get("heads", 1),
+                "parts": recipe.get("parts", []), "size": recipe.get("size")}
     cutout = out / "winner.png"
     take = clean(kind, out, "winner", cutout, ("--height", recipe["height"]), settings)
     result = deliver(kind, out, "winner", take, cutout, settings, route)
@@ -553,7 +567,7 @@ def clean(kind, out, take, cutout, measure, settings):
     if kind == "prop":
         return {"open_edges": edges, "height": stats["height_m"]}
     if kind == "creature":
-        animate(folder / f"{take}_{tris}.glb", folder, settings["build"], settings["heads"], settings["size"])
+        animate(folder / f"{take}_{tris}.glb", folder, settings["build"], settings["heads"], settings["parts"], settings["size"])
         return {"open_edges": edges, "height": stats["height_m"]}
     assembly = settings.get("assembly", "freeform")
     step("Assembling the character" if assembly != "freeform" else "Rigging and checking the character")
@@ -571,7 +585,7 @@ def clean(kind, out, take, cutout, measure, settings):
             "max_stretch_mm": rig["max_stretch_mm"], "stretched_edges": rig["stretched_edges"]}
 
 
-def animate(mesh, folder, build, heads, size):
+def animate(mesh, folder, build, heads, parts, size):
     """Rigs a creature's mesh and gives it its clips, as rigged.* in folder. Its longest side becomes size meters."""
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
@@ -615,8 +629,16 @@ def animate(mesh, folder, build, heads, size):
             check()
         else:
             *shape, teeth, feet = BUILDS[build]
+            wings = WINGS.get(build) or next((WING_PARTS[part] for part in parts if part in WING_PARTS), None)
+            stings = "scorpion-tail" in parts
+            if stings:
+                shape[2] = 0
+                step("Finding its tail")
+                blender("creature/sting.py", "off", mesh, work)
+                check()
+                mesh = work / "beast.blend"
             step("Checking the legs")
-            blender("creature/prep.py", mesh, work, *(["wings"] if build in WINGS else []))
+            blender("creature/prep.py", mesh, work, *(["wings"] if wings else []))
             check()
             step("Giving it its own proportions")
             blender("creature/shape.py", work, *shape)
@@ -626,12 +648,15 @@ def animate(mesh, folder, build, heads, size):
             blender("creature/rig.py", work, feet)
             step("Animating")
             blender("creature/plant.py", work, feet)
-            blender("creature/clips.py", work, feet, *([build] if build in OWN_MOVES else []))
+            blender("creature/clips.py", work, feet, *([build] if build in OWN_MOVES else []), *(["sting"] if stings else []))
             blender("creature/neck.py", work)
-            if build in WINGS:
+            if wings:
                 step("Teaching it to fly")
-                blender("creature/graft.py", work, WINGS[build], feet)
+                blender("creature/graft.py", work, wings, feet)
                 check()
+            if stings:
+                step("Giving it its tail back")
+                blender("creature/sting.py", "on", work)
         if build in HALF_HUMAN:
             step("Animating its human half")
             blender("creature/human.py", work, build)
@@ -675,7 +700,7 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
         if pulled:
             warnings.append(f"The skin stretches in {', '.join(pulled)}.")
         result.update(glb=f"{rigged}.glb", fbx=f"{rigged}.fbx", preview=f"{rigged}-preview.png", clips=made["clips"])
-        result["delivery"].update(triangles=made["triangles"], build=settings["build"], heads=settings["heads"],
+        result["delivery"].update(triangles=made["triangles"], build=settings["build"], heads=settings["heads"], parts=settings["parts"],
                                   sizeCm=[round(side * 100, 1) for side in made["size_m"]])
     if kind == "character":
         if not measured["reference_detail"]:
@@ -740,7 +765,10 @@ def finish(out, name, result):
 def execute(argv):
     args = parser.parse_args(argv)
     if args.step == "images":
-        images(args.kind, args.out, args.prompt, args.model, args.takes, args.seed, args.skin_of, args.over, args.examples, args.build)
+        images(args.kind, args.out, args.prompt, args.model, args.takes, args.seed, args.skin_of, args.over, args.examples, args.build, args.parts)
+    elif args.step == "pose":
+        step("Putting its pose together")
+        pose_of(args.build, args.parts, args.out)
     elif args.step == "cutout":
         cut_out(args.image, args.out, args.skin_of)
     elif args.step == "mesh" and args.skin_of:
@@ -754,7 +782,7 @@ def execute(argv):
     elif args.step == "finish":
         finish_mesh(args.kind, args.out, args.stem, args.image, args.cutout, args.size, args.triangles,
                     {"strength": args.glow, "colors": args.glow_colors} if args.glow else None, args.underside,
-                    args.assembly, args.match, args.pivot, args.build, args.heads)
+                    args.assembly, args.match, args.pivot, args.build, args.heads, args.parts)
     elif args.step == "touch":
         touch_up(args.stem, args.out, args.mode, args.marks)
     elif args.step == "preview":
@@ -798,6 +826,11 @@ p.add_argument("--skin-of", type=Path)
 p.add_argument("--examples", type=Path, nargs="+", default=[], help="pictures that show the look")
 p.add_argument("--over", type=Path, help="a picture to change as the prompt says")
 p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, "naga", "arachne"))
+p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
+p = sub.add_parser("pose")
+p.add_argument("out", type=Path)
+p.add_argument("--build", choices=BUILDS, required=True)
+p.add_argument("--parts", nargs="+", choices=PARTS, required=True)
 p = sub.add_parser("cutout")
 p.add_argument("image", type=Path)
 p.add_argument("out", type=Path)
@@ -832,6 +865,7 @@ p.add_argument("--pivot", choices=["stands", "hangs", "wall", "door", "lid"], de
 p.add_argument("--assembly", choices=HUMAN_ASSEMBLIES, default="freeform")
 p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, "naga", "arachne"), help="the animal a creature is built like")
 p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how many heads a creature gets, copied from its own")
+p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p = sub.add_parser("touch")
 p.add_argument("stem", type=Path)
 p.add_argument("out", type=Path)

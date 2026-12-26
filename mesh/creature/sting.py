@@ -1,11 +1,10 @@
 """The tail of a scorpion on another animal. It comes off before the animal is rigged, which then is one like any other with a
 stub, and goes back on with joints and moves of its own.
 blender -b -P sting.py -- off in.glb folder. Writes beast.blend, with the tail as Part, and part.npz, or reject.txt.
-blender -b -P sting.py -- on folder. Adds to mouth.blend, rigged.npz, the clips and clips.json."""
+blender -b -P sting.py -- on folder. Changes mouth.blend, rigged.npz, the clips and clips.json. clips.py makes the move it stings with."""
 import bmesh, bpy, sys, json, numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-import clips as ground
 from body import arrays, load, marked, save, without_scraps
 from fit import surface_points
 from gate import torn
@@ -29,11 +28,6 @@ TAILS = {
  'Howl': ({0: None, 24: HIGH, 50: HIGH, 72: None}, {0: 0, 20: 10, 38: -10, 54: 6, 72: 0}), 'Rear': ({0: None, 17: COIL, 36: HIGH, 48: None}, {0: 0, 17: 8, 27: -8, 48: 0}),
  'Hit': (SCORPION['Hit']['tail'], SCORPION['Hit']['sway']),
 }
-# It goes down in front, so that the sting has a way over its head.
-STING = dict(end=40, jaw={0:(0,0,0),10:(16,0,0),15:(26,0,0),22:(20,0,0),34:(0,0,0),40:(0,0,0)}, move={0:(0,0,0),10:(0,.10,-.10),15:(0,-.14,-.24),21:(0,-.12,-.23),40:(0,0,0)},
-  turn={0:(0,0,0),10:(-3,0,0),15:(17,0,0),21:(16,0,0),40:(0,0,0)}, neck={0:(0,0,0),10:(4,0,0),15:(38,0,0),21:(36,0,0),40:(0,0,0)}, head={0:(0,0,0),15:(-30,0,0),21:(-28,0,0),40:(0,0,0)},
-  FL={0:(0,0,0),9:(0,0,0),12:(.03,-.14,.10),14:(.06,-.28,0),28:(.06,-.28,0),32:(.03,-.12,.08),35:(0,0,0),40:(0,0,0)}, FR={0:(0,0,0),10:(0,0,0),13:(-.03,-.12,.08),15:(-.06,-.24,0),30:(-.06,-.24,0),34:(-.03,-.10,.07),37:(0,0,0),40:(0,0,0)})
-
 def off(src, folder):
     body, v, f = without_scraps(load(src)[0])
     if reason := torn(v, f):
@@ -41,10 +35,11 @@ def off(src, folder):
     v = (v - (v.min(0) + v.max(0)) / 2) * SIZE / np.ptp(v, 0).max()
     v[:, 2] -= v[:, 2].min()
     p = bridged(surface_points(v, f, 60000))
-    # the longest thing that does not stand on the ground
-    tip, away, long = max((b for b in branches(p) if b[0][2] > 0.35 * v[:, 2].max()), key=lambda b: b[2])
-    # the bulb of the sting is much thicker than its point
-    line, thick, at = follow(p, tip, away, np.inf)
+    # The longest thing off the ground that stays thin, which a wing does not. The bulb of the sting is much thicker than its point.
+    lines = [(away, *follow(p, tip, away, np.inf)) for tip, away, _ in branches(p) if tip[2] > 0.35 * v[:, 2].max()]
+    if not lines:
+        raise Reject('This mesh has no raised tail')
+    away, line, thick, at = max(lines, key=lambda x: x[3][0])
     # its first rings are still the back of the body
     k = np.argmax(thick <= 1.4 * np.median(thick))
     line, thick, at = line[k:], thick[k:], at[k:]
@@ -258,19 +253,17 @@ class Tailed:
 def on(folder):
     rig = Tailed(folder)
     report = json.loads((folder / 'clips.json').read_text())
-    d = rig.old
-    base = np.load(folder / 'Idle.npz')['M'][0].astype(float)
-    M, _, miss = ground.make(STING, base, d, *ground.anatomy(d), False)
-    done = {name: np.load(folder / f'{name}.npz')['M'].astype(float) for name in report} | {'Sting': M}
-    report['Sting'] = dict(frames=len(M), loops=False, metres_per_second=0, slip_mm=round(float(miss.max()), 2))
     inv = np.linalg.inv(rig.bind[:rig.first])
-    for name, M in done.items():
+    # the skin of the rest was measured before the tail came
+    near = dict(rig.d, skin_f=rig.d['skin_f'][(rig.w[:, rig.first:].sum(1) > 0)[rig.d['skin_f']].any(1)])
+    for name, facts in report.items():
+        M = np.load(folder / f'{name}.npz')['M'].astype(float)
         # the animal alone, for the way of the sting over it
         body = np.einsum('vj,fjab,vb->fva', rig.w[:, :rig.first], (M[:, rig.keep] @ inv)[:, :, :3], np.c_[rig.v, np.ones(len(rig.v))], optimize=True)
-        M, P = rig.add(name, M, body, report[name]['loops'])
+        M, P = rig.add(name, M, body, facts['loops'])
         np.savez(folder / f'{name}.npz', M=M, P=P)
-        report[name].update(stretched=round(strain(rig.d, P), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))
-        print(name, report[name])
+        facts.update(stretched=round(max(facts['stretched'], strain(near, P)), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))
+        print(name, facts)
     np.savez(folder / 'rigged.npz', **rig.d)
     (folder / 'clips.json').write_text(json.dumps(report))
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'mouth.blend'))

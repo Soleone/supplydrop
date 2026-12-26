@@ -150,6 +150,8 @@ export function createReplay(runs: ReplayRun[]) {
         creatureBuilds: {},
         headCounts: [],
         oneHeaded: [],
+        creatureParts: {},
+        partBodies: [],
       };
     },
     act: ({ action, id, take }: Record<string, unknown>) => {

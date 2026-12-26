@@ -211,6 +211,13 @@ Good fingers start with the picture: over a guide with fists the image model dre
 have open hands. A vision model shown a whole picture always counts five fingers, so `handFaults` in `src/checks.js` shows it each hand enlarged,
 and prefers pictures where both are right. If none is, the best one is still built.
 
+Hybrids are one of `BUILDS` with `PARTS` of other animals. `pose.py` puts the grey picture they are painted over together from a
+body and those parts, so a new mix needs no new file. The whole hybrid is one mesh. Horns stay part of the head. Wings are
+replaced by `graft.py`, like a griffin's. `sting.py` cuts the tail off before the animal is rigged, leaving a stub, and puts it back
+at the end with six joints of its own. For `Sting` it looks for the way over the animal that brings the tip farthest past its nose
+without touching it. To add a part: draw it in `pose.py`, describe it in `creatureParts` in `src/openai-images.js`, name it in `PARTS`,
+and give it a step in `animate` if it moves by itself.
+
 `heads.py` runs last, on any of these with a neck: it copies the neck and head with their joints, leans the copies apart until
 there is room for all, and lets every head act a little later than the first.
 

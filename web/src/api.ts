@@ -309,6 +309,8 @@ export type DraftTake = {
   build?: string;
   /** How many heads it has, when more than one. */
   heads?: number;
+  /** What it has from other animals. */
+  parts?: string[];
   /** Which of the heads built from a close-up it has, from 0. None when the seam would show. */
   head?: number;
   /** How many heads were built for it. */
@@ -366,6 +368,8 @@ type DraftSettings = {
   build?: string;
   /** How many heads a creature gets, copied from the one in its picture. */
   heads?: number;
+  /** What it has from other animals. */
+  parts?: string[];
 };
 /** An asset on its way to a pack, with every take of every step. */
 /** The mesh a skin was made for. Its master holds all looks of a mesh together. */
@@ -447,6 +451,7 @@ export type PlannedAsset = {
   underside?: string;
   build?: string;
   heads?: number;
+  parts?: string[];
 };
 /** The designs of a set, by a language model. Without a count, one for each thing the brief lists. */
 export const planSet = (input: {
@@ -570,6 +575,10 @@ export type MeshSnapshot = {
   headCounts: number[];
   /** The bodies that can only have one head. */
   oneHeaded: string[];
+  /** Parts of other animals, and where each goes. */
+  creatureParts: Record<string, string>;
+  /** The bodies that can have them. */
+  partBodies: string[];
 };
 
 // Generated meshes, motions and sounds are folder files Unreal can import.

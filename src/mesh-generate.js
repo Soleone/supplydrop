@@ -11,11 +11,11 @@ import { addMissingSizes, indexFolderGlb } from './folders.js';
 import { uploadedCutout, uploadedPicture } from './mesh-reference.js';
 import { modelHost } from './model-host.js';
 import { nativePath } from './windows.js';
-import { drawWithOpenAI, pictureBrief } from './openai-images.js';
+import { creatureParts, drawWithOpenAI, pictureBrief } from './openai-images.js';
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
 import { judgeMesh, judgePictures, judgeSize } from './checks.js';
-import { creatureBuilds, draftStore, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, wanted } from './drafts.js';
+import { creatureBuilds, draftStore, partBodies, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, wanted } from './drafts.js';
 import { finishedNote } from './finished-note.js';
 import { soundModel } from './generate.js';
 import { generationQueue, onlineQueue } from './generation-queue.js';
@@ -279,10 +279,10 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // Gives each picture to onPicture as soon as it is drawn.
   async function drawLocally(job, directory, { model: painter, takes, seed = 0, ...asked }, onPicture) {
-    const { kind, over, original, build, examples = [] } = asked;
+    const { kind, over, original, build, parts = [], examples = [] } = asked;
     let drawn = 0;
     await make(job, ['images', kind, directory, pictureBrief({ ...asked, body: creatureBuilds[build] }), '--model', painter, '--takes', takes, '--seed', seed,
-      ...(build ? ['--build', build] : []), ...(over ? ['--over', over] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
+      ...(build ? ['--build', build] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(over ? ['--over', over] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
       ({ image }) => onPicture({ bytes: readFileSync(nativePath(image)), seed: seed + drawn++ }));
   }
 
@@ -303,16 +303,19 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       return results.map(result => Object.fromEntries(Object.entries(result).map(([key, value]) => [key, mapPaths(value)])));
     };
     const draw = async (asked, onPicture) => {
-      const { kind, model: painter, build, takes, back } = asked;
+      const { kind, model: painter, build, parts = [], takes, back } = asked;
       const steps = back ? [backStep(painter)] : pictureSteps(painter, takes);
       if (painter !== 'openai') {
         queue.next(job, steps);
         return useGpu(job, () => { queue.reach(job, steps[0].id); return drawLocally(job, join(work, 'images'), asked, onPicture); }, painter);
       }
+      // Blender puts the pose of a hybrid together, in the worker that makes one thing at a time.
+      const hybridPose = join(work, 'pose.png');
+      if (parts.length && !asked.over) await useGpu(job, () => make(job, ['pose', hybridPose, '--build', build, '--parts', ...parts]));
       return online(async () => {
         begin(job, 'Drawing with OpenAI');
         try {
-          const drawn = await timed(job, steps[0], () => drawWithOpenAI({ ...asked, body: creatureBuilds[build], signal: signalOf(job), pose: asked.over ? undefined : posePicture(kind, build) }));
+          const drawn = await timed(job, steps[0], () => drawWithOpenAI({ ...asked, body: creatureBuilds[build], signal: signalOf(job), pose: asked.over ? undefined : parts.length ? readFileSync(hybridPose) : posePicture(kind, build) }));
           for (const bytes of drawn) onPicture({ bytes });
         } catch (error) {
           throw new Error(`OpenAI drew no image: ${error.message}`, { cause: error });
@@ -672,7 +675,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const original = meta.skinOf ?? { master: meta.master.id, name: skinOf.path.replace(/_\d+\.glb$/, ''), prompt: meta.prompt };
     return drafts.create({ id, kind: meta.kind, prompt, style: meta.style, takes, imageModel: 'flux2',
       size: meta.kind === 'character' ? meta.size ?? 1.8 : Math.round(Math.max(...meshSizeCm(file)) * 10) / 1000, pivot: delivery.pivot ?? undefined,
-      triangles: delivery.requestedTriangles, build: delivery.build, heads: delivery.heads, underside: delivery.underside ?? undefined,
+      triangles: delivery.requestedTriangles, build: delivery.build, heads: delivery.heads, parts: delivery.parts, underside: delivery.underside ?? undefined,
       // Its colors are new, so the ones that glow have to be found again.
       glow: delivery.glow ? { strength: delivery.glow.strength } : undefined,
       skinOf: { master: original.master, name: original.name, prompt: original.prompt, pack } }, { original: inputs });
@@ -833,7 +836,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     draftMetahumanFile: drafts.metahumanFile,
     draftOf: drafts.savedAs,
     loaded,
-    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), checkedBy: askedNames(llms.small), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded }),
+    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), checkedBy: askedNames(llms.small), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded, partBodies, creatureParts: Object.fromEntries(partNames.map(name => [name, creatureParts[name].place])) }),
     modelFiles: () => models.files(),
     linkModels: folder => models.link(folder),
     doctorModels: () => models.doctor(),

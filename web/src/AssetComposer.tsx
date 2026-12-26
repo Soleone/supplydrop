@@ -10,6 +10,8 @@ import {
 import { BuildField } from "@/BuildField";
 import { BuildPreview } from "@/BuildPreview";
 import { HeadsField } from "@/HeadsField";
+import { PartsField } from "@/PartsField";
+import { mixesOf } from "@/mixes";
 import { type AttachedPicture, readPicture } from "@/attached-picture";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -94,6 +96,7 @@ export function AssetComposer({
   );
   const [build, setBuild] = useState(Object.keys(state.creatureBuilds)[0]);
   const [heads, setHeads] = useState(1);
+  const [parts, setParts] = useState<string[]>([]);
   const [size, setSize] = useState<number | null>(null);
   const [style, setStyle] = useState<string | null>(null);
   const [auto, setAuto] = useState(false);
@@ -102,6 +105,7 @@ export function AssetComposer({
   const [submitting, setSubmitting] = useState(false);
   const canCheck = state.checkedBy.length > 0;
   const manyHeaded = !state.oneHeaded.includes(state.creatureBuilds[build]);
+  const mixable = state.partBodies.includes(state.creatureBuilds[build]);
   // Only OpenAI draws from a reference, and only props so far.
   const canReference =
     kind === "prop" && state.models.image.some(({ id, on }) => on && id === "openai");
@@ -134,7 +138,11 @@ export function AssetComposer({
         auto,
         check: canCheck && check,
         ...(kind === "character" && { assembly }),
-        ...(kind === "creature" && { build, ...(manyHeaded && { heads }) }),
+        ...(kind === "creature" && {
+          build,
+          ...(manyHeaded && { heads }),
+          ...(mixable && { parts }),
+        }),
         ...(kind !== "character" || assembly === "freeform" ? { size } : {}),
         ...(supplied
           ? { imageData: supplied.data }
@@ -332,6 +340,19 @@ export function AssetComposer({
             />
             <BuildPreview build={build} />
           </div>
+        )}
+        {kind === "creature" && mixable && (
+          <PartsField
+            parts={state.creatureParts}
+            value={parts}
+            mixes={mixesOf(state.drafts)}
+            onChange={setParts}
+            onMix={(mix) => {
+              setBuild(mix.build);
+              setParts(mix.parts);
+              setHeads(mix.heads);
+            }}
+          />
         )}
         {kind === "creature" && manyHeaded && (
           <HeadsField counts={state.headCounts} value={heads} onChange={setHeads} />

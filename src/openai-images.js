@@ -36,13 +36,27 @@ const creaturePose = {
   naga: 'the snake body lying on the ground in exactly the same curves and rising in front, and a human upper body from the waist up with one head and two arms, both arms held out to the sides and slightly down exactly where the model has them, clear of the body, hands open and empty with five straight fingers spread apart, turned exactly as on the model, a smooth head without hair, the neck and shoulders behind it bare of hair, ribbons, veils and jewelry, the chest covered by clothes or armor. A single naga: the human waist grows out of the raised front end of the snake body. No legs, two arms and one tail ending in a thin tip',
   arachne: 'seen from the front and from high above, looking down onto a flat floor on which all eight feet of the model stand, also the hind ones, its eight spider legs spread wide with clear gaps between them, and a human upper body from the waist up with two arms and one head: a human portrait face with human eyes, nose and mouth, and short hair or hair tied up in a knot on top, both arms held out to the sides and slightly down exactly where the model has them, clear of the body, hands open and empty with five straight fingers spread apart, turned exactly as on the model, the chest covered by clothes or armor. A single spider woman or man: the human waist grows out of the front of the spider body where its head would be. All eight legs are the ones the model already shows: add none, and keep the ground under and behind the body empty. There is no skirt and there are no human legs: under the spider body are only its legs. No spider head, exactly eight legs, four on each side, one round abdomen and two arms',
 };
+// A hybrid is drawn over a body and parts that were put together for it, so its wording is too.
+const bodyShape = { heavy: 'its body just as thick and heavy and its legs just as short, ' };
+const ownTail = { legs: 'its one tail raised exactly where the model has it', heavy: 'its one tail raised exactly where the model has it', hanging: 'its one tail hanging down behind it exactly where the model has it' };
+export const creatureParts = {
+  'scorpion-tail': { place: 'tail', name: 'the tail of a scorpion', pose: 'one thick scorpion tail of hard segments that grows out of its rump in the same curve as on the model, up behind it and over its back, ending in a bulb with one stinger, clear of the body all the way. The scorpion tail takes the place of the tail it was born with: below it, behind the hind legs, there is only empty background' },
+  'goat-horns': { place: 'head', name: 'two goat horns', pose: 'two goat horns on its head curving back exactly where the model has them' },
+  'feathered-wings': { place: 'back', name: 'two feathered wings', pose: 'its two feathered wings spread wide open and up to both sides exactly where the model has them, clear of its legs and tail', wings: true },
+  'bat-wings': { place: 'back', name: 'two bat wings', pose: 'its two bat wings spread wide open and up to both sides exactly where the model has them, clear of its legs and tail, their skin solid and not see-through', wings: true },
+};
+function hybridPose(body, parts) {
+  const has = place => parts.map(part => creatureParts[part]).find(part => part.place === place);
+  const extra = [has('head')?.pose, has('back')?.pose, has('tail')?.pose ?? ownTail[body]].filter(Boolean);
+  return `${bodyShape[body] ?? ''}all four legs apart with clear gaps between them, ${extra.join(', and ')}. A single animal with four legs, one head${has('head') ? ' with exactly two horns' : ''}, ${has('back') ? 'two wings and ' : ''}one tail`;
+}
 const withStyle = style => style?.trim() ? `, style: ${style.trim()}` : '';
 export const brief = {
   prop: (subject, style = defaultStyle) => `${subject}. A single object, the whole object in frame and centered, isolated on a plain light grey background, three-quarter view from slightly above, soft even neutral studio lighting, no cast shadows, no text. Game prop${withStyle(style)}. Realistic PBR materials.`,
   character: (subject, style = defaultStyle) => `Turn the grey mannequin into ${subject}. ${pose}, hands empty, all five fingers of each hand straight, spread apart and separate like the mannequin's, ${background}. Game character${withStyle(style)}. Realistic PBR materials.`,
   // Only the clothes are kept: a MetaHuman lends its own head and hands.
   garment: (subject, style = defaultStyle) => `Dress the grey mannequin in the outfit of ${subject}. Draw only clothing and armor. The mannequin's head, neck and hands stay bare and plain grey: no face, hair, hood, hat, helmet, mask or gloves. The collar ends below the neck and the sleeves reach the wrists. ${pose}, ${background}. Game character outfit${withStyle(style)}. Realistic PBR materials.`,
-  creature: (subject, style = defaultStyle, body = 'legs', heads = 1) => `Turn the grey ${body === 'centaur' ? 'figure' : 'animal model'} into ${subject}. Keep exactly the same pose, size and position in the frame, the same three-quarter view, ${creaturePose[body]}, plain light grey background, soft even neutral studio lighting, no cast shadows, no text. Mouth closed, no long whiskers.${heads > 1 ? ' Whatever the description says, draw it with exactly one head on one neck, like the model.' : ''} Game creature${withStyle(style)}. Realistic PBR materials.`,
+  creature: (subject, style = defaultStyle, body = 'legs', heads = 1, parts = []) => `Turn the grey ${body === 'centaur' ? 'figure' : 'animal model'} into ${subject}. Keep exactly the same pose, size and position in the frame, the same three-quarter view, ${parts.length ? hybridPose(body, parts) : creaturePose[body]}, plain light grey background, soft even neutral studio lighting, no cast shadows, no text. Mouth closed, no long whiskers.${heads > 1 ? ' Whatever the description says, draw it with exactly one head on one neck, like the model.' : ''} Game creature${withStyle(style)}. Realistic PBR materials.`,
 };
 // A skin keeps the mesh, so its picture may only differ in color and material.
 export const skinBrief = (kind, look) => {
@@ -64,14 +78,14 @@ export const isGarment = ({ kind, assembly }) => kind === 'character' && assembl
 
 // What every painter is told, so any of them draws what the mesh step expects: one whole object on a plain background,
 // lit flat. Characters and creatures are drawn over a picture of their pose, which comes before the examples, and body
-// says which one a creature has. over is a picture to change as the prompt says, with part the whole that the prompt is
+// says which one a creature has, with parts the ones it has from other animals. over is a picture to change as the prompt says, with part the whole that the prompt is
 // a part of, with back the front of what to draw from behind, and original the asset a skin is for.
 // reference is a picture to look at, for props drawn by OpenAI only and never with examples.
-export function pictureBrief({ kind, prompt, style, assembly, body, heads, over, part, back, original, reference, examples = [] }) {
+export function pictureBrief({ kind, prompt, style, assembly, body, heads, parts, over, part, back, original, reference, examples = [] }) {
   if (back) return backBrief(kind);
   if (over) return part ? partBrief(prompt) : changeBrief(prompt);
   if (original) return skinBrief(kind, prompt);
-  const asked = brief[isGarment({ kind, assembly }) ? 'garment' : kind](prompt, style, body, heads);
+  const asked = brief[isGarment({ kind, assembly }) ? 'garment' : kind](prompt, style, body, heads, parts);
   if (reference) return referenceBrief + asked;
   if (!examples.length) return asked;
   // FLUX.2 follows a word like realistic over the pictures.
