@@ -15,7 +15,7 @@ import { creatureParts, drawWithOpenAI, pictureBrief } from './openai-images.js'
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
 import { judgeMesh, judgePictures, judgeSize } from './checks.js';
-import { creatureBuilds, draftStore, partBodies, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, wanted } from './drafts.js';
+import { creatureBuilds, draftStore, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, wanted } from './drafts.js';
 import { finishedNote } from './finished-note.js';
 import { soundModel } from './generate.js';
 import { generationQueue, onlineQueue } from './generation-queue.js';
@@ -848,7 +848,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     draftMetahumanFile: drafts.metahumanFile,
     draftOf: drafts.savedAs,
     loaded,
-    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), checkedBy: askedNames(llms.small), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded, partBodies, creatureParts: Object.fromEntries(partNames.map(name => [name, creatureParts[name].place])) }),
+    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), checkedBy: askedNames(llms.small), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded, partPlaces, creatureParts: Object.fromEntries(partNames.map(name => [name, creatureParts[name].place])) }),
     modelFiles: () => models.files(),
     linkModels: folder => models.link(folder),
     doctorModels: () => models.doctor(),

@@ -37,7 +37,7 @@ const posed = { prop: '', character: ' It is drawn on purpose with its arms held
   creature: ' It is drawn on purpose standing in one fixed pose with its legs apart and any wings spread, whatever pose or action the request asks for: animations fold the wings, open the mouth and lie it down later, so never reject it for its pose.' };
 
 // Where the hands are on the pose pictures of the mannequin and mesh/creature, as parts of their width and height.
-const handSpots = { character: [[.235, .46], [.765, .46]], centaur: [[.246, .414], [.743, .5]], naga: [[.083, .511], [.624, .697]], arachne: [[.146, .26], [.821, .34]], satyr: [[.28, .476], [.704, .517]], minotaur: [[.279, .497], [.707, .531]] };
+const handSpots = { character: [[.235, .46], [.765, .46]], centaur: [[.246, .414], [.743, .5]], naga: [[.083, .511], [.624, .697]], arachne: [[.146, .26], [.821, .34]], satyr: [[.28, .476], [.704, .517]], minotaur: [[.279, .497], [.707, .531]], werewolf: [[.279, .497], [.707, .531]] };
 
 // What is wrong with the hands of each picture, or undefined. In a whole picture a vision model sees five fingers on every
 // hand, so it is shown each one enlarged.

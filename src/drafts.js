@@ -27,22 +27,26 @@ const mostBuilds = 3;
 const humanAssemblies = ['freeform', 'metahuman-garment'];
 // What a creature can be built like, and the body that goes with it: how it is drawn, rigged and animated.
 // mesh/make.py knows the proportions.
-export const creatureBuilds = { wolf: 'hanging', lion: 'hanging', bear: 'heavy', horse: 'hanging', deer: 'legs', bull: 'heavy', boar: 'heavy', badger: 'heavy', rat: 'legs', lizard: 'lizard', snake: 'snake', spider: 'spider', scorpion: 'scorpion', crab: 'crab', ant: 'ant', beetle: 'beetle', wasp: 'wasp', dragonfly: 'dragonfly', moth: 'moth', bird: 'bird', bat: 'bat', wyvern: 'wyvern', griffin: 'griffin', pegasus: 'pegasus', dragon: 'dragon', raptor: 'raptor', rex: 'rex', ostrich: 'ostrich', triceratops: 'triceratops', stegosaurus: 'stegosaurus', sauropod: 'sauropod', hydra: 'hydra', centaur: 'centaur', naga: 'naga', arachne: 'arachne', satyr: 'satyr', minotaur: 'minotaur' };
-// The bodies that can have parts of other animals. The rest have wings or moves of their own.
-export const partBodies = ['legs', 'hanging', 'heavy'];
+export const creatureBuilds = { wolf: 'hanging', lion: 'hanging', bear: 'heavy', horse: 'hanging', deer: 'legs', bull: 'heavy', boar: 'heavy', badger: 'heavy', rat: 'legs', lizard: 'lizard', snake: 'snake', spider: 'spider', scorpion: 'scorpion', crab: 'crab', ant: 'ant', beetle: 'beetle', wasp: 'wasp', dragonfly: 'dragonfly', moth: 'moth', bird: 'bird', bat: 'bat', wyvern: 'wyvern', griffin: 'griffin', pegasus: 'pegasus', dragon: 'dragon', raptor: 'raptor', rex: 'rex', ostrich: 'ostrich', triceratops: 'triceratops', stegosaurus: 'stegosaurus', sauropod: 'sauropod', hydra: 'hydra', centaur: 'centaur', naga: 'naga', arachne: 'arachne', satyr: 'satyr', minotaur: 'minotaur', werewolf: 'werewolf' };
+// The bodies that can have parts of other animals, and where. The rest have wings or moves of their own.
+const anywhere = ['head', 'back', 'tail'];
+export const partPlaces = { legs: anywhere, hanging: anywhere, heavy: anywhere, satyr: ['back'], minotaur: ['back'], werewolf: ['back'] };
+export const buildsWith = place => Object.keys(creatureBuilds).filter(name => partPlaces[creatureBuilds[name]]?.includes(place)).join(', ');
 export const partNames = Object.keys(creatureParts);
 export function checkParts(build, parts) {
   if (!Array.isArray(parts) || parts.some(part => !partNames.includes(part))) throw new Error(`Choose its parts: ${partNames.join(', ')}`);
-  if (parts.length && !partBodies.includes(creatureBuilds[build])) throw new Error(`Parts of other animals only fit a ${Object.keys(creatureBuilds).filter(name => partBodies.includes(creatureBuilds[name])).join(', ')}`);
+  for (const { place, name } of parts.map(part => creatureParts[part])) {
+    if (!partPlaces[creatureBuilds[build]]?.includes(place)) throw new Error(`Only these can have ${name}: ${buildsWith(place)}`);
+  }
   if (new Set(parts.map(part => creatureParts[part].place)).size < parts.length) throw new Error('Choose one kind of wings, tail and horns');
 }
 const sameParts = (a = [], b = []) => [...a].sort().join() === [...b].sort().join();
 // A creature is drawn with one head. More are copied from it when the game mesh is made, which takes a neck.
 export const headCounts = [1, 2, 3, 5];
-export const halfHuman = ['centaur', 'naga', 'arachne', 'satyr', 'minotaur'];
+export const halfHuman = ['centaur', 'naga', 'arachne', 'satyr', 'minotaur', 'werewolf'];
 // A character's head, like a half-human's, is too small a part of the mesh for a face. An outfit has no head, and a rough mesh is only for a look.
 export const headFrom = ({ kind, skinOf, settings: { assembly, build, quality } }) => skinOf ? undefined
-  : halfHuman.includes(build) ? (build === 'minotaur' ? undefined : build)
+  : halfHuman.includes(build) ? (['minotaur', 'werewolf'].includes(build) ? undefined : build)
   : kind === 'character' && quality === 'standard' && !isGarment({ kind, assembly }) ? 'character' : undefined;
 export const oneHeaded = ['spider', 'scorpion', 'crab', 'ant', 'beetle', 'wasp', 'dragonfly', 'moth', ...halfHuman];
 // The bodies whose skeleton and first animations come from the Khronos Fox, so they carry its credit.
@@ -57,7 +61,7 @@ export function wanted({ kind, prompt, settings: { assembly, heads, build, parts
   const asked = parts.length ? `${prompt}. It has the body of a ${build} with ${parts.map(part => creatureParts[part].name).join(' and ')}${tailed ? '. The ordinary tail it was born with may still hang down behind it in a picture: that one is cut off the mesh later, so leave it out when counting tails' : ''}` : prompt;
   const subject = isGarment({ kind, assembly }) ? `Only the outfit of this character, on a plain grey mannequin whose head and hands stay bare: ${prompt}`
     : heads > 1 ? `${asked}. Shown with one head: the other ${heads - 1} are added later`
-    : halfHuman.includes(build) ? `${prompt}. Its hands are empty and nothing hangs on its back: weapons and bags are added later` : asked;
+    : halfHuman.includes(build) ? `${asked}. Its hands are empty and ${parts.length ? 'it carries nothing' : 'nothing hangs on its back'}: weapons and bags are added later` : asked;
   const fixes = takes.finish.filter(({ review }) => review?.fix).map(({ review }) => review.reason);
   return [subject, ...changes.map(change => `Changed afterwards: ${change}`), ...fixes.map(fix => `An earlier mesh was rejected for this, so it has to be right now: ${fix}`)].join('\n');
 }

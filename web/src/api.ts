@@ -602,7 +602,7 @@ export type MeshSnapshot = {
   /** Parts of other animals, and where each goes. */
   creatureParts: Record<string, string>;
   /** The bodies that can have them. */
-  partBodies: string[];
+  partPlaces: Record<string, string[]>;
 };
 
 // Generated meshes, motions and sounds are folder files Unreal can import.

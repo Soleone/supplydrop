@@ -123,7 +123,9 @@ test('generate.hybrid: parts of other animals are drawn, rigged and kept with a 
   const hybrid = { action: 'new', kind: 'creature', prompt: 'a manticore', size: 3, imageModel: 'flux2', build: 'lion', parts: ['scorpion-tail', 'goat-horns'] };
   await assert.rejects(meshes.draft({ ...hybrid, parts: ['tentacles'] }), /Choose its parts/);
   await assert.rejects(meshes.draft({ ...hybrid, parts: ['bat-wings', 'feathered-wings'] }), /one kind of wings/);
-  await assert.rejects(meshes.draft({ ...hybrid, build: 'spider' }), /only fit a wolf/);
+  await assert.rejects(meshes.draft({ ...hybrid, build: 'spider' }), /Only these can have the tail of a scorpion: wolf/);
+  await assert.rejects(meshes.draft({ ...hybrid, build: 'minotaur' }), /Only these can have the tail of a scorpion/);
+  assert.match(brief.creature('a demon', '', 'satyr', 1, ['bat-wings']), /two animal legs.*On its back it has its two bat wings.*with two wings, two arms, two legs/);
   const { id } = await meshes.draft({ ...hybrid, auto: true, pack: pack.pack });
   await meshes.wait();
   const asset = () => meshes.drafts().drafts.find(draft => draft.id === id);

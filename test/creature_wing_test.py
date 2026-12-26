@@ -58,3 +58,13 @@ np.testing.assert_allclose(flyer.skin(M[0] @ np.linalg.inv(rig.bind)), standing,
 w[3, 0], w[3, 1], w[3, 2] = 0, 0.9999, 0.0001
 wing.share = w[:, 2:].sum(1)
 np.testing.assert_allclose(pose(False)[:3], standing[:3])
+
+# On the back of something that stands upright, a wing moves as if both were lying face down.
+lay = np.eye(4)
+lay[:3, :3] = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]
+flat = Wing([0.1, 0.2, 0.3], 1, 0.9, 'skin')
+steep = Wing(lay[:3, :3].T @ flat.shoulder, 1, 0.9, 'skin', lay[:3, :3])
+for wing in flat, steep:
+    wing.folded, wing.tuck = (50, 10, -20), 0
+for how in (20, 5, 10, 0, -15), (50, 0, 0, 1, 0), (35, -5, 8, .4, 10):
+    np.testing.assert_allclose(np.array(steep.pose(*how)), lay.T @ np.array(flat.pose(*how)) @ lay, atol=1e-9)

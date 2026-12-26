@@ -1,5 +1,5 @@
 import { heightGuide, pivotGuide, pivotSchema, sizeGuide, validSize } from './checks.js';
-import { checkParts, creatureBuilds, medium, partBodies, partNames } from './drafts.js';
+import { checkParts, creatureBuilds, medium, buildsWith, partNames } from './drafts.js';
 
 const text = { type: 'string' };
 const record = properties => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -11,7 +11,7 @@ export const worldOf = (brief, kind) => brief && { notes: brief.cues[medium[kind
 const guides = {
   prop: `"size" is ${sizeGuide}. "use" is ${pivotGuide}.`,
   character: `Humanoid mannequin proportions, A-pose, empty hands. "size" is ${heightGuide}. "use" is "stands".`,
-  creature: '"size" is the length in meters from its nose to the tip of its tail: rat 0.4, badger 0.9, wolf 1.6, lion 2.6, horse 2.8, crocodile 4. "use" is "stands". "build" is the animal in the list whose body it has, also when it is a monster. A hydra gets three heads and everything else one, so never write another number of heads or necks. "parts" is empty, except for a hybrid: parts of other animals on the body in "build", at most one pair of wings, one tail and one pair of horns or antlers. Only a ' + Object.keys(creatureBuilds).filter(name => partBodies.includes(creatureBuilds[name])).join(', ') + ' can have them.',
+  creature: '"size" is the length in meters from its nose to the tip of its tail: rat 0.4, badger 0.9, wolf 1.6, lion 2.6, horse 2.8, crocodile 4. "use" is "stands". "build" is the animal in the list whose body it has, also when it is a monster. A hydra gets three heads and everything else one, so never write another number of heads or necks. "parts" is empty, except for a hybrid: parts of other animals on the body in "build", at most one pair of wings, one tail and one pair of horns or antlers. Wings only fit a ' + buildsWith('back') + '. Tails, horns and antlers only a ' + buildsWith('tail') + '.',
 };
 
 /** Turns a brief into the designs of a collection, by a language model. With parts, some can be parts of one prop.

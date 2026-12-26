@@ -14,7 +14,7 @@ m = np.load(out + '/shape.npz')
 v, f = (m['v'].astype(float), m['f'])
 upright = False
 if (Path(out) / 'spine.npz').exists():
-    # a snake or lizard, measured by straighten.py, or the head of a minotaur, by waist.py
+    # a snake or lizard, measured by straighten.py, or the head of a minotaur or werewolf, by waist.py
     spine = np.load(out + '/spine.npz')
     head = spine['head']
     upright = 'tall' in spine
@@ -266,7 +266,7 @@ along = (V - a) @ u
 depth = -(V - a) @ n
 lip = low * step((reach - along) / (0.3 * reach))
 chin = step(depth / (0.35 * h))
-# the chest of a minotaur starts right under its chin
+# the chest of a minotaur or werewolf starts right under its chin
 deepest = 0.75 if upright else 1.5
 jaw = np.maximum(lip, chin) * low * step((0.9 * L - along) / (0.45 * L)) * (abs((V - a) @ side) < 1.1 * L) * (depth <
     deepest * h)

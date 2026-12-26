@@ -1,7 +1,7 @@
 import { FilterSelect } from "@/FilterSelect";
 import { type Mix, mixLabel, partLabel } from "@/mixes";
 
-const places = [
+const kinds = [
   { place: "head", label: "Horns", own: "Its own" },
   { place: "back", label: "Wings", own: "None" },
   { place: "tail", label: "Tail", own: "Its own" },
@@ -10,6 +10,7 @@ const places = [
 /** What a creature has from other animals, and the mixes that were made before. */
 export function PartsField({
   parts,
+  places,
   value,
   mixes,
   onChange,
@@ -17,6 +18,8 @@ export function PartsField({
 }: {
   /** Every part there is, and where it goes. */
   parts: Record<string, string>;
+  /** Where this body can have one. */
+  places: string[];
   value: string[];
   mixes: Mix[];
   onChange: (parts: string[]) => void;
@@ -35,7 +38,8 @@ export function PartsField({
       </summary>
       <div className="mt-3 flex flex-col gap-3">
         <div className="flex flex-wrap gap-3">
-          {places.map(({ place, label, own }) => {
+          {kinds.map(({ place, label, own }) => {
+            if (!places.includes(place)) return null;
             const here = Object.keys(parts).filter((part) => parts[part] === place);
             const others = value.filter((part) => !here.includes(part));
             return (

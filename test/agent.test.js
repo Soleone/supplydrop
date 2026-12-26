@@ -97,7 +97,7 @@ test('agent.generate: a proposal is checked, and starts nothing', t => {
     { type: 'sound', prompt: 'Dripping water', seconds: 4, pack }), /until they press Start/);
   assert.match(propose({ type: 'creature', prompt: 'A cave bear', build: 'bear' }), /until they press Start/);
   assert.throws(() => propose({ type: 'creature', prompt: 'A cave bear' }), /needs a build/);
-  assert.throws(() => propose({ type: 'creature', prompt: 'A cave bear', build: 'snake', parts: ['bat-wings'] }), /only fit/);
+  assert.throws(() => propose({ type: 'creature', prompt: 'A cave bear', build: 'snake', parts: ['bat-wings'] }), /Only these can have/);
   assert.throws(() => propose(), /1 to 8/);
   assert.throws(() => propose({ type: 'prop', prompt: ' ' }), /Enter a prompt/);
   assert.throws(() => propose({ type: 'prop', prompt: 'A coffin', quality: 'high' }), /draft or standard/);

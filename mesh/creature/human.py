@@ -1,5 +1,5 @@
 """Puts the human half back on the animal that waist.py took it off, once that one can move, and gives it clips of its own.
-blender -b -P human.py -- folder centaur|naga|arachne|satyr|minotaur. Adds to mouth.blend, rigged.npz, the clips and clips.json."""
+blender -b -P human.py -- folder centaur|naga|arachne|satyr|minotaur|werewolf. Adds to mouth.blend, rigged.npz, the clips and clips.json."""
 import bmesh, bpy, json, sys, numpy as np
 from pathlib import Path
 from mathutils import Vector
@@ -27,12 +27,15 @@ def finger_bones(side, count):
 
 # waist, chest, neck, head: degrees, as (nose down, to its left, onto its left side). left, right: where the upper arm and the
 # forearm point, each as (out, forward, up), seen from the chest. upright: how much of the animal's tilt it does not follow.
-# limp: how far it has fallen. jaw: how many degrees the mouth of a bull's head is open.
+# limp: how far it has fallen. jaw: how many degrees the mouth of an animal's head is open.
 AT_EASE = (.42, .02, -.9, .30, .55, -.75)
 READY = (.55, .0, -.80, .25, .92, .10)
 STAND = dict(waist=(0.0, 0, 0), chest=(0.0, 0, 0), neck=(0.0, 0, 0), head=(0.0, 0, 0), left=AT_EASE, right=AT_EASE, upright=0.6, limp=0.0, jaw=0.0)
 STANCE = {'centaur': {}, 'naga': dict(left=(.5, .05, -.85, .30, .85, -.35), right=(.5, .05, -.85, .30, .85, -.35)), 'arachne': dict(left=READY, right=READY),
-    'satyr': {}, 'minotaur': dict(left=(.55, .04, -.85, .22, .65, -.7), right=(.55, .04, -.85, .22, .65, -.7))}
+    'satyr': {}, 'minotaur': dict(left=(.55, .04, -.85, .22, .65, -.7), right=(.55, .04, -.85, .22, .65, -.7)),
+    'werewolf': dict(left=(.62, .0, -.78, .15, .85, -.45), right=(.62, .0, -.78, .15, .85, -.45))}
+# How it always leans, on top of what a clip does.
+HUNCH = {'werewolf': dict(Waist=(11, 0, 0), Chest=(15, 0, 0), Head=(-24, 0, 0))}
 # the arm as it is held at ease
 N = None
 UPPER = {
@@ -68,6 +71,26 @@ ON_TWO_LEGS = {
  # head down, forward, and up with the horns
  'Gore': dict(waist={0:(0,0,0),11:(24,0,0),16:(26,0,0),20:(-6,4,0),26:(-4,3,0),40:(0,0,0)}, chest={0:(0,0,0),11:(18,0,0),16:(16,0,0),20:(-10,4,0),40:(0,0,0)}, neck={0:(0,0,0),11:(16,0,0),16:(12,0,0),20:(-16,6,0),26:(-10,4,0),40:(0,0,0)}, head={0:(0,0,0),11:(24,0,0),16:(20,0,0),20:(-20,6,8),26:(-10,4,4),40:(0,0,0)},
    **{s: {0:N,11:(.7,-.5,-.5,.4,.3,-.8),16:(.65,-.6,-.45,.45,.0,-.85),21:(.85,-.2,-.2,.5,.6,.3),27:(.8,-.1,-.4,.4,.7,.1),40:N} for s in ('left', 'right')}),
+ # one claw across, then the other
+ 'Swipe': dict(waist={0:(0,0,0),8:(-4,-22,0),12:(10,20,0),18:(8,24,0),24:(12,-22,0),29:(10,-24,0),46:(0,0,0)}, chest={0:(0,0,0),8:(-4,-18,0),12:(8,16,0),18:(4,20,0),24:(8,-18,0),29:(6,-20,0),46:(0,0,0)}, head={0:(0,0,0),8:(2,30,0),13:(-8,-22,0),18:(-4,-30,0),25:(-8,26,0),46:(0,0,0)},
+   right={0:N,8:(.8,-.35,.5,.35,-.2,.9),11:(.6,.75,.3,.3,.95,.25),13:(-.05,.95,-.2,-.6,.75,-.3),17:(-.3,.75,-.5,-.85,.3,-.45),25:(.7,-.2,-.6,.4,.6,-.5),32:(.7,-.2,-.6,.4,.6,-.5),46:N}, left={0:N,8:(.5,.6,-.5,.1,.9,.2),14:(.75,-.2,-.2,.5,.3,.6),19:(.8,-.35,.5,.35,-.2,.9),23:(.6,.75,.3,.3,.95,.25),25:(-.05,.95,-.2,-.6,.75,-.3),30:(-.3,.75,-.5,-.85,.3,-.45),46:N}),
+ 'Bite': dict(waist={0:(0,0,0),9:(-8,0,0),13:(20,0,0),18:(16,-4,0),34:(0,0,0)}, chest={0:(0,0,0),9:(-8,0,0),13:(14,0,0),18:(12,-4,0),34:(0,0,0)}, neck={0:(0,0,0),9:(-10,0,0),13:(14,0,0),18:(8,-6,0),34:(0,0,0)}, head={0:(0,0,0),9:(-8,0,0),13:(-30,0,0),16:(-20,0,8),19:(-18,-12,-10),23:(-14,8,6),34:(0,0,0)},
+   **{s: {0:N,9:(.8,-.3,-.2,.5,.5,.5),13:(.7,.6,-.2,.2,.95,.1),19:(.7,.5,-.4,.2,.95,-.1),34:N} for s in ('left', 'right')}),
+ 'Howl': dict(waist={0:(0,0,0),12:(12,0,0),26:(-10,0,0),70:(-10,0,0),90:(0,0,0)}, chest={0:(0,0,0),12:(10,0,0),26:(-16,0,0),48:(-18,0,0),70:(-15,0,0),90:(0,0,0)}, neck={0:(0,0,0),12:(8,0,0),26:(-14,0,0),70:(-14,0,0),90:(0,0,0)}, head={0:(0,0,0),12:(14,0,0),27:(-26,0,0),44:(-30,6,0),60:(-28,-6,0),70:(-26,0,0),90:(0,0,0)},
+   **{s: {0:N,12:(.4,.5,-.75,-.2,.8,.4),27:(.75,-.45,-.5,.6,.2,-.6),50:(.78,-.48,-.42,.62,.2,-.5),70:(.75,-.45,-.5,.6,.2,-.6),90:N} for s in ('left', 'right')}),
+}
+# In the air, with wings on its back.
+DANGLE, SWEPT = (.62, -.05, -.78, .30, .55, -.70), (.42, -.22, -.88, .16, .10, -.98)
+IN_AIR = {
+ 'TakeOff': dict(waist={0:(0,0,0),10:(18,0,0),16:(-6,0,0),48:(0,0,0)}, chest={0:(0,0,0),10:(14,0,0),16:(-10,0,0),30:(-4,0,0),48:(0,0,0)}, head={0:(0,0,0),10:(-18,0,0),18:(-14,0,0),48:(-4,0,0)},
+   **{s: {0:N,10:(.55,-.55,-.6,.3,.2,-.9),15:(.8,.3,-.3,.5,.7,.2),26:DANGLE,48:DANGLE} for s in ('left', 'right')}),
+ 'Hover': dict(waist={0:(0,0,0),30:(3,0,0),60:(-3,0,0),96:(0,0,0)}, chest={0:(0,0,0),24:(0,5,0),72:(0,-5,0),96:(0,0,0)}, head={0:(-6,0,0),20:(-6,14,0),44:(-8,4,0),68:(-6,-14,0),96:(-6,0,0)},
+   left={0:DANGLE,30:(.66,.05,-.72,.34,.62,-.6),60:DANGLE,96:DANGLE}, right={0:DANGLE,40:(.66,.05,-.72,.34,.62,-.6),70:DANGLE,96:DANGLE}),
+ 'Fly': dict(upright={0:0,96:0}, waist={0:(-4,0,0),48:(-6,0,0),96:(-4,0,0)}, chest={0:(-8,0,0),96:(-8,0,0)}, neck={0:(-14,0,0),96:(-14,0,0)}, head={0:(-26,0,0),20:(-26,8,0),44:(-28,0,0),68:(-26,-8,0),96:(-26,0,0)}, left={0:SWEPT,96:SWEPT}, right={0:SWEPT,96:SWEPT}),
+ 'Glide': dict(upright={0:0,72:0}, waist={0:(-4,0,0),72:(-4,0,0)}, chest={0:(-10,0,0),72:(-10,0,0)}, neck={0:(-16,0,0),72:(-16,0,0)}, head={0:(-28,0,0),18:(-28,10,0),36:(-30,0,0),54:(-28,-10,0),72:(-28,0,0)}, left={0:SWEPT,72:SWEPT}, right={0:SWEPT,72:SWEPT}),
+ 'Swoop': dict(upright={0:.6,10:.6,17:.1,24:.1,34:.6,48:.6}, waist={0:(0,0,0),11:(-8,-20,0),17:(8,18,0),23:(6,20,0),48:(0,0,0)}, chest={0:(0,0,0),11:(-8,-18,0),17:(6,16,0),23:(4,18,0),48:(0,0,0)}, neck={0:(0,0,0),17:(-14,0,0),24:(-12,0,0),48:(0,0,0)}, head={0:(-6,0,0),11:(10,32,0),17:(-26,-20,0),24:(-20,-20,0),48:(-6,0,0)},
+   right={0:DANGLE,8:(.8,-.35,.5,.35,-.2,.9),11:(.75,-.4,.55,.2,-.6,.75),16:(.5,.85,.15,.3,.92,.2),19:(-.1,.95,-.25,-.55,.8,-.35),24:(-.35,.75,-.5,-.85,.3,-.45),40:DANGLE,48:DANGLE}, left={0:DANGLE,11:(.4,.75,-.4,-.1,.95,.2),18:(.75,-.35,-.5,.5,.2,-.8),26:(.75,-.35,-.5,.5,.2,-.8),40:DANGLE,48:DANGLE}),
+ 'Land': dict(waist={0:(0,0,0),16:(-6,0,0),31:(16,0,0),48:(0,0,0)}, chest={0:(0,0,0),16:(-6,0,0),31:(12,0,0),48:(0,0,0)}, head={0:(-6,0,0),16:(8,0,0),31:(-16,0,0),48:(0,0,0)}, **{s: {0:DANGLE,18:(.8,.15,-.4,.5,.6,.1),31:(.7,-.3,-.6,.35,.5,-.7),48:N} for s in ('left', 'right')}),
 }
 # The animal and the human fall together.
 FALL = {
@@ -79,15 +102,16 @@ FALL['arachne'] = dict(end=54, upright={0:.6,10:.6,24:0,54:0}, waist={0:(0,0,0),
 # the snake lies down flat, so its human half lies on its chest without bending
 FALL['naga'] = dict(end=54, upright={0:.6,10:.6,22:0,54:0}, waist={0:(0,0,0),5:(-14,0,0),12:(-8,8,6),24:(-4,6,0),54:(-2,6,0)}, chest={0:(0,0,0),5:(-14,0,0),12:(-8,6,4),23:(-6,4,0),30:(2,4,0),54:(2,4,0)}, neck={0:(0,0,0),12:(-8,0,0),26:(-4,20,0),54:(0,24,0)}, head={0:(0,0,0),5:(-20,0,0),12:(-12,10,0),24:(-8,24,0),30:(0,34,0),54:(0,36,0)},
   left={0:N,5:(.85,.2,.2,.6,.4,.6),14:(.9,.2,-.1,.7,.5,.5),25:(.75,.1,.65,.2,.1,1),54:(.75,.1,.65,.2,.1,1)}, right={0:N,5:(.85,.2,.2,.6,.4,.6),14:(.9,.2,-.1,.7,.5,.5),25:(.95,.05,.0,.7,.1,.7),54:(.95,.05,.0,.7,.1,.7)}, limp={0:0,13:0,25:1,54:1})
-for kind in ('satyr', 'minotaur'):
+for kind in ('satyr', 'minotaur', 'werewolf'):
     FALL[kind] = dict(FALL['centaur'], end=60)
-# When a bull's head opens its mouth.
+# When an animal's head opens its mouth.
 JAW = {
  'Slash': {0:0,8:4,13:20,20:14,36:0}, 'Thrust': {0:0,8:4,13:18,18:12,32:0}, 'Throw': {0:0,11:4,15:18,36:0}, 'Cast': {0:0,18:6,29:24,37:18,52:0},
  'Threat': {0:0,8:0,16:30,24:26,34:31,44:28,60:0}, 'Leap': {0:0,12:4,24:20,44:0}, 'Hit': {0:0,3:20,10:6,18:0}, 'Kick': {0:0,8:3,13:16,32:0},
- 'Stomp': {0:0,14:4,22:26,30:16,44:0}, 'Gore': {0:0,12:3,20:22,27:12,40:0}, 'Death': {0:0,4:24,14:10,28:14,60:12},
+ 'Stomp': {0:0,14:4,22:26,30:16,44:0}, 'Gore': {0:0,12:3,20:22,27:12,40:0},
+ 'Swipe': {0:0,8:4,13:20,18:10,25:22,32:10,46:0}, 'Bite': {0:0,5:6,10:36,13:34,15:3,24:5,34:0}, 'Howl': {0:0,14:0,27:24,48:28,68:24,80:4,90:0}, 'Swoop': {0:0,8:4,16:28,22:22,32:0,48:0}, 'Death': {0:0,4:24,14:10,28:14,60:12},
 }
-# What it can no longer do without the head of an animal.
+# What a four-legged animal can no longer do without its head.
 WITHOUT = ('Bite', 'Eat', 'Howl', 'Headbutt')
 
 def join(folder, w):
@@ -141,7 +165,7 @@ class Human:
 
     def __init__(self, folder, kind):
         self.stand = dict(STAND, **STANCE[kind])
-        self.upright = kind in ('satyr', 'minotaur')
+        self.upright, self.hunch = kind in ('satyr', 'minotaur', 'werewolf'), HUNCH.get(kind, {})
         d, w = (dict(np.load(folder / x)) for x in ('rigged.npz', 'waist.npz'))
         self.size, middle = float(w['wide']), w['at']
         body, was, own, jaw = join(folder, w)
@@ -305,7 +329,7 @@ class Human:
             parent = A[self.hold]
             for name in TRUNK:
                 b = self.bones[name]
-                tilt = np.array(c[name.lower()], float)
+                tilt = np.add(c[name.lower()], self.hunch.get(name, 0))
                 if name == 'Waist':
                     # it lies down no deeper than the ground
                     G = rolled(G, drop)
@@ -439,11 +463,11 @@ def main(folder, kind):
     rig = Human(folder, kind)
     report = json.loads((folder / 'clips.json').read_text())
     for name in list(report):
-        if name in WITHOUT:
+        if name in WITHOUT and not rig.upright:
             del report[name]
             continue
         M = np.load(folder / f'{name}.npz')['M'].astype(float)
-        c = FALL[kind] if name == 'Death' else {**UPPER, **(ON_TWO_LEGS if rig.upright else {})}.get(name)
+        c = FALL[kind] if name == 'Death' else {**UPPER, **({**ON_TWO_LEGS, **IN_AIR} if rig.upright else {})}.get(name)
         if c and name in JAW:
             c = dict(c, jaw=JAW[name])
         M, P = rig.add(M, keyed(c, rig.stand, len(M)) if c else cycle(rig.stand, name, len(M), rig.upright), report[name]['loops'])

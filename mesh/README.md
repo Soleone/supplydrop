@@ -211,8 +211,12 @@ Good fingers start with the picture: over a guide with fists the image model dre
 have open hands. A vision model shown a whole picture always counts five fingers, so `handFaults` in `src/checks.js` shows it each hand enlarged,
 and prefers pictures where both are right. If none is, the best one is still built.
 
-Satyrs and minotaurs are cut at the waist the same way. `upright.py` gives what is left, two legs and maybe a tail, the rig of a bird
-without its neck and wings, and `human.py` puts the rest on top, bull's head and all. `mouth.py` opens the muzzle of a minotaur, from the folder `head`; one without a clear mouth keeps it closed.
+Satyrs, minotaurs and werewolves are cut at the waist the same way. `upright.py` gives what is left, two legs and maybe a tail, the rig of a bird
+without its neck and wings, and `human.py` puts the rest on top, animal's head and all. `mouth.py` opens the muzzle of a minotaur or werewolf, from the folder `head`; one without a clear mouth keeps it closed.
+
+With wings, `waist.py` takes those off first, `upright.py` adds the clips in the air, and `soar.py` puts new wings on the ribs, in the
+colors of the old ones. Lying face down, a human back is like that of an animal, so `soar.py` uses the wings of `graft.py` and
+only turns them (`lay` in `wing.py`). Their pose pictures are `pose-<build>-<wings>.png`, with the hands and the head where they are without wings.
 
 Hybrids are one of `BUILDS` with `PARTS` of other animals. `pose.py` puts the grey picture they are painted over together from a
 body and those parts, so a new mix needs no new file. The whole hybrid is one mesh. Horns stay part of the head. Wings are

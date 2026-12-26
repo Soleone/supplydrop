@@ -68,7 +68,8 @@ POSES = {"character": POSE, "legs": HERE / "creature/pose-legs.png",
          "sauropod": HERE / "creature/pose-sauropod.png", "hydra": HERE / "creature/pose-hydra.png",
          "centaur": HERE / "creature/pose-centaur.png", "naga": HERE / "creature/pose-naga.png",
          "arachne": HERE / "creature/pose-arachne.png",
-         "satyr": HERE / "creature/pose-satyr.png", "minotaur": HERE / "creature/pose-minotaur.png"}
+         "satyr": HERE / "creature/pose-satyr.png", "minotaur": HERE / "creature/pose-minotaur.png",
+         "werewolf": HERE / "creature/pose-werewolf.png"}
 # What an animal is built like: its legs and tail as shares of the ones in that picture, how many degrees the tail
 # hangs, and its teeth.
 BUILDS = {
@@ -94,7 +95,7 @@ BUILDS = {
 OWN_MOVES = ("triceratops", "stegosaurus", "sauropod", "hydra", "centaur")
 # Four-legged animals that can fly, and what their wings are made of.
 WINGS = {"griffin": "feathers", "pegasus": "feathers", "dragon": "skin"}
-# Parts of other animals that any of BUILDS can have. pose.py draws them.
+# Parts of other animals that any of BUILDS can have, and UPRIGHT the wings. pose.py draws them.
 WING_PARTS = {"feathered-wings": "feathers", "bat-wings": "skin"}
 # Tails with joints of their own, and the clip they strike in.
 TAIL_PARTS = {"scorpion-tail": "Sting", "snake-tail": "TailBite"}
@@ -105,7 +106,9 @@ FLYERS = {"bird": "beak", "bat": "fangs", "wyvern": "fangs"}
 RUNNERS = {"raptor": "snout", "rex": "snout", "ostrich": "beak"}
 REPTILES = ("lizard", "snake")
 # A human upper body on two animal legs.
-UPRIGHT = ("satyr", "minotaur")
+UPRIGHT = ("satyr", "minotaur", "werewolf")
+# Those with the head of an animal, and its teeth.
+MUZZLES = {"minotaur": "flat", "werewolf": "fangs"}
 # A human upper body where the head of an animal would be.
 HALF_HUMAN = ("centaur", "naga", "arachne", *UPRIGHT)
 # Where their head and neck are in every picture, since all are drawn over the same pose: left, top and size as
@@ -348,6 +351,8 @@ def pose_of(animal, parts, out):
     if not parts:
         return POSES.get(animal, POSES["legs"])
     out.parent.mkdir(parents=True, exist_ok=True)
+    if animal in UPRIGHT:
+        return shutil.copyfile(HERE / f"creature/pose-{animal}-{parts[0]}.png", out)
     blender("creature/pose.py", out, animal, *parts)
     return out
 
@@ -623,9 +628,10 @@ def animate(mesh, folder, build, heads, parts, size):
             if (work / "reject.txt").exists():
                 raise ValueError(f"{(work / 'reject.txt').read_text()}, so it can't be animated. Try another mesh take.")
 
+        wings = WINGS.get(build) or next((WING_PARTS[part] for part in parts if part in WING_PARTS), None)
         if build in HALF_HUMAN:
             step("Finding its waist")
-            blender("creature/waist.py", mesh, work, build)
+            blender("creature/waist.py", mesh, work, build, *(["wings"] if wings else []))
             check()
             mesh = work / "beast.blend"
         if build in REPTILES or build == "naga":
@@ -651,11 +657,11 @@ def animate(mesh, folder, build, heads, parts, size):
             check()
         elif build in UPRIGHT:
             step("Rigging and animating")
-            blender("creature/upright.py", mesh, work, build)
+            blender("creature/upright.py", mesh, work, build, *(["wings"] if wings else []))
             check()
-            if build == "minotaur":
+            if build in MUZZLES:
                 # one without a clear mouth keeps it closed
-                blender("creature/mouth.py", work / "head", "flat")
+                blender("creature/mouth.py", work / "head", MUZZLES[build])
         elif build in RUNNERS:
             step("Finding its legs and arms")
             blender("creature/stride.py", mesh, work)
@@ -666,7 +672,6 @@ def animate(mesh, folder, build, heads, parts, size):
             check()
         else:
             *shape, teeth, feet = BUILDS[build]
-            wings = WINGS.get(build) or next((WING_PARTS[part] for part in parts if part in WING_PARTS), None)
             strike = next((TAIL_PARTS[part] for part in parts if part in TAIL_PARTS), None)
             if strike:
                 shape[2] = 0
@@ -697,6 +702,9 @@ def animate(mesh, folder, build, heads, parts, size):
         if build in HALF_HUMAN:
             step("Animating its human half")
             blender("creature/human.py", work, build)
+            if wings:
+                step("Teaching it to fly")
+                blender("creature/soar.py", work, wings)
         if heads > 1:
             step("Growing more heads")
             blender("creature/heads.py", work, heads)

@@ -84,9 +84,10 @@ def beat(phase, wing, flap):
 
 class Wing:
 
-    def __init__(self, shoulder, sign, long, kind):
-        self.shoulder, self.sign, self.long, self.kind = (np.array(shoulder, float), sign, long, kind)
-        self.frame = np.array([[sign, 0, 0], [0, 1.0, 0], [0, 0, 1.0]])
+    def __init__(self, shoulder, sign, long, kind, lay=np.eye(3)):
+        """lay: turns the body until its back is up, when it stands upright. All angles of the wing are measured there."""
+        self.shoulder, self.sign, self.long, self.kind, self.lay = (np.array(shoulder, float), sign, long, kind, lay)
+        self.frame = lay.T @ np.diag([sign, 1.0, 1.0])
         self.bones = bones(kind)
 
     def at(self, place):
@@ -132,7 +133,7 @@ class Wing:
         out = np.array([s * np.cos(u) * np.cos(k), np.cos(u) * np.sin(k), np.sin(u)])
         top = np.array([-s * np.sin(u), 0, np.cos(u)])
         behind = unit(np.cross(top, out)) * s
-        frame = level @ turn_about(out, -s * goal[2]) @ np.stack([out, behind, np.cross(out, behind) * s], -1)
+        frame = level @ self.lay.T @ turn_about(out, -s * goal[2]) @ np.stack([out, behind, np.cross(out, behind) * s], -1)
         A = []
         for name, hold, start, angle, folded, hangs, bends in self.bones:
             c, z = np.cos(np.radians(fold * (folded - angle))), np.sin(np.radians(fold * (folded - angle)))
@@ -161,7 +162,8 @@ class Wing:
             near.insert(x, i)
         near.balance()
         costs = {}
-        ups = range(-80, -39, 10) if self.kind == 'feathers' else range(40, 71, 10)
+        # feathers lie along the flanks of an animal, but behind the back of what stands upright
+        ups = range(-80, -39, 10) if self.kind == 'feathers' and (self.lay == np.eye(3)).all() else range(40, 71, 10)
         for up in ups:
             for back in range(-10, 21, 6):
                 for twist, self.tuck in ((a, b) for a in (-20, -10, 0, 10, 20) for b in (0, 0.02, 0.04)):

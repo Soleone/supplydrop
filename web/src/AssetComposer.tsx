@@ -105,7 +105,8 @@ export function AssetComposer({
   const [submitting, setSubmitting] = useState(false);
   const canCheck = state.checkedBy.length > 0;
   const manyHeaded = !state.oneHeaded.includes(state.creatureBuilds[build]);
-  const mixable = state.partBodies.includes(state.creatureBuilds[build]);
+  const partPlaces = state.partPlaces[state.creatureBuilds[build]] ?? [];
+  const fitting = parts.filter((part) => partPlaces.includes(state.creatureParts[part]));
   // Only OpenAI draws from a reference, and only props so far.
   const canReference =
     kind === "prop" && state.models.image.some(({ id, on }) => on && id === "openai");
@@ -141,7 +142,7 @@ export function AssetComposer({
         ...(kind === "creature" && {
           build,
           ...(manyHeaded && { heads }),
-          ...(mixable && { parts }),
+          ...(partPlaces.length > 0 && { parts: fitting }),
         }),
         ...(kind !== "character" || assembly === "freeform" ? { size } : {}),
         ...(supplied
@@ -341,10 +342,11 @@ export function AssetComposer({
             <BuildPreview build={build} />
           </div>
         )}
-        {kind === "creature" && mixable && (
+        {kind === "creature" && partPlaces.length > 0 && (
           <PartsField
             parts={state.creatureParts}
-            value={parts}
+            places={partPlaces}
+            value={fitting}
             mixes={mixesOf(state.drafts)}
             onChange={setParts}
             onMix={(mix) => {

@@ -151,7 +151,7 @@ export function createReplay(runs: ReplayRun[]) {
         headCounts: [],
         oneHeaded: [],
         creatureParts: {},
-        partBodies: [],
+        partPlaces: {},
       };
     },
     act: ({ action, id, take }: Record<string, unknown>) => {

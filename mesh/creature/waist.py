@@ -1,17 +1,20 @@
-"""Takes the human half off a centaur, naga, spider queen, satyr or minotaur, so that the rest is an animal like any other. human.py puts it back.
-blender -b -P waist.py -- in.glb folder centaur|naga|arachne|satyr|minotaur. Writes beast.blend with the animal as Creature and the rest as Human, or reject.txt.
-Both keep where each point was, and the animal's new skin over the cut is marked as lid. The bull's half of a minotaur also goes into the folder
+"""Takes the human half off a centaur, naga, spider queen, satyr, minotaur or werewolf, so that the rest is an animal like any other. human.py puts it back.
+blender -b -P waist.py -- in.glb folder centaur|naga|arachne|satyr|minotaur|werewolf [wings]. Writes beast.blend with the animal as Creature and the rest as Human, or reject.txt.
+Both keep where each point was, and the animal's new skin over the cut is marked as lid. The upper half of one with the head of an animal also goes into the folder
 head, where mouth.py can open its muzzle."""
 import bmesh, bpy, sys, numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
-from body import arrays, load, marked, save, without_scraps
+from body import arrays, cut, load, marked, save, without_scraps
 from fit import center, clusters, surface_points
 from gate import torn
+from pluck import follow
+from perch import joined
 from insect import CELL, SIZE, branches, bridged, facing, tree_of
 from straighten import Reject, flood
 from two_legs import find_leg, leg_joints
-ON_TWO_LEGS = ('satyr', 'minotaur')
+WITH_MUZZLE = ('minotaur', 'werewolf')
+ON_TWO_LEGS = ('satyr', *WITH_MUZZLE)
 
 def round_at(p, z, middle):
     """The widest ball in the trunk at that height: how wide it is and where its middle is. middle: where the trunk was just above."""
@@ -170,7 +173,28 @@ def faces_back(p, kind):
     d = flood(cells, inv.ravel()[top])[inv.ravel()]
     return p[top, 1] > p[d > np.percentile(d, 85), 1].mean()
 
-def main(src, folder, kind):
+def bare_back(body, v, f, p):
+    """Moves the wings on its back into an object of their own, called Wings. Returns what is left."""
+    top = p[:, 2].max()
+    front = np.median(p[(abs(p[:, 0]) < 0.05) & (abs(p[:, 2] - 0.58 * top) < 0.08 * top), 1]) - 0.04
+    on = np.zeros(len(p), bool)
+    for sign in (1, -1):
+        out, wing = sign * p[:, 0], None
+        tip = p[(out + p[:, 2]).argmax()]
+        for c in np.arange(0.4, 0.02, -0.01):
+            ids = np.flatnonzero(out > c)
+            more = ids[joined(p[ids], tip)]
+            # where it meets the shoulder, the arm hangs on it too
+            if ((p[more, 1] < front) & (p[more, 2] < 0.8 * top)).sum() > 5:
+                break
+            start, wing = c, more
+        if wing is None:
+            raise Reject('The wings of this mesh are not clear of its body and arms')
+        print('wing from', round(start, 2), 'to', tip.round(3), len(wing))
+        on[wing] = True
+    return cut(body, marked(tree_of(p), on, v, f), np.zeros(len(f), bool))
+
+def main(src, folder, kind, winged):
     body, v, f = without_scraps(load(src)[0])
     if reason := torn(v, f):
         raise Reject(reason)
@@ -183,6 +207,15 @@ def main(src, folder, kind):
         v, p = (v * [-1, -1, 1], p * [-1, -1, 1])
     shift = np.array([(p[:, 0].min() + p[:, 0].max()) / 2, 0, p[:, 2].min()])
     v, p = (v - shift, p - shift)
+    if winged:
+        whole = v
+        body.data.vertices.foreach_set('co', v.astype(np.float32).ravel())
+        v, f = bare_back(body, v, f, p)
+        # the rest is as large as one without wings
+        size = SIZE / np.ptp(v, 0).max()
+        follow(whole, whole * size)
+        v = v * size
+        p = surface_points(v, f, 60000)
     # horns may reach higher than the head
     crown = np.where((abs(p[:, 0]) < 0.04) | (kind not in ON_TWO_LEGS), p[:, 2], 0).argmax()
     z, at, wide, human, found = find_waist(p, crown, kind in ON_TWO_LEGS)
@@ -192,12 +225,12 @@ def main(src, folder, kind):
     v, _ = arrays(body)
     save(body, v, folder / 'beast.blend')
     np.savez(folder / 'waist.npz', at=[*at, z], wide=wide, **found)
-    if kind == 'minotaur':
+    if kind in WITH_MUZZLE:
         muzzle(folder / 'head', found['trunk'][3])
 
 if __name__ == '__main__':
-    src, folder, kind = sys.argv[sys.argv.index('--') + 1:]
+    src, folder, kind, *winged = sys.argv[sys.argv.index('--') + 1:]
     try:
-        main(src, Path(folder), kind)
+        main(src, Path(folder), kind, bool(winged))
     except Reject as reason:
         (Path(folder) / 'reject.txt').write_text(str(reason))
