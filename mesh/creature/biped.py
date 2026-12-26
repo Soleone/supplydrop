@@ -136,7 +136,7 @@ class Biped:
         self.front = np.flatnonzero(self.only([*self.neck, self.head, self.jaw]) > 0.6)[::2] if self.neck else self.trunk
         self.rear = [np.flatnonzero(self.only([b]) > 0.5)[::2] for b in self.tail]
         self.ends = np.concatenate([self.front, *self.rear])
-        self.toes = {s: np.flatnonzero(self.only([b + 3]) > 0.5) for s, b in self.leg_bones.items()}
+        self.heels, self.toes = ({s: np.flatnonzero(self.only([b + k]) > 0.5) for s, b in self.leg_bones.items()} for k in (2, 3))
 
     def only(self, bones):
         return self.w[:, bones].sum(1)
@@ -197,7 +197,7 @@ class Biped:
             u, _, x = np.linalg.svd((1 - c['air']) * np.eye(3) + c['air'] * A[1, :3, :3])
             R = u @ x
             toe = R @ turn(toes, 0, 0)
-            for _ in range(4):
+            for _ in range(20):
                 # it stands up on its toes when its leg is too short
                 for more in range(0, 80, 5):
                     foot = R @ turn(-fold + 0.6 * tilt + more, 0, 0)
@@ -210,9 +210,15 @@ class Biped:
                     A[b + k, :3, :3] = T
                     A[b + k, :3, 3] = now - T @ was
                 low = 0 if c.get('hang') else -self.skin(A, self.toes[s])[:, 2].min() - 0.004
-                if low < 0.001:
+                goal[2] += max(low, 0)
+                # deep in a crouch its foot lies down, but its heel stays out of the ground
+                skin = self.skin(A, self.heels[s])
+                heel = skin[skin[:, 2].argmin()]
+                sunk = -0.004 - heel[2] if fold > 0 and not c.get('hang') else 0
+                if low < 0.001 and sunk < 0.0005:
                     break
-                goal[2] += low
+                if sunk > 0:
+                    fold = max(fold - np.degrees(sunk / max(np.linalg.norm(heel - ball), 0.02)), 0)
             if c['air'] == 0 and not (steps and steps[s][2]):
                 miss = max(miss, off)
         P = self.finish_pose(A, c)
