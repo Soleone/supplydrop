@@ -21,6 +21,8 @@ WINGS = {
 class Soaring(Winged):
     # face down, its back is up like that of an animal
     lay = np.array([[1.0, 0, 0], [0, 0, -1], [0, 1, 0]])
+    # its own arms have an upper arm and a hand too
+    called = 'Wing'
 
     def bone(self, name):
         return list(self.old['names']).index(name)

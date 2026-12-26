@@ -46,6 +46,7 @@ AIR = {
 class Winged:
     # see wing.py: what turns the body until its back is up
     lay = np.eye(3)
+    called = ''
 
     def __init__(self, folder, kind):
         d = dict(np.load(folder / 'rigged.npz'))
@@ -65,7 +66,7 @@ class Winged:
         for (side, wing), (on, share) in zip(zip(SIDES, wings), held):
             wing.first, wing.on = (len(names), on)
             for (name, *_), m, hold in zip(wing.bones, *wing.bind()):
-                names.append(side + name)
+                names.append(side + self.called + name)
                 par.append(self.chest if hold < 0 else wing.first + hold)
                 bind.append(m)
             wing.carry(v, w, wing.first, (on, share), len(own))
