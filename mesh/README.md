@@ -28,11 +28,12 @@ kind are in the `KINDS` table:
 
 | Kind | Triangles | Rebuild grid | Texture |
 | --- | ---: | ---: | ---: |
-| Prop | 5,000 | 192 | 2048 |
+| Prop | 5,000 | 384 | 2048 |
 | Character | 30,000 | 512 | 4096 |
 | Creature | 20,000 | 512 | 2048 |
 
-Props stay low because the baked normal map carries the detail. Characters need more triangles and a finer grid,
+Props stay low because the baked normal map carries the detail. Their grid costs no triangles: at 192 the gaps between bars and
+planks fuse shut, at 384 they stay open and the mesh is closer to its source. Characters need more triangles and a finer grid,
 or faces turn to mush up close. Creatures need the finer grid as well: at 192 a wolf's toes and a centaur's fingers fuse,
 and more triangles don't bring them back. The page starts creatures at 40,000: the rig replaces the generated wings, which
 take about half of a dragon's.
@@ -45,7 +46,7 @@ What that costs in a game, measured with 24 running wolves at 1440p on an RTX 40
 | Nanite | 5.04 | 5.16 | 5.30 | 5.59 |
 
 Nanite also took about 820 MB more video memory, so creatures are normal meshes. Part of that is a fixed cost that a game already
-using Nanite has paid. A finer grid doesn't help small props: with the normal map 192 and 512 look alike, and 384 tore holes in thin soil.
+using Nanite has paid.
 
 The rebuild wraps both sides of every wall, so a closed object gets a second layer inside that nobody can see.
 For props, `drop_hidden` in `simplify.py` removes what no ray from outside reaches, before simplifying. That nearly doubles the

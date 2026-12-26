@@ -13,6 +13,8 @@ from full_color import see_through
 PREVIEW_FACES = 150_000
 # A face is as small as a boot, and would get as few triangles: 1 in 100, and its nose one or two.
 FACE_ROOM = 4
+# Directions to look from for what can be seen of a prop.
+LOOKS = 1024
 
 
 def remesh(vertices, faces, resolution, center, size):
@@ -38,8 +40,9 @@ def drop_hidden(surface, grid=None):
         return
     rays = cumesh.cuBVH(vertices, solid)
     seen = torch.zeros(len(faces), dtype=torch.bool, device="cuda")
-    for i in range(128):  # directions spread evenly over a sphere
-        z = 1 - (2 * i + 1) / 128
+    # Spread evenly over a sphere. With 128, faces down in the gaps between planks went unseen and left holes there.
+    for i in range(LOOKS):
+        z = 1 - (2 * i + 1) / LOOKS
         radius, turn = math.sqrt(1 - z * z), (i + .5) * math.pi * (1 + math.sqrt(5))
         direction = torch.tensor([radius * math.cos(turn), radius * math.sin(turn), z], device="cuda")
         left = torch.nonzero(~seen & (normals @ direction > 0)).ravel()

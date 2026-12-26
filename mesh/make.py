@@ -143,16 +143,14 @@ def metahuman_base_paths():
         )
     return head, body
 
-# Props keep thin walls solid on a coarse grid and need few triangles. Fingers and toes fuse on it however many triangles
-# there are, so characters and creatures get a fine one. Characters also need 30k triangles and 4K textures for faces to
-# survive up close, and are this tall unless --size says otherwise.
+# On a coarse grid the gaps between bars and planks fuse shut, and fingers and toes with them, however many triangles there
+# are. A finer one costs no triangles. Characters also need 30k triangles and 4K textures for faces to survive up close, and
+# are this tall unless --size says otherwise.
 KINDS = {
-    "prop": {"tris": 5000, "max_tris": 75000, "low_resolution": 192, "texture": 2048},
+    "prop": {"tris": 5000, "max_tris": 75000, "low_resolution": 384, "texture": 2048},
     "character": {"tris": 30000, "max_tris": 120000, "low_resolution": 512, "texture": 4096, "height": 1.8},
     "creature": {"tris": 20000, "max_tris": 120000, "low_resolution": 512, "texture": 2048},
 }
-# A prop with enough triangles to show it is rebuilt finer, which keeps carved grooves and straps clean up close.
-FINE_PROP = {"tris": 20000, "low_resolution": 384}
 # What TRELLIS spends on the surface every later step copies. Most of the time goes here, not into triangles.
 QUALITIES = {
     "draft": "512",
@@ -398,11 +396,9 @@ def build_skin(cutout, stem, seed, master):
         notes_file.write_text(json.dumps({**json.loads(notes_file.read_text()), "grids": grids}, indent=2))
 
 
-def rebuild_grid(kind, triangles, build=None):
-    if build in HALF_HUMAN:  # a face needs what a character's does
-        return KINDS["character"]["low_resolution"]
-    fine = kind == "prop" and triangles >= FINE_PROP["tris"]
-    return (FINE_PROP if fine else KINDS[kind])["low_resolution"]
+def rebuild_grid(kind, build=None):
+    # Half a human has a face, which needs what a character's does.
+    return KINDS["character" if build in HALF_HUMAN else kind]["low_resolution"]
 
 
 def build_mesh(kind, cutout, stem, model, quality, seed, triangles, back, animal):
@@ -414,7 +410,7 @@ def build_mesh(kind, cutout, stem, model, quality, seed, triangles, back, animal
     loaded.load(model)
     step("Building the mesh")
     loaded.ask(model, image=cutout, back=back, out=stem, seed=seed, type=pipeline_type, lows=[triangles],
-               low_resolution=rebuild_grid(kind, triangles, animal), kind=kind)
+               low_resolution=rebuild_grid(kind, animal), kind=kind)
     tell_mesh(stem, triangles)
 
 
@@ -469,7 +465,7 @@ def change_head(kind, cutout, stem, triangles, build, head_of, head):
     copy_mesh(kept / "body", stem)
     with tempfile.TemporaryDirectory() as folder:
         loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, head=head, out=Path(folder) / "head", lows=[triangles],
-                   low_resolution=rebuild_grid(kind, triangles, build), kind=kind)
+                   low_resolution=rebuild_grid(kind, build), kind=kind)
     if "head" not in json.loads(stem.with_name(f"{stem.name}.json").read_text()):
         raise ValueError("That head doesn't fit the body. Choose another one.")
     tell_mesh(stem, triangles)
@@ -516,7 +512,7 @@ def build_heads(kind, cutout, stem, seed, triangles, build):
         loaded.load("trellis2")
         step("Building its head several times")
         loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, face=FACES[build],
-                   out=folder / "head", seed=seed, lows=[triangles], low_resolution=rebuild_grid(kind, triangles, build), kind=kind)
+                   out=folder / "head", seed=seed, lows=[triangles], low_resolution=rebuild_grid(kind, build), kind=kind)
     tell_mesh(stem, triangles)
 
 
@@ -549,10 +545,11 @@ def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside
     notes_file = stem.with_name(f"{stem.name}.json")
     notes = json.loads(notes_file.read_text())
     if stem.with_name(f"{stem.name}_{settings['tris']}.ply").exists():
-        settings["low_resolution"] = notes.get("grids", {}).get(str(settings["tris"]), settings["low_resolution"])
+        # Game meshes that don't say were made when props had a coarser one.
+        settings["low_resolution"] = notes.get("grids", {}).get(str(settings["tris"]), 192 if kind == "prop" else settings["low_resolution"])
     else:
         step("Simplifying the mesh")
-        settings["low_resolution"] = rebuild_grid(kind, settings["tris"], animal)
+        settings["low_resolution"] = rebuild_grid(kind, animal)
         run(python_of(TRELLIS / "env"), HERE / "simplify.py", stem.with_name(f"{stem.name}.ply"), settings["tris"],
             settings["low_resolution"], kind)
         notes.setdefault("grids", {})[str(settings["tris"])] = settings["low_resolution"]
@@ -599,7 +596,7 @@ def replay(kind, out, archive, target, route):
     if recipe["kind"] != kind:
         raise ValueError("Incompatible master recipe")
     first = target == recipe["triangles"]
-    grid = 0 if route != "grid" else recipe["grid"] if first else rebuild_grid(kind, target)
+    grid = 0 if route != "grid" else recipe["grid"] if first else rebuild_grid(kind)
     if not first or not grid:
         step("Simplifying the winning surface")
         run(python_of(TRELLIS / "env"), HERE / "simplify.py", out / "mesh/winner.ply", target, grid, kind)

@@ -47,7 +47,7 @@ jq -s 'map(select(.lowestMm < -20)) | sort_by(.lowestMm)' floor.jsonl
 
 ### 1. Shape and topology
 
-[Today](../mesh/make.py), Standard and High share the standard reconstruction setting. High spends more triangles, and props at 20,000 triangles move from a 192 to a 384 rebuild grid. A dense source, [direct or grid simplification](../mesh/simplify.py), bounded surface refitting, high-resolution material data and [repeatable bakes](../mesh/master.py) already exist. The [local timing notes](../mesh/README.md#timing) report 2–4× the time and an out-of-memory failure at 1536. More triangles cannot reopen fingers fused in the source.
+[Today](../mesh/make.py), Standard and High share the standard reconstruction setting. High spends more triangles. Props are rebuilt on a 384 grid. A dense source, [direct or grid simplification](../mesh/simplify.py), bounded surface refitting, high-resolution material data and [repeatable bakes](../mesh/master.py) already exist. The [local timing notes](../mesh/README.md#timing) report 2–4× the time and an out-of-memory failure at 1536. More triangles cannot reopen fingers fused in the source.
 
 **Compare views first.** [Supplydrop's TRELLIS adapter](../mesh/mesh_trellis.py) alternates the front and back across sampling steps. [Pixal3D here](../mesh/pixal.py) estimates a camera for a single picture, and [installation](../mesh/install.py) explicitly excludes the multi-view weights. [Upstream Pixal3D](https://github.com/TencentARC/Pixal3D#inference) released a separate multi-view pipeline with camera matrices and horizontal field of view. That is the most relevant local challenger.
 
