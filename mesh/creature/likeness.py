@@ -43,8 +43,9 @@ def seen(points, colors, view, size):
     return (sums / count.clamp(min=1)[:, None]).reshape(size, size, 3), (count > 0).reshape(size, size)
 
 
-def find_view(points, colors, picture):
-    """The camera from which the outline and the lights and darks match the picture best."""
+def find_view(points, colors, picture, around=50):
+    """The camera from which the outline and the lights and darks match the picture best, up to around degrees to either
+    side of the front."""
     size = 96
     some = torch.randperm(len(points), generator=torch.Generator().manual_seed(0))[:100_000].to(points.device)
     points, colors = points[some], colors[some]
@@ -58,7 +59,7 @@ def find_view(points, colors, picture):
         alike = torch.corrcoef(torch.stack([shown.mean(2)[both], light[both]]))[0, 1]
         return float(both.sum() / (has | covered).sum() + .5 * alike)
 
-    best = max(((yaw, pitch, near) for yaw in np.radians(range(-50, 51, 10)) for pitch in (-.2, 0, .2, .4, .6)
+    best = max(((yaw, pitch, near) for yaw in np.radians(range(-around, around + 1, 10)) for pitch in (-.2, 0, .2, .4, .6)
                 for near in (.2, .5)), key=match)
     for step in (.1, .04, .015):
         for _ in range(4):

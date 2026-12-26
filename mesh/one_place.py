@@ -191,7 +191,7 @@ class Look:
         self.points, colors = (torch.tensor(np.asarray(part), dtype=torch.float32, device=DEVICE) for part in (mesh.vertices, colors))
         self.frame = frame_of(cutout)
         picture = torch.tensor(np.asarray(framed(cutout, self.frame)), dtype=torch.float32, device=DEVICE) / 255
-        view = find_view(self.points, colors, picture)
+        view = find_view(self.points, colors, picture, 180)  # a prop can face any way
         self.project = lambda points: project(points, view)
         across, _ = self.project(self.points)
         low, high = across.min(0).values, across.max(0).values
