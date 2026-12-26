@@ -1126,6 +1126,10 @@ const spotActions: Record<SpotMode, { action: string; hint: string }> = {
   smooth: { action: "Smooth it", hint: "Flattens bumps smaller than the mark." },
 };
 
+/** A mesh is built inside a cube with sides of 1 around the origin, and its longest side fills it. */
+const atEnd = ([x, y, z, radius]: Mark) =>
+  Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) + radius / 2 > 0.5;
+
 /** Marks spots on the mesh beside it, to change, remove or smooth only those. */
 function TouchUp({
   marks,
@@ -1199,6 +1203,12 @@ function TouchUp({
         </label>
       )}
       <p className="text-xs text-muted-foreground">{spotActions[mode].hint}</p>
+      {mode === "change" && marks.some(atEnd) && (
+        <p className="text-xs">
+          A mark is at an end of the mesh. What is new can't stick out past that end. To make it
+          longer or taller, change the whole picture instead.
+        </p>
+      )}
       <div className="flex gap-2">
         <Button
           className="flex-1"
