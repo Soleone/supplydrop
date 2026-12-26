@@ -28,6 +28,7 @@ import {
   MeshStandardMaterial,
   type Object3D,
   type PerspectiveCamera,
+  Plane,
   SRGBColorSpace,
   SkeletonHelper,
   type SkinnedMesh,
@@ -41,6 +42,7 @@ import {
   type Asset,
   type Scene,
   assetKey,
+  generatedMesh,
   loadMannequin,
   loadScene,
   favoriteMeshes,
@@ -172,6 +174,7 @@ export default function ModelView({
               reset={framed}
               direction={savedDirection}
               still={!moving}
+              mount={generatedMesh(asset)?.delivery?.form}
             >
               <WithMaterials scene={shown}>
                 {(materials) =>
@@ -386,6 +389,7 @@ export function Fit({
   refit,
   reset = 0,
   direction,
+  mount,
   still = false,
   children,
 }: {
@@ -394,10 +398,22 @@ export function Fit({
   reset?: unknown;
   /** Shared ref to remember the chosen camera angle even if the viewer unmounts between assets. */
   direction?: RefObject<ViewDirection | null>;
+  mount?: string;
   still?: boolean;
   children: ReactNode;
 }) {
   const group = useRef<Group>(null);
+  // Mounted arms travel through the surface while emerging and retracting. Keep the view on the visible side.
+  const side = mount === "ground" ? 1 : mount === "ceiling" ? -1 : 0;
+  const renderer = useThree((state) => state.gl);
+  useEffect(() => {
+    if (!side) return;
+    const plane = new Plane(new Vector3(0, side, 0), 0);
+    renderer.clippingPlanes.push(plane);
+    return () => {
+      renderer.clippingPlanes.splice(renderer.clippingPlanes.indexOf(plane), 1);
+    };
+  }, [renderer, side]);
   const frames = useRef(0);
   const fitted = useRef(false);
   const lastReset = useRef(reset);
@@ -434,6 +450,11 @@ export function Fit({
     group.current.traverse((object) => {
       if ((object as Bone).isBone) box.expandByPoint(object.getWorldPosition(new Vector3()));
     });
+    if (side) {
+      const height = box.max.y - box.min.y;
+      box.min.y = side > 0 ? 0 : -height;
+      box.max.y = side > 0 ? height : 0;
+    }
     const sphere = box.getBoundingSphere(new Sphere());
     // In a picture taller than wide, the width is what it has to fit.
     const distance =
@@ -447,6 +468,10 @@ export function Fit({
       if (current) savedDirection.current = current;
     }
     const dir = fitDirection(savedDirection.current, isReset);
+    if (!savedDirection.current) {
+      if (side < 0) dir.y *= -1;
+      if (mount === "tail") dir.set(1, 0.3, 0.35).normalize();
+    }
     cam.position.copy(sphere.center).addScaledVector(dir, distance);
     cam.near = distance / 100;
     cam.far = distance * 100;

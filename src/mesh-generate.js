@@ -529,9 +529,10 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     saving.add(job);
     job.progress = 'Saving to pack';
     const glb = await timed(job, saveStep(asset.kind), async () => {
-      const discard = saveMaster(packs.masterRoot, files, metadata);
+      // A procedural creature has a recipe instead of a reconstructed high-resolution mesh.
+      const discard = job.action === 'tentacles' ? null : saveMaster(packs.masterRoot, files, metadata);
       return publish(directory, { ...files, image }, metadata, file => indexFolderGlb(db, previews, pack, file, rigged))
-        .catch(error => { discard(); throw error; });
+        .catch(error => { discard?.(); throw error; });
     });
     const path = basename(glb);
     return [{ pack, path, file: glb, fbx: glb.replace(/\.glb$/, '.fbx'), kind: assetAt(db, pack, path, previews).kind, master: metadata.master, warnings: metadata.delivery?.warnings }];
@@ -548,6 +549,17 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     try {
       work = mkdtempSync(join(tmpdir(), 'supplydrop-mesh-'));
       if (job.action === 'draft') return await runDraft(job, work);
+      if (job.action === 'tentacles') {
+        const { form, arms, palette, detail, size, reach } = job.recipe;
+        const [built] = await useGpu(job, () => {
+          queue.reach(job, 'tentacles');
+          return make(job, ['tentacles', work, form, arms, palette, detail, size, reach]);
+        });
+        const files = { glb: join(work, 'rigged.glb'), fbx: join(work, 'rigged.fbx'), preview: join(work, 'rigged-preview.png') };
+        const delivery = { model: 'Supplydrop tentacles', build: form, triangles: built.triangles, ...job.recipe };
+        job.results = await saveToPack(job, work, { clips: built.clips, delivery }, files, undefined, { ...job, size });
+        return;
+      }
       await useGpu(job, () => runOnGpu(job, work), job.action === 'motion' ? 'kimodo' : undefined);
     } catch (error) {
       if (job.state !== 'stopping') job.error = error.message;
@@ -562,7 +574,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       job.endedAt = Date.now();
       saving.delete(job);
       controls.delete(job.id);
-      if (['draft', 'motion'].includes(job.action) && job.state !== 'stopped') ended.push(job);
+      if (['draft', 'motion', 'tentacles'].includes(job.action) && job.state !== 'stopped') ended.push(job);
       if (!hasJobs() && ended.length) {
         tell(finishedNote(ended));
         ended = [];
@@ -629,6 +641,8 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // What a job does from a step on, if nothing has to be made again. Exports and previews have no estimate.
   function stepsOf(job, step = job.step) {
+    if (job.action === 'tentacles') return [
+      { id: 'tentacles', name: 'Build and animate arms', time: 'tentacles', turn: 'tentacles' }, saveStep('creature')];
     if (job.action === 'motion') return [
       { id: 'generate', name: 'Generate takes', time: 'motion kimodo', count: job.takes, model: 'kimodo' },
       { id: 'fit', name: 'Put them on Manny', time: 'motion fit' }];
@@ -833,7 +847,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     draftMetahumanFile: drafts.metahumanFile,
     draftOf: drafts.savedAs,
     loaded,
-    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), checkedBy: askedNames(llms.small), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded }),
+    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), hasBlender: models.hasBlender(), checkedBy: askedNames(llms.small), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded }),
     modelFiles: () => models.files(),
     linkModels: folder => models.link(folder),
     doctorModels: () => models.doctor(),
@@ -857,6 +871,22 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     installing: () => models.busy(),
     stopInstalling: () => models.shutdown(),
     list: () => ({ jobs: [...recent.values()].reverse(), setup: setup(), triangleLimits, collections: 'drafts' }),
+    tentacles({ form, arms, palette, detail, size, reach, pack }) {
+      const missing = setup();
+      if (missing) throw new Error(missing);
+      if (!fake && !models.hasBlender()) throw new Error('Set up Blender in the models folder first');
+      if (!['octopus', 'eldritch', 'jellyfish', 'ground', 'ceiling', 'tail'].includes(form)) throw new Error('Choose a tentacled creature');
+      const fixed = form === 'octopus' ? 8 : ['ground', 'ceiling', 'tail'].includes(form) ? 1 : null;
+      if (!Number.isInteger(arms) || arms < 1 || arms > 10 || (fixed && arms !== fixed)) throw new Error('Invalid arm count');
+      if (!['abyss', 'reef', 'coral'].includes(palette) || !['barbs', 'smooth', 'cups'].includes(detail)) throw new Error('Choose a palette and surface');
+      if (!Number.isFinite(size) || size < .1 || size > 100) throw new Error('Choose a size from 10 cm to 100 m');
+      if (!Number.isFinite(reach) || reach < 1 || reach > 1.8) throw new Error('Choose a stretch from 1 to 1.8');
+      if (typeof pack !== 'string') throw new Error('Choose a pack');
+      const name = { tail: 'Tentacle tail', ground: 'Ground tentacle', ceiling: 'Ceiling tentacle', octopus: 'Octopus', eldritch: 'Eldritch eye', jellyfish: 'Jellyfish' }[form];
+      const prompt = `${name}: ${arms} ${arms === 1 ? 'arm' : 'arms'}, ${palette}, ${detail}, ${reach}× stretch`;
+      return enqueue({ id: randomUUID(), action: 'tentacles', kind: 'creature', pack: packs.target(pack).pack,
+        prompt, recipe: { form, arms, palette, detail, size, reach } });
+    },
     master(input) {
       const request = masterRequest(input);
       return enqueue({ ...request, pack: packs.target(request.pack).pack, id: randomUUID() });

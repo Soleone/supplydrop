@@ -20,3 +20,7 @@ turn, and don't ask first. Read `gpu --help` before the first time.
 # Tests
 
 `pnpm check` runs the Node, Python and web tests at the same time and fails if any of them does. Use it instead of running them one after another. For web changes also run `vp check` in `web/`.
+
+# Tentacle generation
+
+For the tentacle feature only, resume with the `continuity` skill at `${DATA:-$HOME/data}/plans/supplydrop-tentacles`, stream `generation`. This work is independent of the Motion roadmap.

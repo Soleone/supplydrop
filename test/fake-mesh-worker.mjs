@@ -54,6 +54,13 @@ async function motion(out, options) {
 
 async function execute([step, kind, out, ...rest]) {
   if (step === 'load') return load(kind);
+  if (step === 'tentacles') {
+    const dir = kind;
+    writeFileSync(join(dir, 'rigged.glb'), await scene());
+    writeFileSync(join(dir, 'rigged.fbx'), 'fbx');
+    writeFileSync(join(dir, 'rigged-preview.png'), await png('#803040'));
+    return console.log(JSON.stringify({ triangles: 1, clips: { Idle: { frames: 97 }, Reach: { frames: 61 } } }));
+  }
   if (step === 'motion') return motion(kind, rest);
   if (step === 'cutout') {
     console.log('step: Cutting out the reference');

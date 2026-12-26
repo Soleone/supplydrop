@@ -210,7 +210,7 @@ export function AssetAbout({
           onSteps={onSteps}
         />
       )}
-      {limits && (
+      {limits && !made?.delivery?.form && (
         <MeshDelivery key={assetKey(asset)} asset={asset} onPreview={onOpen} {...limits} />
       )}
       {recipe && (

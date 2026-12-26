@@ -411,6 +411,10 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
     if (id) status.jobs = status.jobs.filter(job => job.id === id);
     return sendJson(res, 200, status);
   }
+  if (meshes && req.method === 'POST' && url.pathname === '/api/tentacles') {
+    if (importing?.busy()) throw new Error('Stop the import before generating assets');
+    return sendJson(res, 200, { job: meshes.tentacles(await readJson(req)) });
+  }
   if (meshes && req.method === 'POST' && url.pathname === '/api/meshes') {
     if (importing?.busy()) throw new Error('Stop the import before using a master');
     return sendJson(res, 200, { job: meshes.master(await readJson(req)) });

@@ -89,7 +89,7 @@ export function Generate({
         <TabsContent value={kind} keepMounted>
           <GenerateMesh
             kind={kind}
-            visible={visible}
+            visible={visible && tab === kind}
             asset={asset}
             onAsset={(id) => onPlace({ asset: id })}
             library={library}

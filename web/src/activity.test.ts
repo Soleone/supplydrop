@@ -224,3 +224,18 @@ test("generate.activity-open: finished import and Fab library listing lead to Im
     },
   ]);
 });
+
+test("generate.tentacles: activity opens the saved creature without a draft", () => {
+  const result = { pack: "Deep", path: "octopus_1.glb", kind: "skeletal-mesh" };
+  const { finished } = activity(
+    snapshot([
+      job("arms", { action: "tentacles", kind: "creature", endedAt: 2, results: [result] }),
+    ]),
+    [],
+    [],
+  );
+  expect(finished[0]).toMatchObject({
+    medium: "creature",
+    opens: { pack: result.pack, path: result.path },
+  });
+});

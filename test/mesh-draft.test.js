@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { links } from '../src/catalog.js';
+import { fitting, links } from '../src/catalog.js';
 import { briefStore } from '../src/briefs.js';
 import { creatureBuilds, wanted } from '../src/drafts.js';
 import { addProject, planFetch } from '../src/fetch.js';
@@ -552,4 +552,21 @@ test('generate.build-preview: every build has a grey model that moves', () => {
     assert.ok(existsSync(join(previews, `${build}.glb`)), build);
     assert.ok(clips[build]?.length, build);
   }
+});
+
+test('generate.tentacles: validate the body and save playable clips directly to a pack', async t => {
+  const { meshes, db, pack, previews } = fixture(t);
+  const recipe = { form: 'octopus', arms: 8, palette: 'coral', detail: 'cups', size: 2, reach: 1.45, pack: pack.pack };
+  for (const invalid of [{ arms: 7 }, { form: 'ground' }, { form: 'tail' }, { form: 'eldritch', arms: 11 }, { detail: 'fur' }, { size: 0 }, { reach: 2 }]) {
+    assert.throws(() => meshes.tentacles({ ...recipe, ...invalid }));
+  }
+  const job = meshes.tentacles(recipe);
+  await meshes.wait();
+  assert.equal(job.state, 'done', job.error);
+  const [saved] = job.results;
+  assert.equal(saved.kind, 'skeletal-mesh');
+  assert.ok(existsSync(saved.fbx));
+  const metadata = JSON.parse(readFileSync(`${saved.file}.json`, 'utf8'));
+  assert.deepEqual([metadata.delivery.arms, metadata.delivery.reach, metadata.master], [8, 1.45, undefined]);
+  assert.deepEqual(fitting(db, saved.pack, saved.path, previews).fits.map(clip => [clip.name, clip.seconds]), [['Idle', 4], ['Reach', 2.5]]);
 });

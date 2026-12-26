@@ -25,10 +25,12 @@ const markColor = new Color("red");
 export default function TakeView({
   url,
   clips,
+  mount,
   marking,
 }: {
   url: string;
   clips?: string[];
+  mount?: string;
   marking?: Marking;
 }) {
   const [clip, setClip] = useState(clips?.[0]);
@@ -41,7 +43,7 @@ export default function TakeView({
         resize={{ offsetSize: true }}
       >
         <Suspense fallback={null}>
-          <Fit refit={`${url}|${clip}`} still={!clip}>
+          <Fit refit={mount ? url : `${url}|${clip}`} still={!clip} mount={mount}>
             <Take url={url} clip={clip} wireframe={wireframe} marking={marking} />
           </Fit>
         </Suspense>
