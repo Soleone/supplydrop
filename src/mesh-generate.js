@@ -296,8 +296,8 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   async function drawLocally(job, directory, { model: painter, takes, seed = 0, ...asked }, onPicture) {
     const { kind, over, marked, original, build, parts = [], examples = [] } = asked;
     let drawn = 0;
-    await make(job, ['images', kind, directory, pictureBrief({ ...asked, body: creatureBuilds[build] }), '--model', painter, '--takes', takes, '--seed', seed,
-      ...(build ? ['--build', build] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(over ? ['--over', over, ...(marked ? ['--examples', marked] : [])] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
+    await make(job, ['images', kind, directory, pictureBrief({ ...asked, closeUp: Boolean(marked), body: creatureBuilds[build] }), '--model', painter, '--takes', takes, '--seed', seed,
+      ...(build ? ['--build', build] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(over ? ['--over', over, ...(marked ? ['--marked', marked] : [])] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
       ({ image }) => onPicture({ bytes: readFileSync(nativePath(image)), seed: seed + drawn++ }));
   }
 

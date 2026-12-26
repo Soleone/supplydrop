@@ -75,6 +75,8 @@ export const skinBrief = (kind, look) => {
 };
 const changeBrief = change => `Change this picture: ${change}. Keep everything else exactly as it is: the same subject, shapes, colors, materials, pose, position, size in the frame, camera angle and light. The whole subject stays in frame on its plain light grey background. No text.`;
 const markedBrief = 'Image 1 is the picture to change. Image 2 is the same picture with the area to change tinted red. What is new fills that area and stays inside it. Never draw the red tint. ';
+// A local painter gets only the marked part to see, and draws tints and masks into the picture.
+const closeUpBrief = change => `Change this close-up of a larger picture: ${change}. What is new is in the middle and fills most of it. Keep everything else exactly as it is: the same shapes, colors, materials, camera angle and light. No text.`;
 // Parts drawn from the same picture of the whole fit each other.
 const partBrief = part => `Image 1 shows a whole object. Draw only one part of it, taken off and alone: ${part}. Everything that belongs to the rest is gone, and where the part met the rest it ends cleanly, with the surface behind it visible. Keep the exact same design, colors, materials, wear, proportions, camera angle and scale as in image 1. The part is complete, centered and alone on the plain light grey background, flat even light, no text.`;
 // The mesh model makes up whatever a picture doesn't show, so it gets the other side too.
@@ -93,9 +95,9 @@ export const isGarment = ({ kind, assembly }) => kind === 'character' && assembl
 // where, with part the whole that the prompt is a part of, with back the front of what to draw from behind, and original
 // the asset a skin is for.
 // reference is a picture to look at, for props drawn by OpenAI only and never with examples.
-export function pictureBrief({ kind, prompt, style, assembly, body, heads, parts, over, marked, part, back, original, reference, examples = [] }) {
+export function pictureBrief({ kind, prompt, style, assembly, body, heads, parts, over, marked, closeUp, part, back, original, reference, examples = [] }) {
   if (back) return backBrief(kind);
-  if (over) return part ? partBrief(prompt) : (marked ? markedBrief : '') + changeBrief(prompt);
+  if (over) return part ? partBrief(prompt) : closeUp ? closeUpBrief(prompt) : (marked ? markedBrief : '') + changeBrief(prompt);
   if (original) return skinBrief(kind, prompt);
   const asked = brief[isGarment({ kind, assembly }) ? 'garment' : kind](prompt, style, body, heads, parts);
   if (reference) return referenceBrief + asked;

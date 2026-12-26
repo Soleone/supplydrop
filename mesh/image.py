@@ -5,9 +5,10 @@ model is flux2 (FLUX.2 [klein] 4B, Apache 2.0), flux3 (FLUX 3 Klein, FLUX Kommun
 MIT); each runs in its own Python env. folder holds the model's files; flux2 comes from HF_HOME instead. Loads once, then
 takes one JSON request per line on stdin and answers each with one JSON line; make.py keeps it running between jobs.
 
-{"out": <folder>, "prompts": {<name>: <full prompt>}, "seeds": [0, 1], "pose": <png> or null, "examples": [<png>]} writes
+{"out": <folder>, "prompts": {<name>: <full prompt>}, "seeds": [0, 1], "pose": <png> or null, "examples": [<png>], "marked": <png>} writes
 <out>/<name>-<seed>.png and a .json beside each with prompt, seed, model and seconds, and says "drawn: <png>" after each. With a pose, the prompt redresses the
-figure in that image. examples are pictures that show the look. A failure ends the process.
+figure in that image. examples are pictures that show the look. marked is the pose
+with a part tinted: only that part is drawn, up close, and the prompt is about it. A failure ends the process.
 """
 import hashlib, json, os, sys, time
 from pathlib import Path
@@ -15,6 +16,7 @@ from pathlib import Path
 import torch
 from PIL import Image
 
+from close_up import close_up, put_back
 from offload import waits_in_place
 
 
@@ -144,17 +146,24 @@ for line in sys.stdin:
     out.mkdir(parents=True, exist_ok=True)
     cap_memory()
     torch.cuda.reset_peak_memory_stats()
+    if request.get("marked"):
+        whole = Image.open(pose).convert("RGB")
+        crop, box = close_up(whole, Image.open(request["marked"]).convert("RGB"))
+        pose = out / "close-up.png"
+        crop.save(pose)
     draw = prepare(list(prompts.values()), pose, request.get("examples", []))
     for number, (name, prompt, seed) in enumerate(drawings, 1):
         if number > 1:
             begin(number, len(drawings))
         started = time.perf_counter()
         image = draw(prompt, seed)
+        if request.get("marked"):
+            image = put_back(whole, image, box)
         seconds = time.perf_counter() - started
         stem = out / f"{name}-{seed}"
         image.save(stem.with_suffix(".png"))
         stem.with_suffix(".json").write_text(json.dumps({
-            "model": name_of_model, "prompt": prompt, "pose": pose, "seed": seed, "seconds": round(seconds, 2),
+            "model": name_of_model, "prompt": prompt, "pose": pose and str(pose), "seed": seed, "seconds": round(seconds, 2),
             "sha256": hashlib.sha256(stem.with_suffix(".png").read_bytes()).hexdigest(),
             "batch_load_seconds": round(load_seconds, 2),
             "peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2),

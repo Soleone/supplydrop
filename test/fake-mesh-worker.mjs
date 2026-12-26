@@ -100,6 +100,7 @@ async function execute([step, kind, out, ...rest]) {
     const [description] = rest;
     if (rest.includes('--examples')) readFileSync(rest[rest.indexOf('--examples') + 1]);
     if (rest.includes('--over')) { readFileSync(rest[rest.indexOf('--over') + 1]); console.log(`step: ${description}`); }
+    if (rest.includes('--marked')) { readFileSync(rest[rest.indexOf('--marked') + 1]); if (!description.startsWith('Change this close-up')) throw new Error('Expected the wording for a close-up'); }
     if (/(^|into )wait\./.test(description)) { console.log('step: Waiting'); await new Promise(() => {}); }
     if (description.includes('tell.')) throw new Error(description);
     if (/(^|into )fail\./.test(description)) throw new Error('Fake model failure');
