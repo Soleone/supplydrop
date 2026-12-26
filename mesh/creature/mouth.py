@@ -12,11 +12,13 @@ out, kind = sys.argv[sys.argv.index('--') + 1:]
 bpy.ops.wm.open_mainfile(filepath=out + '/shape.blend')
 m = np.load(out + '/shape.npz')
 v, f = (m['v'].astype(float), m['f'])
+upright = False
 if (Path(out) / 'spine.npz').exists():
-    # a snake or lizard, measured by straighten.py
-    head = np.load(out + '/spine.npz')['head']
-    k = v[:, 1] < head[1]
-    H = 2.5 * np.ptp(v[k, 2])
+    # a snake or lizard, measured by straighten.py, or the head of a minotaur, by waist.py
+    spine = np.load(out + '/spine.npz')
+    head = spine['head']
+    upright = 'tall' in spine
+    H = float(spine['tall']) if upright else 2.5 * np.ptp(v[v[:, 1] < head[1], 2])
     below = kind in ('beak', 'snout')
 else:
     J, info = fit(v, f)
@@ -132,6 +134,16 @@ co, _, tris, _, _, _ = delaunay_2d_cdt([Vector(q) for q in [*rim, *inner]], [], 
 co = np.array([tuple(q) for q in co])
 d = np.array([off(q) for q in co])
 deep = np.minimum(0.9 * d, 0.3 * h)
+head_skin = BVHTree.FromPolygons([tuple(q) for q in v], [tuple(t) for t in f[l == main].tolist()])
+
+def hollow(q, up, e):
+    """How deep it can be there without coming out through a lip that does not reach as far as the other."""
+    for less in (*0.7 ** np.arange(6), 0):
+        w = Vector(a + side * q[0] + u * q[1] + n * (up * e * less))
+        c, way, _, _ = head_skin.find_nearest(w)
+        if (w - c).dot(way) < 0:
+            break
+    return e * less
 uv = bm.loops.layers.uv.active
 mat = bpy.data.materials.new('Mouth')
 mat.use_nodes = True
@@ -143,7 +155,7 @@ body.data.materials.append(mat)
 slot = len(body.data.materials) - 1
 sheet = {}
 for up in (1, -1):
-    vs = [bm.verts.new(a + side * q[0] + u * q[1] + n * (up * (e + 1e-05))) for q, e in zip(co, deep)]
+    vs = [bm.verts.new(a + side * q[0] + u * q[1] + n * (up * (hollow(q, up, e) + 1e-05))) for q, e in zip(co, deep)]
     sheet[up] = vs
     for t in tris:
         t = [vs[i] for i in t]
@@ -177,7 +189,6 @@ def blob(way, rings, slot):
         x.material_index = slot
         x.smooth = True
     bmesh.ops.recalc_face_normals(bm, faces=F)
-head_skin = BVHTree.FromPolygons([tuple(q) for q in v], [tuple(t) for t in f[l == main].tolist()])
 
 # inside the closed head, with a little skin to spare
 def hidden(rings):
@@ -255,8 +266,10 @@ along = (V - a) @ u
 depth = -(V - a) @ n
 lip = low * step((reach - along) / (0.3 * reach))
 chin = step(depth / (0.35 * h))
+# the chest of a minotaur starts right under its chin
+deepest = 0.75 if upright else 1.5
 jaw = np.maximum(lip, chin) * low * step((0.9 * L - along) / (0.45 * L)) * (abs((V - a) @ side) < 1.1 * L) * (depth <
-    1.5 * h)
+    deepest * h)
 l = pieces(V, T)
 main = np.bincount(l).argmax()
 # a loose whisker moves with one jaw, in one piece

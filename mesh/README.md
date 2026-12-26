@@ -211,6 +211,9 @@ Good fingers start with the picture: over a guide with fists the image model dre
 have open hands. A vision model shown a whole picture always counts five fingers, so `handFaults` in `src/checks.js` shows it each hand enlarged,
 and prefers pictures where both are right. If none is, the best one is still built.
 
+Satyrs and minotaurs are cut at the waist the same way. `upright.py` gives what is left, two legs and maybe a tail, the rig of a bird
+without its neck and wings, and `human.py` puts the rest on top, bull's head and all. `mouth.py` opens the muzzle of a minotaur, from the folder `head`; one without a clear mouth keeps it closed.
+
 Hybrids are one of `BUILDS` with `PARTS` of other animals. `pose.py` puts the grey picture they are painted over together from a
 body and those parts, so a new mix needs no new file. The whole hybrid is one mesh. Horns stay part of the head. Wings are
 replaced by `graft.py`, like a griffin's. `sting.py` cuts the tail off before the animal is rigged, leaving a stub, and puts it back

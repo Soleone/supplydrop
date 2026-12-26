@@ -198,7 +198,7 @@ export function catalogTools(db, previewDir, embedder, selection, making) {
           size: { type: 'number', description: 'Prop or creature only: its longest side in meters. Leave out to have it estimated.' },
           quality: { type: 'string', enum: ['draft', 'standard', 'high'], default: 'standard', description: 'Not for a motion or sound.' },
           auto: { type: 'boolean', default: false, description: 'Not for a motion or sound: build it in one go. Otherwise it waits for the user to pick a picture. Only when they ask not to be stopped.' },
-          build: { type: 'string', enum: Object.keys(creatureBuilds), description: 'Needed for a creature: the animal whose body it has, also when it is a monster. People and humanoid monsters are characters.' },
+          build: { type: 'string', enum: Object.keys(creatureBuilds), description: 'Needed for a creature: the animal whose body it has, also when it is a monster. People and humanoid monsters are characters, except centaurs, nagas, arachnes, satyrs and minotaurs.' },
           parts: { type: 'array', items: { type: 'string', enum: partNames }, description: 'Creature only, for a hybrid: parts of other animals on the body in build. At most one pair of wings, one tail and one pair of horns or antlers, on a wolf, lion, bear, horse, deer, bull, boar, badger or rat.' },
           seconds: { type: 'number', description: 'Needed for a motion, 2 to 6 whole seconds, and a sound, 0.5 to 30.' },
           loop: { type: 'boolean', default: false, description: 'Motion only: ends as it starts, for a walk or an idle.' },

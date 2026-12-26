@@ -1,5 +1,5 @@
 """The rig of a body on two legs: root, body, neck, head, jaw, tail and legs, with feet that stay where they stand.
-flyer.py adds wings, runner.py a chest and arms. The creature faces -Y, so its left is +X."""
+flyer.py adds wings, runner.py a chest and arms. upright.py has no neck: a human half goes on top. The creature faces -Y, so its left is +X."""
 import json, numpy as np
 from mathutils.kdtree import KDTree
 from plant import strain
@@ -15,7 +15,8 @@ class Biped:
     arms = {}
 
     def __init__(self, folder):
-        self.mesh, d = np.load(folder / 'mouth.npz'), dict(np.load(folder / 'parts.npz'))
+        mouth = folder / 'mouth.npz'
+        self.mesh, d = np.load(mouth if mouth.exists() else folder / 'shape.npz'), dict(np.load(folder / 'parts.npz'))
         self.v, self.f = (self.mesh['v'].astype(float), self.mesh['f'])
         p = d['p']
         tree = KDTree(len(p))
@@ -33,23 +34,25 @@ class Biped:
         bind = np.tile(np.eye(4), (2, 1, 1))
         bind[1, :3, 3] = middle
         self.names, self.par, self.binds = (['Root', 'Body'], [-1, 0], list(bind))
-        J = d['neck_joints']
-        if chest:
-            self.chest = self.add('Chest', 1, J[-1], J[-2] - J[-1])
-            J = J[:-1]
-        n = len(J) - 1
         self.neck = []
-        for k in range(n, 0, -1):
-            self.neck.append(self.add(f'Neck{n - k + 1}', self.neck[-1] if self.neck else self.chest, J[k], J[k - 1] - J[k]))
-        self.head = self.add('Head', self.neck[-1], J[0], d['snout'] - J[0])
-        self.jaw = self.add('Jaw', self.head, self.mesh['hinge'], d['snout'] - self.mesh['hinge'])
+        # how steep its back is as it stands, compared to a bird
+        self.lean = 0
+        if 'neck_joints' in d:
+            J = d['neck_joints']
+            if chest:
+                self.chest = self.add('Chest', 1, J[-1], J[-2] - J[-1])
+                J = J[:-1]
+            n = len(J) - 1
+            for k in range(n, 0, -1):
+                self.neck.append(self.add(f'Neck{n - k + 1}', self.neck[-1] if self.neck else self.chest, J[k], J[k - 1] - J[k]))
+            self.head = self.add('Head', self.neck[-1], J[0], d['snout'] - J[0])
+            self.jaw = self.add('Jaw', self.head, self.mesh['hinge'], d['snout'] - self.mesh['hinge'])
+            self.lean = np.degrees(np.arctan2(J[-1][2] - self.hip[2], self.hip[1] - J[-1][1])) - 12
         T = d['tail_joints']
         self.tail = []
         for k in range(len(T) - 1):
             self.tail.append(self.add(f'Tail{k + 1}', self.tail[-1] if self.tail else 1, T[k], T[k + 1] - T[k]))
         self.leg_bones = {s: self.limb(s, ('Thigh', 'Shin', 'Foot', 'Toes'), 1, j) for s, j in self.legs.items()}
-        # how steep its back is as it stands, compared to a bird
-        self.lean = np.degrees(np.arctan2(J[-1][2] - self.hip[2], self.hip[1] - J[-1][1])) - 12
         # how much each joint of its tail has to turn to stream out behind it when its back is level
         rise = [np.degrees(np.arctan2(d[2], np.hypot(*d[:2]))) for d in np.diff(T, axis=0)]
         self.trail = np.diff([0, *(-0.85 * (self.lean + np.array(rise)))])
@@ -87,7 +90,10 @@ class Biped:
         w = np.zeros((len(v), len(self.names)))
         w[:, 1] = 1
         away = lambda key: d[key][near].mean(1)
-        for bones, dist, joints, wide in (([*[self.chest] * (self.chest > 1), *self.neck, self.head], away('ahead'), d['neck'][::-1], d['neck_wide'][::-1]), (self.tail, away('rear'), d['tail'], d['tail_wide'])):
+        lines = [(self.tail, away('rear'), d['tail'], d['tail_wide'])]
+        if self.neck:
+            lines.insert(0, ([*[self.chest] * (self.chest > 1), *self.neck, self.head], away('ahead'), d['neck'][::-1], d['neck_wide'][::-1]))
+        for bones, dist, joints, wide in lines:
             share = np.ones(len(v))
             hold = 1
             for b, at, r in zip(bones, joints, wide):
@@ -118,15 +124,16 @@ class Biped:
             w *= 1 - on[:, None]
             w[:, b:b + 3] += on[:, None] * bone_shares(v, joints, np.maximum(wide, 0.006), 1.1)
         soften(self.v, self.f, w)
-        w[:, self.jaw] = w[:, self.head] * self.mesh['jaw']
-        w[:, self.head] *= 1 - self.mesh['jaw']
+        if self.neck:
+            w[:, self.jaw] = w[:, self.head] * self.mesh['jaw']
+            w[:, self.head] *= 1 - self.mesh['jaw']
         np.put_along_axis(w, np.argsort(w, 1)[:, :-4], 0, 1)
         self.w = w / w.sum(1, keepdims=True)
 
     def regions(self, trunk):
         """Which points of the skin are the body, held by these bones, its front, its tail and its toes."""
         self.trunk = np.flatnonzero(self.only(trunk) > 0.9)[::2]
-        self.front = np.flatnonzero(self.only([*self.neck, self.head, self.jaw]) > 0.6)[::2]
+        self.front = np.flatnonzero(self.only([*self.neck, self.head, self.jaw]) > 0.6)[::2] if self.neck else self.trunk
         self.rear = [np.flatnonzero(self.only([b]) > 0.5)[::2] for b in self.tail]
         self.ends = np.concatenate([self.front, *self.rear])
         self.toes = {s: np.flatnonzero(self.only([b + 3]) > 0.5) for s, b in self.leg_bones.items()}
@@ -248,8 +255,9 @@ class Biped:
             p -= 0.5 * c['level'] * self.lean + lift
             A[b] = A[hold] @ about(self.bind[b, :3, 3], turn(p / len(self.neck), y / len(self.neck), 0))
             hold = b
-        A[self.head] = A[hold] @ about(self.bind[self.head, :3, 3], turn(c['head'][0] - 0.4 * c['level'] * self.lean, c['head'][1], 0))
-        A[self.jaw] = A[self.head] @ about(self.bind[self.jaw, :3, 3], turn(c['jaw'], 0, 0))
+        if self.neck:
+            A[self.head] = A[hold] @ about(self.bind[self.head, :3, 3], turn(c['head'][0] - 0.4 * c['level'] * self.lean, c['head'][1], 0))
+            A[self.jaw] = A[self.head] @ about(self.bind[self.jaw, :3, 3], turn(c['jaw'], 0, 0))
         hold = 1
         for k, b in enumerate(self.tail):
             up, left = c['tails'][k]
@@ -273,7 +281,7 @@ class Biped:
         neck, tail = (np.array([p[key] for p in poses], float) for key in ('neck', 'tail'))
         pitch = np.array([p['turn'][0] for p in poses], float)
         yaw = np.array([p['turn'][1] for p in poses], float)
-        necks = np.stack([before(neck, min(k, 2)) for k in range(len(self.neck))], 1)
+        necks = np.stack([before(neck, min(k, 2)) for k in range(max(len(self.neck), 1))], 1)
         # a long tail drags behind the turns of the body
         drag = lambda k: 0.8 * np.stack([before(pitch, k) - before(pitch, k + 4), before(yaw, k + 4) - before(yaw, k)], 1) * min(len(self.tail) / 6, 1)
         tails = np.stack([before(tail, k) + np.clip(drag(k), -60, 60) for k in range(max(len(self.tail), 1))], 1)

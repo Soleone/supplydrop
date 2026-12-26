@@ -67,7 +67,8 @@ POSES = {"character": POSE, "legs": HERE / "creature/pose-legs.png",
          "triceratops": HERE / "creature/pose-triceratops.png", "stegosaurus": HERE / "creature/pose-stegosaurus.png",
          "sauropod": HERE / "creature/pose-sauropod.png", "hydra": HERE / "creature/pose-hydra.png",
          "centaur": HERE / "creature/pose-centaur.png", "naga": HERE / "creature/pose-naga.png",
-         "arachne": HERE / "creature/pose-arachne.png"}
+         "arachne": HERE / "creature/pose-arachne.png",
+         "satyr": HERE / "creature/pose-satyr.png", "minotaur": HERE / "creature/pose-minotaur.png"}
 # What an animal is built like: its legs and tail as shares of the ones in that picture, how many degrees the tail
 # hangs, and its teeth.
 BUILDS = {
@@ -103,13 +104,17 @@ FLYERS = {"bird": "beak", "bat": "fangs", "wyvern": "fangs"}
 # What runs on two legs, and its teeth.
 RUNNERS = {"raptor": "snout", "rex": "snout", "ostrich": "beak"}
 REPTILES = ("lizard", "snake")
+# A human upper body on two animal legs.
+UPRIGHT = ("satyr", "minotaur")
 # A human upper body where the head of an animal would be.
-HALF_HUMAN = ("centaur", "naga", "arachne")
+HALF_HUMAN = ("centaur", "naga", "arachne", *UPRIGHT)
 # Where their head and neck are in every picture, since all are drawn over the same pose: left, top and size as
 # shares of its width. The head is then built once more from a close-up of that.
-CLOSE_UPS = {"character": (.4, .015, .2), "centaur": (.414, .045, .19), "naga": (.255, .18, .195), "arachne": (.397, .045, .2)}
+CLOSE_UPS = {"character": (.4, .015, .2), "centaur": (.414, .045, .19), "naga": (.255, .18, .195), "arachne": (.397, .045, .2),
+             "satyr": (.42, .045, .19)}
 # Where the face is in the close-up, the same way.
-FACES = {"character": (.3, .215, .4), "centaur": (.17, .25, .56), "naga": (.2, .04, .58), "arachne": (.2, .35, .62)}
+FACES = {"character": (.3, .215, .4), "centaur": (.17, .25, .56), "naga": (.2, .04, .58), "arachne": (.2, .35, .62),
+         "satyr": (.2, .28, .6)}
 # Saying more changes who it is: told to keep hair and beard, a witch got a beard.
 CLOSE_UP = ("Sharpen this blurry picture and add fine detail. Change nothing else: the same head, the same face, the same mouth "
             "line, the same colors, the same camera angle. Soft even light, no shiny highlights. Plain light grey background, "
@@ -431,7 +436,7 @@ def build_heads(kind, cutout, stem, seed, triangles, build):
         folder = Path(folder)
         run(python_of(TRELLIS / "env"), HERE / "creature/portrait.py", cutout, folder / "crop.png", *CLOSE_UPS[build])
         seeds = list(range(seed, seed + (4 if kind == "character" else 1)))
-        draw("flux2", out=folder, seeds=seeds, pose=folder / "crop.png", prompts={"close": (TIDY if build in ("centaur", "arachne") else "") + CLOSE_UP})
+        draw("flux2", out=folder, seeds=seeds, pose=folder / "crop.png", prompts={"close": (TIDY if build in ("centaur", "arachne", "satyr") else "") + CLOSE_UP})
         drawings = [folder / f"close-{one}.png" for one in seeds]
         if kind == "character":
             tool = [python_of(TRELLIS / "env"), HERE / "character_head.py"]
@@ -597,7 +602,7 @@ def animate(mesh, folder, build, heads, parts, size):
 
         if build in HALF_HUMAN:
             step("Finding its waist")
-            blender("creature/waist.py", mesh, work)
+            blender("creature/waist.py", mesh, work, build)
             check()
             mesh = work / "beast.blend"
         if build in REPTILES or build == "naga":
@@ -621,6 +626,13 @@ def animate(mesh, folder, build, heads, parts, size):
             step("Rigging and animating")
             blender("creature/flyer.py", work, build)
             check()
+        elif build in UPRIGHT:
+            step("Rigging and animating")
+            blender("creature/upright.py", mesh, work, build)
+            check()
+            if build == "minotaur":
+                # one without a clear mouth keeps it closed
+                blender("creature/mouth.py", work / "head", "flat")
         elif build in RUNNERS:
             step("Finding its legs and arms")
             blender("creature/stride.py", mesh, work)
@@ -827,7 +839,7 @@ p.add_argument("--seed", type=int, default=0)
 p.add_argument("--skin-of", type=Path)
 p.add_argument("--examples", type=Path, nargs="+", default=[], help="pictures that show the look")
 p.add_argument("--over", type=Path, help="a picture to change as the prompt says")
-p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, "naga", "arachne"))
+p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]))
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p = sub.add_parser("pose")
 p.add_argument("out", type=Path)
@@ -846,7 +858,7 @@ p.add_argument("--quality", choices=QUALITIES, default="standard")
 p.add_argument("--seed", type=int, required=True)
 p.add_argument("--triangles", type=int)
 p.add_argument("--back", type=Path)
-p.add_argument("--build", choices=CLOSE_UPS, help="whose head to build from a close-up")
+p.add_argument("--build", choices=("character", *HALF_HUMAN), help="what has a human half")
 p.add_argument("--heads", action="store_true", help="builds only the head, several times, for the mesh that is at the stem already")
 p.add_argument("--head-of", type=Path, help="an earlier mesh with --heads: this one gets the same body")
 p.add_argument("--head", type=int, help="with --head-of, which of the heads built for it to put on, from 0")
@@ -865,7 +877,7 @@ p.add_argument("--underside", help="what it looks like from below, to paint it")
 p.add_argument("--match", action="store_true", help="give the mesh the colors of the cutout")
 p.add_argument("--pivot", choices=["stands", "hangs", "wall", "door", "lid"], default="stands", help="how the prop is used, which decides its origin")
 p.add_argument("--assembly", choices=HUMAN_ASSEMBLIES, default="freeform")
-p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, "naga", "arachne"), help="the animal a creature is built like")
+p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")
 p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how many heads a creature gets, copied from its own")
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p = sub.add_parser("touch")

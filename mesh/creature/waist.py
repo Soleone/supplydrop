@@ -1,6 +1,7 @@
-"""Takes the human half off a centaur, naga or spider queen, so that the rest is an animal like any other. human.py puts it back.
-blender -b -P waist.py -- in.glb folder. Writes beast.blend with the animal as Creature and the rest as Human, or reject.txt.
-Both keep where each point was, and the animal's new skin over the cut is marked as lid."""
+"""Takes the human half off a centaur, naga, spider queen, satyr or minotaur, so that the rest is an animal like any other. human.py puts it back.
+blender -b -P waist.py -- in.glb folder centaur|naga|arachne|satyr|minotaur. Writes beast.blend with the animal as Creature and the rest as Human, or reject.txt.
+Both keep where each point was, and the animal's new skin over the cut is marked as lid. The bull's half of a minotaur also goes into the folder
+head, where mouth.py can open its muzzle."""
 import bmesh, bpy, sys, numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
@@ -9,6 +10,8 @@ from fit import center, clusters, surface_points
 from gate import torn
 from insect import CELL, SIZE, branches, bridged, facing, tree_of
 from straighten import Reject, flood
+from two_legs import find_leg, leg_joints
+ON_TWO_LEGS = ('satyr', 'minotaur')
 
 def round_at(p, z, middle):
     """The widest ball in the trunk at that height: how wide it is and where its middle is. middle: where the trunk was just above."""
@@ -22,13 +25,13 @@ def round_at(p, z, middle):
     room = np.where(inside, room, 0)
     return room.max(), spots[room.argmax()]
 
-def find_waist(p):
-    """Where the human half ends: its height, its middle there and how wide it is; and which points belong to it."""
+def find_waist(p, crown, upright):
+    """crown: the number of the highest point of the head. upright: it stands on two legs. Where the human half ends: its height, its middle there and how wide it is; and which points belong to it."""
     cells, inv = np.unique(np.floor(p / CELL).astype(int), axis=0, return_inverse=True)
     inv = inv.ravel()
-    top = p[p[:, 2].argmax()]
+    top = p[crown]
     # the hands are the ends of what sticks out nearest to the head on both sides
-    d = flood(cells, inv[p[:, 2].argmax()])
+    d = flood(cells, inv[crown])
     ends = [int(np.linalg.norm(p - tip, axis=1).argmin()) for tip, _, long in branches(p) if long > 0.15]
     sides = [[i for i in ends if s * (p[i, 0] - top[0]) > 0.15] for s in (1, -1)]
     if not all(sides):
@@ -51,13 +54,19 @@ def find_waist(p):
     shoulders = np.median(cells[mid] * CELL, 0)
     print('top', top.round(3), 'hands', p[tips].round(3).tolist(), 'span', span.round(3), 'shoulders', shoulders.round(3))
     heights = np.arange(shoulders[2] - 0.05 * span, shoulders[2] - 0.27 * span, -0.008)
+    ok = heights < shoulders[2] - 0.09 * span
+    if upright:
+        # Its arms hang lower, so the way from hand to hand leads across the chest. Below the hips it gets narrower again.
+        upper = np.minimum(left, right)[inv]
+        shoulders[2] = np.median(p[abs(upper - 0.4 * span) < 0.012 * span, 2]) + 0.06 * span
+        heights = np.arange(0.68 * top[2], 0.54 * top[2], -0.008)
+        ok = np.ones(len(heights), bool)
     at, rounds = shoulders[:2], []
     for z in heights:
         wide, at = round_at(p, z, at)
         rounds.append((wide, *at))
     rounds = np.array(rounds)
     print('rounds', rounds[:, 0].round(3).tolist())
-    ok = heights < shoulders[2] - 0.09 * span
     k = np.flatnonzero(ok)[np.convolve(np.pad(rounds[:, 0], 1, 'edge'), np.ones(3) / 3, 'valid')[ok].argmin()]
     z, (wide, *at) = heights[k], rounds[k]
     # everything that still hangs from the head when the waist is cut through
@@ -137,7 +146,31 @@ def part(body, z, at, wide, human, p):
         bm.to_mesh(thing.data)
         bm.free()
 
-def main(src, folder):
+def muzzle(folder, skull):
+    body = bpy.data.objects['Human']
+    bpy.data.objects.remove(bpy.data.objects['Creature'])
+    body.name = 'Creature'
+    folder.mkdir(exist_ok=True)
+    save(body, arrays(body)[0], folder / 'shape.blend')
+    v, f = arrays(body)
+    np.savez(folder / 'shape.npz', v=v, f=f)
+    # as tall as leaves out the chest below it
+    np.savez(folder / 'spine.npz', head=skull, tall=0.22)
+
+def faces_back(p, kind):
+    """Whether the mesh, whose sides mirror each other, faces +Y instead of -Y."""
+    if kind in ON_TWO_LEGS:
+        # toes point forward
+        middle = np.array([p[p[:, 2] < p[:, 2].min() + 0.5][:, 0].mean(), 0, p[:, 2].min()])
+        feet = [leg_joints(*find_leg(p - middle, side))[0] for side in (1, -1)]
+        return sum(toe[1] - ball[1] for *_, ball, toe in feet) > 0
+    # the human stands at the front, so what is farthest from its head is behind it
+    cells, inv = np.unique(np.floor(p / CELL).astype(int), axis=0, return_inverse=True)
+    top = p[:, 2].argmax()
+    d = flood(cells, inv.ravel()[top])[inv.ravel()]
+    return p[top, 1] > p[d > np.percentile(d, 85), 1].mean()
+
+def main(src, folder, kind):
     body, v, f = without_scraps(load(src)[0])
     if reason := torn(v, f):
         raise Reject(reason)
@@ -146,25 +179,25 @@ def main(src, folder):
     a = facing(p)
     R = np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]])
     v, p = (v @ R.T, p @ R.T)
-    # the human stands at the front, so what is farthest from its head is behind it
-    cells, inv = np.unique(np.floor(p / CELL).astype(int), axis=0, return_inverse=True)
-    top = p[:, 2].argmax()
-    d = flood(cells, inv.ravel()[top])[inv.ravel()]
-    if p[top, 1] > p[d > np.percentile(d, 85), 1].mean():
+    if faces_back(p, kind):
         v, p = (v * [-1, -1, 1], p * [-1, -1, 1])
     shift = np.array([(p[:, 0].min() + p[:, 0].max()) / 2, 0, p[:, 2].min()])
     v, p = (v - shift, p - shift)
-    z, at, wide, human, found = find_waist(p)
+    # horns may reach higher than the head
+    crown = np.where((abs(p[:, 0]) < 0.04) | (kind not in ON_TWO_LEGS), p[:, 2], 0).argmax()
+    z, at, wide, human, found = find_waist(p, crown, kind in ON_TWO_LEGS)
     print('waist', round(z, 3), at.round(3), round(wide, 3), 'human', human.mean().round(3))
     body.data.vertices.foreach_set('co', v.astype(np.float32).ravel())
     part(body, z, at, wide, human, p)
     v, _ = arrays(body)
     save(body, v, folder / 'beast.blend')
     np.savez(folder / 'waist.npz', at=[*at, z], wide=wide, **found)
+    if kind == 'minotaur':
+        muzzle(folder / 'head', found['trunk'][3])
 
 if __name__ == '__main__':
-    src, folder = sys.argv[sys.argv.index('--') + 1:]
+    src, folder, kind = sys.argv[sys.argv.index('--') + 1:]
     try:
-        main(src, Path(folder))
+        main(src, Path(folder), kind)
     except Reject as reason:
         (Path(folder) / 'reject.txt').write_text(str(reason))
