@@ -3,6 +3,7 @@
 blender -b --factory-startup --python-exit-code 1 -P check.py -- <folder> [sides | clips | close X Y Z SIZE YAW PITCH | final]
 sides, clips and close show the scene as built. final bakes one texture set, writes asset.glb and shows that file."""
 import json
+import re
 import runpy
 import sys
 from pathlib import Path
@@ -449,6 +450,8 @@ def bake():
 
 placed = {o: o.matrix_basis.copy() for o in scene.objects}
 actions = list(bpy.data.actions)
+for action in actions:
+    action.name = re.sub(r"\W+", "_", action.name)  # Unreal changes other names, and then the clip is not found
 report = facts()
 report["clips"] = {a.name: clip_facts(a) for a in actions}
 rest()

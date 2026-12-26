@@ -39,6 +39,9 @@ Opus took 15 to 60 minutes each, Sonnet 4 to 24, with up to seven at a time on a
 - High effort isn't visibly better than medium. Medium made the better wyvern and wolf, the toads and spiders are a matter of taste.
 - Low is as good as high for props. Not tried on creatures.
 - Sonnet is enough for props and clearly weaker on the skull. Not tried on animals.
+- The smallest models are fast and careless: GPT-6 Luna medium put a chest's lid beside its hinge, Haiku 5.5 low made a stool with blotchy
+  wood ($0.02).
+- Changing a finished asset is cheap: Sonnet low made a lantern taller and hung it on a chain for $0.21.
 - Creatures are a strength: hair, scales and wing skin read well, loops close exactly, planted feet keep one speed and nothing sinks more
   than 2 mm into the floor. The toad hops, which the app's own creature rig can't do.
 - Hard surfaces, moving parts and thin parts are clearly better than from TRELLIS.2, which is still better at human faces and skulls.
@@ -46,4 +49,4 @@ Opus took 15 to 60 minutes each, Sonnet 4 to 24, with up to seven at a time on a
 Tried in Unreal: the chest as separate parts with their own collision, the spider with its three clips, and the guard on his own skeleton.
 
 - The importer says "Could not check bind poses" for the skeletal ones. They looked right, but nobody looked into it.
-- Not tried: collision during play, other companies' models, mannequin clips on the guard's own skeleton.
+- Not tried: collision during play, the bigger ChatGPT models, mannequin clips on the guard's own skeleton.
