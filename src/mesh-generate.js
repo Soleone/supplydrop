@@ -803,7 +803,6 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
         checkMarks(marks);
         if (drafts.get(id).skinOf) throw new Error("A skin keeps the shape of its original");
         if (mesh.model !== 'trellis2' || mesh.quality !== 'standard') throw new Error(`Only a mesh from ${meshModelInfo.trellis2.label} in standard quality can be changed in one place`);
-        if (mesh.touched) throw new Error('This mesh had spots removed or smoothed, which would come back. Pick the take before that, change it, and remove or smooth last');
       }
       startDraft(id, { step: 'image', change: change.trim(), marks, auto, pack });
       return drafts.get(id);

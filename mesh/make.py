@@ -31,6 +31,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from master import retain, restore
+from model_files import rough_encoder
 from processes import WINDOWS, python_of, stop_with_stdin
 
 HERE = Path(__file__).parent
@@ -449,17 +450,10 @@ def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, mar
         tell_mesh(stem, triangles)
 
 
-def show_place(cutout, stem, marks, picture, out, back):
+def show_place(cutout, stem, marks, picture, out):
     free_gpu()
-    steps = stem.with_name(f"{stem.name}.steps.npz")
-    if not steps.exists():
-        # Before anything is drawn, since it can turn out not to work.
-        loaded.load("trellis2")
-        step("Making the mesh again to hold on to it")
-        loaded.ask("trellis2", steps_of=stem, image=cutout, back=back)
-        if not steps.exists():
-            raise ValueError("This mesh is from an older version and comes out different now, so its other parts wouldn't stay. "
-                             "Build another mesh from its picture and mark that one.")
+    # Before anything is drawn, since the mesh can't be changed without it.
+    rough_encoder()
     step("Finding the spot in the picture")
     relay(run_in_trellis("one_place.py", cutout, stem, marks, picture, out))
 
@@ -879,7 +873,7 @@ def execute(argv):
                     {"strength": args.glow, "colors": args.glow_colors} if args.glow else None, args.underside,
                     args.assembly, args.match, args.pivot, args.build, args.heads, args.parts)
     elif args.step == "place":
-        show_place(args.cutout, args.stem, args.marks, args.picture, args.out, args.back)
+        show_place(args.cutout, args.stem, args.marks, args.picture, args.out)
     elif args.step == "touch":
         touch_up(args.stem, args.out, args.mode, args.marks)
     elif args.step == "preview":
@@ -975,7 +969,6 @@ p.add_argument("stem", type=Path)
 p.add_argument("marks", help="as for touch")
 p.add_argument("picture", type=Path)
 p.add_argument("out", type=Path)
-p.add_argument("--back", type=Path, help="the cutout from behind, if the mesh was built from one too")
 p = sub.add_parser("touch")
 p.add_argument("stem", type=Path)
 p.add_argument("out", type=Path)

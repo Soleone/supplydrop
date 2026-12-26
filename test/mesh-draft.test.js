@@ -401,10 +401,13 @@ test('generate.spot: a marked spot changes in the picture and in the mesh, and t
   assert.ok([picture, cutout].every(take => existsSync(meshes.draftFile(id, take.id, 'side')) && existsSync(meshes.draftFile(id, take.id, 'picture'))));
   assert.equal(takes.mesh.at(-1).from, cutout.id);
 
-  // What was removed would come back.
+  // Also after something was removed.
   await meshes.draft({ action: 'touch', id, mode: 'remove', marks });
   await meshes.wait();
-  await assert.rejects(meshes.draft({ action: 'change', id, change: 'a brass lock', marks }), /removed or smoothed/);
+  const touched = asset().pick.mesh;
+  await meshes.draft({ action: 'change', id, change: 'a brass lock', marks, auto: true });
+  await meshes.wait();
+  assert.equal(asset().takes.mesh.at(-1).before, touched);
 });
 
 test('generate.part: a part of a picture becomes an asset of its own, in the size and style of the whole', async t => {

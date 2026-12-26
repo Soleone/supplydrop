@@ -1,6 +1,6 @@
 """Changes one place of a TRELLIS mesh and holds the rest. TRELLIS makes a mesh in steps: rough cells, a coarse and a
 fine shape, and colors. Its samplers go from noise to a result, so holding the cells outside the place at what they
-became before leaves only the place to make up, and it has to fit what is around it.
+are in the mesh leaves only the place to make up, and it has to fit what is around it.
 
 mesh_trellis.py uses the functions. As a script it shows a painter the place, tinted in the picture a mesh was built from:
 usage: python one_place.py <cutout> <stem> <marks> <picture> <out.png>
@@ -31,6 +31,9 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 UPSAMPLED = 512
 # How much of a marked surface has to be in sight for a picture to show it. The rest can be its inner wall or its other side.
 SHOWN = .25
+# How much of a mesh and its picture has to be where the other one is for the picture to say where something is. Nearly all
+# have over .95, the worst one that still worked .85, and a snake that bends another way than it was drawn .76.
+FITS = .8
 
 
 def frame_of(cutout):
@@ -76,12 +79,11 @@ def key(coords):
 
 
 @contextmanager
-def steps(pipeline, before=None, place=None):
-    """Notes what every step of a run ends in. With the notes of an earlier run, everything outside place ends in the
-    same again."""
-    notes = []
+def holding(pipeline, before, place):
+    """Lets a run change only the place. before is what every step has to end in outside of it, see encoding.py."""
     decoder = pipeline.models["shape_slat_decoder"]
     find_rough, upsample = pipeline.sample_sparse_structure, decoder.upsample
+    held_steps = iter(zip(before, (None, 32, 64, 64)))
 
     def merged(new, old, count, scale=1):
         """The old cells outside the place and the new ones in it. new is scale times as fine."""
@@ -93,16 +95,15 @@ def steps(pipeline, before=None, place=None):
         return torch.cat([old, new[come]])
 
     def rough(*args, **options):
-        new = find_rough(*args, **options)
-        return new if before is None else merged(new, before[1][0], 32)
+        return merged(find_rough(*args, **options), before[1][0], 32)
 
     def finer(*args, **options):
-        new = upsample(*args, **options)
-        return new if before is None else merged(new, before[2][0], 64, UPSAMPLED // 64)
+        return merged(upsample(*args, **options), before[2][0], 64, UPSAMPLED // 64)
 
-    def holding(sampler, noise, old):
-        """Puts what is outside the place back on its way from noise to where it ended before, after every step."""
-        if len(notes) == 0:
+    def hold_in(sampler, noise):
+        """Puts what is outside the place back on its way from noise to where it has to end, after every step."""
+        old, count = next(held_steps)
+        if count is None:
             side = noise.shape[-1]
             coords = torch.nonzero(torch.ones((side,) * 3, device=DEVICE))
             held = ~inside(place, coords, side).reshape(1, 1, side, side, side)
@@ -115,7 +116,7 @@ def steps(pipeline, before=None, place=None):
             known, order = key(coords).sort()
             wanted = key(noise.coords)
             found = torch.searchsorted(known, wanted).clamp(max=len(known) - 1)
-            held = (known[found] == wanted) & ~inside(place, noise.coords[:, 1:], 32 if len(notes) == 1 else 64)
+            held = (known[found] == wanted) & ~inside(place, noise.coords[:, 1:], count)
             values = values[order[found[held]]]
             still = torch.randn_like(values)
 
@@ -134,52 +135,22 @@ def steps(pipeline, before=None, place=None):
 
     def sampling(sampler):
         def sample(model, noise, *args, **options):
-            if before is not None:
-                noise = holding(sampler, noise, before[len(notes)])
+            noise = hold_in(sampler, noise)
             try:
-                made = type(sampler).sample(sampler, model, noise, *args, **options)
+                return type(sampler).sample(sampler, model, noise, *args, **options)
             finally:
-                vars(sampler).pop("sample_once", None)
-            notes.append(made.samples if isinstance(noise, torch.Tensor) else (made.samples.coords, made.samples.feats))
-            return made
+                del sampler.sample_once
         return sample
 
     pipeline.sample_sparse_structure, decoder.upsample = rough, finer
     for name in SAMPLERS:
         getattr(pipeline, name).sample = sampling(getattr(pipeline, name))
     try:
-        yield notes
+        yield
     finally:
         del pipeline.sample_sparse_structure, decoder.upsample
         for name in SAMPLERS:
             del getattr(pipeline, name).sample
-
-
-def share_same(notes, vertices):
-    """How much of a mesh and of the cells that a run ended with is in the same place, give or take a cell. The same shape
-    can come out a fraction of a cell further when TRELLIS runs again, which crosses into the next cell in many places."""
-    def grid(x, y, z):
-        filled = torch.zeros((1, 1, 64, 64, 64), device=DEVICE)
-        filled[0, 0, x, y, z] = 1
-        return filled
-    run = grid(*notes[2][0][:, 1:].long().T)
-    mesh = grid(*((torch.tensor(np.asarray(vertices), device=DEVICE) + .5) * 64).long().clamp(0, 63).T)
-    return min(float((F.max_pool3d(other, 3, 1, 1) * own).sum() / own.sum()) for own, other in ((mesh, run), (run, mesh)))
-
-
-def save(path, notes, frame):
-    """Half precision is far finer than what can be seen."""
-    first, *rest = notes
-    np.savez(path, frame=frame, rough=first.cpu().numpy().astype(np.float16), **{
-        f"{name}_{i}": values.cpu().numpy().astype(kind) for i, step in enumerate(rest, 1)
-        for name, values, kind in zip(("coords", "values"), step, (np.int16, np.float16))})
-
-
-def load(path):
-    with np.load(path) as saved:
-        steps = [(torch.tensor(saved[f"coords_{i}"].astype(np.int32), device=DEVICE),
-                  torch.tensor(saved[f"values_{i}"], dtype=torch.float32, device=DEVICE)) for i in (1, 2, 3)]
-        return [torch.tensor(saved["rough"], dtype=torch.float32, device=DEVICE), *steps], saved["frame"]
 
 
 def turned(marks):
@@ -207,6 +178,18 @@ class Look:
         across, _ = self.project(self.points)
         low, high = across.min(0).values, across.max(0).values
         self.middle, self.extent = (low + high) / 2, (high - low).max()
+
+    def fits(self, cutout):
+        """Whether the picture shows the mesh as it is, give or take 2% of its width."""
+        size, near = 96, np.ones((5, 5), np.uint8)
+        drawn, built = np.zeros((2, size, size), np.uint8)
+        left, top, width = self.frame * cutout.width
+        drawn[:] = np.asarray(cutout.getchannel("A").resize((size, size), box=(left, top, left + width, top + width))) > 128
+        shares = (self(self.points, 1)[0].cpu().numpy() - self.frame[:2]) / self.frame[2]
+        across, down = (shares * size).astype(int).clip(0, size - 1).T
+        built[down, across] = 1
+        astray = drawn & ~cv2.dilate(built, near) | built & ~cv2.dilate(drawn, near)
+        return 1 - (astray & 1).sum() / (drawn | built).sum() > FITS
 
     def __call__(self, points, width):
         """Pixels across and down in a picture of that width, and how far away each point is."""
@@ -279,7 +262,8 @@ def head_marked(stem, marks):
 
 
 def show(cutout, stem, marks, picture, out):
-    look = Look(Image.open(cutout), stem)
+    cutout = Image.open(cutout)
+    look = Look(cutout, stem)
     marks, picture = turned(marks), Image.open(picture).convert("RGB")
     marked = torch.zeros(len(look.points), dtype=torch.bool, device=DEVICE)
     for *middle, radius in marks:
@@ -287,7 +271,7 @@ def show(cutout, stem, marks, picture, out):
     if not marked.any():
         raise SystemExit("There is nothing at the marked spot.")
     size = 256
-    if side_view.in_sight(*look(look.points, size), size)[marked].float().mean() < SHOWN:
+    if not look.fits(cutout) or side_view.in_sight(*look(look.points, size), size)[marked].float().mean() < SHOWN:
         if head_marked(stem, marks):
             raise SystemExit("A head built from a close-up can only be changed where its picture shows it.")
         view = side_view.best_view(look.points, look.normals, marked)

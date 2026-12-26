@@ -2,7 +2,7 @@
 Each is at MESH_MODELS/<model>/<name>, itself or as a link into the chosen folder, which MESH_MODELS/downloads links to.
 Python environments stay in MESH_MODELS, because they only work where they were made. show prints JSON. move prints
 "step: ..." lines and ends when stdin closes; every model works all along, and running it again goes on from there."""
-import json, os, re, shutil, subprocess, sys, threading
+import hashlib, json, os, re, shutil, subprocess, sys, threading, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -26,6 +26,22 @@ def is_link(path):
 
 def step(text):
     print(f"step: {text}", flush=True)
+
+
+def rough_encoder():
+    """What encoding.py needs beside TRELLIS.2's own files, from the TRELLIS before it."""
+    folder = MODELS / "trellis2"
+    for name, sha256 in (("rough_encoder.json", None), ("rough_encoder.safetensors", "107874eeaa0feb82f51b19db5da7db534fb7e7f19e5a122b9ff1bc2e258bfc6d")):
+        if (folder / name).exists():
+            continue
+        step("Downloading 119 MB to encode meshes with")
+        part = folder / f"{name}.part"
+        url = "https://huggingface.co/microsoft/TRELLIS-image-large/resolve/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/ss_enc_conv3d_16l8_fp16."
+        with urllib.request.urlopen(url + name.rsplit(".", 1)[1], timeout=60) as response, open(part, "wb") as file:
+            shutil.copyfileobj(response, file)
+        if sha256 and hashlib.sha256(part.read_bytes()).hexdigest() != sha256:
+            raise ValueError("The download of TRELLIS.2's encoder is not the file it should be. Try again")
+        part.replace(folder / name)
 
 
 @contextmanager

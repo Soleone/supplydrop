@@ -4,11 +4,9 @@ one JSON line; make.py keeps it running between jobs.
 
 {"image": <cutout>, "back": <cutout from behind> or null, "out": <stem>, "seed", "type", "lows", "low_resolution",
 "kind"} builds one take.
-{"steps_of": <stem>, "image": <cutout>, "back"} makes the .steps.npz of a take from before those were kept, from what it was built
-from. It writes nothing when the take comes out different now. TRELLIS only.
 {"change_of": <stem>, "marks": <JSON>, "was": <cutout it was built from>, "image": <cutout>, "out": <stem>, "seed", "lows",
-"low_resolution", "kind"} builds an earlier take again with only the marked places made from a new picture, see one_place.py. "view" is the camera when
-was and image are pictures from another side, made by side_view.py. TRELLIS only.
+"low_resolution", "kind"} is an earlier take with only the marked places built again, from a new picture, see one_place.py.
+"view" is the camera when was and image are pictures from another side, made by side_view.py. TRELLIS only.
 {"skin_of": <high.ply>, "image": <cutout>, "out": <stem>, "seed"} paints an earlier take's surface to match a new
 picture and writes the same files, except the low meshes. TRELLIS only.
 {"head_of": <stem>, "image": <cutout>, "kept": <folder>, "face": [left, top, size], "out": <stem>, "seed",
@@ -20,8 +18,7 @@ put on. "head" in the .json says which one it has. TRELLIS only.
 
 Writes <stem>.ply (vertex base color), <stem>.material.npy
 (roughness and metallic in PLY vertex order), <stem>.grid.npz (the model's own color grid, which has more detail than
-the vertices), <stem>.steps.npz (what TRELLIS's steps ended in, to change one place later), <stem>_<tris>.ply per "lows"
-budget (rebuilt on a coarse voxel grid, then simplified on the GPU, since Blender's decimate stalls on these meshes;
+the vertices), <stem>_<tris>.ply per "lows" budget (rebuilt on a coarse voxel grid, then simplified on the GPU, since Blender's decimate stalls on these meshes;
 cleanup.py picks them up), <stem>.glb to look at before any baking, and a .json with model, seed, seconds and sizes.
 The raw surface is rebuilt and tidied the way TRELLIS's own exporter does it (o_voxel.postprocess.to_glb, remesh=True):
 raw, it is full of duplicate and inward faces, so a 20k budget kept as few as 2.7k real triangles.
@@ -110,7 +107,7 @@ else:
 
     ClassifierFreeGuidanceSamplerMixin._inference_model = follow_in_turns
 
-    def reconstruct(pipeline, image, back, seed, type, frame=None, follow=FOLLOW_PICTURE):
+    def reconstruct(pipeline, image, back, seed, type, frame=None):
         pipeline.cuda()
         views = [pipeline.preprocess_image(Image.open(view)) for view in (image, back) if view]
         if frame is not None:
@@ -118,7 +115,7 @@ else:
         pipeline.get_cond = lambda _, resolution: Trellis2ImageTo3DPipeline.get_cond(pipeline, views, resolution)
         try:
             return pipeline.run(views[0], seed=seed, pipeline_type=type, preprocess_image=False,
-                                tex_slat_sampler_params=follow)[0]
+                                tex_slat_sampler_params=FOLLOW_PICTURE)[0]
         finally:
             del pipeline.get_cond
 
@@ -169,46 +166,19 @@ def make_lows(out, vertices, faces, lows, low_resolution, kind):
     return {"open_edges": open_edges, "grids": {tris: low_resolution for tris in lows}}
 
 
-def noted(image, back, out, seed, type):
-    """A take, with what one_place.py needs to change a place of it. A rough one lacks a step for that."""
-    with one_place.steps(pipeline) as notes:
-        mesh = reconstruct(pipeline, image, back, seed, type)
-    if type == "1024_cascade":
-        out.parent.mkdir(parents=True, exist_ok=True)
-        one_place.save(steps_file(out), notes, one_place.frame_of(Image.open(image)))
-    return mesh
-
-
-def steps_file(stem):
-    return stem.with_name(f"{stem.name}.steps.npz")
-
-
-def find_steps(steps_of, image, back):
-    """The same picture and seed make the same take again, unless something about the models changed since."""
-    before = json.loads(steps_of.with_name(f"{steps_of.name}.json").read_text())
-    # The colors started to follow the picture more closely when takes began to keep their grid.
-    follow = FOLLOW_PICTURE if steps_of.with_name(f"{steps_of.name}.grid.npz").exists() else TRELLIS_FOLLOW
-    with one_place.steps(pipeline) as notes:
-        reconstruct(pipeline, image, back, before["seed"], before["pipeline_type"], follow=follow)
-    share = one_place.share_same(notes, trimesh.load(steps_of.with_name(f"{steps_of.name}.ply"), process=False).vertices)
-    print(f"{share:.1%} of the mesh came out the same", file=sys.stderr)
-    if share > .998:
-        one_place.save(steps_file(steps_of), notes, one_place.frame_of(Image.open(image)))
-
-
 def make_change(change_of, marks, was, image, out, seed, lows, low_resolution, kind, view=None):
     spots = one_place.turned(marks)
 
     def build():
-        before, frame = one_place.load(steps_file(change_of))
+        import encoding
         old = Image.open(was)
         look = one_place.Look(old, change_of, view)
         place = one_place.reached(spots, look, old, Image.open(image), look.points, look.normals)
+        before = encoding.encode(change_of, look.points, look.faces, look.colors, f"{MODEL}/ckpts",
+                                 pipeline.shape_slat_normalization, pipeline.tex_slat_normalization)
         del look
-        with one_place.steps(pipeline, before, place) as notes:
-            mesh = reconstruct(pipeline, image, None, seed, "1024_cascade", one_place.frame_of(old) if view else frame)
-        one_place.save(steps_file(out), notes, frame)
-        return mesh
+        with one_place.holding(pipeline, before, place):
+            return reconstruct(pipeline, image, None, seed, "1024_cascade", one_place.frame_of(old))
 
     make_take(image, None, out, seed, "1024_cascade", lows, low_resolution, kind, build)
     if one_place.head_marked(change_of, spots):
@@ -221,10 +191,7 @@ def make_take(image, back, out, seed, type, lows, low_resolution, kind, build=No
     build makes the raw surface where the picture alone doesn't."""
     torch.cuda.reset_peak_memory_stats()
     started = time.perf_counter()
-    if build or PIXAL:
-        mesh = build() if build else reconstruct(pipeline, image, back, seed, type)
-    else:
-        mesh = noted(image, back, out, seed, type)
+    mesh = build() if build else reconstruct(pipeline, image, back, seed, type)
     generate_seconds = time.perf_counter() - started
     # Rebuilding the 14M-face raw surface needs most of a 24 GB card (keeping more than 1M faces pages for minutes),
     # and cumesh allocates outside torch's pool: park the model in RAM and hand back what generation reserved.
@@ -445,14 +412,12 @@ load_seconds = time.perf_counter() - started
 answer({"ready": MODEL})
 for line in sys.stdin:
     request = json.loads(line)
-    done = request.get("out") or request["steps_of"]
-    for name in ("out", "steps_of", "change_of", "head_of", "kept"):
+    done = request["out"]
+    for name in ("out", "change_of", "head_of", "kept"):
         if name in request:
             request[name] = Path(request[name])
     if "head_of" in request:
         make_head(**request)
-    elif "steps_of" in request:
-        find_steps(**request)
     elif "change_of" in request:
         make_change(**request)
     else:

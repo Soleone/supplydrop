@@ -61,43 +61,44 @@ class Pipeline:
             setattr(self, name, Sampler())
 
     def sample_sparse_structure(self):
-        self.sparse_structure_sampler.sample(self.value, torch.randn(1, 8, 16, 16, 16, device=one_place.DEVICE))
+        self.ends.append(self.sparse_structure_sampler.sample(self.value, torch.randn(1, 8, 16, 16, 16, device=one_place.DEVICE)).samples)
         return slab(self.height, 32)
 
     def run(self, value):
-        self.value = value
+        self.value, self.ends = value, []
         coarse = self.sample_sparse_structure()
-        self.shape_slat_sampler.sample(value, Cells(coarse, torch.randn(len(coarse), 4, device=one_place.DEVICE)))
+        self.end(self.shape_slat_sampler, coarse)
         fine = self.models["shape_slat_decoder"].upsample()
         fine = torch.cat([fine[:, :1], ((fine[:, 1:] + .5) / 512 * 64).int()], 1).unique(dim=0)
         for sampler in (self.shape_slat_sampler, self.tex_slat_sampler):
-            sampler.sample(value, Cells(fine, torch.randn(len(fine), 4, device=one_place.DEVICE)))
+            self.end(sampler, fine)
+
+    def end(self, sampler, coords):
+        made = sampler.sample(self.value, Cells(coords, torch.randn(len(coords), 4, device=one_place.DEVICE))).samples
+        self.ends.append((made.coords, made.feats))
 
 
 class PlaceTest(unittest.TestCase):
     def test_only_the_place_changes_and_everything_else_ends_as_it_was(self):
-        pipeline = Pipeline(16)
-        with one_place.steps(pipeline) as before:
-            pipeline.run(1.)
-        pipeline.height = 24
+        def ones(coords):
+            return coords, torch.ones((len(coords), 4), device=one_place.DEVICE)
+        before = [torch.ones(1, 8, 16, 16, 16, device=one_place.DEVICE), ones(slab(16, 32)), ones(slab(32, 64)), ones(slab(32, 64))]
+        pipeline = Pipeline(24)
         place = one_place.place_of([[0, 0, .1, .2]])
-        with one_place.steps(pipeline, before, place) as after:
+        with one_place.holding(pipeline, before, place):
             pipeline.run(5.)
-        self.assertFalse(after[1][0].is_floating_point() or after[2][0].is_floating_point())
+        after = pipeline.ends
         for (coords, values), (old, _), count in zip(after[1:], before[1:], (32, 64, 64)):
+            self.assertFalse(coords.is_floating_point())
             inside = one_place.inside(place, coords[:, 1:], count)
             self.assertTrue((values[inside] == 5).all())
             self.assertTrue((values[~inside] == 1).all())
             self.assertGreater(int(coords[inside, 3].max()), int(old[:, 3].max()), "it can grow in the place")
             self.assertEqual(len(coords[~inside]), int((~one_place.inside(place, old[:, 1:], count)).sum()))
-        slab_points = (before[2][0][:, 1:].cpu().numpy() + .5) / 64 - .5
-        self.assertEqual(one_place.share_same(before, slab_points + .9 / 64), 1, "less than a cell further")
-        self.assertLess(one_place.share_same(before, slab_points[slab_points[:, 0] < 0]), .6, "half is missing")
-        self.assertLess(one_place.share_same(before, [*slab_points, *(slab_points + [0, 0, .5])]), .6, "something extra")
         self.assertEqual(set(after[0].unique().tolist()), {1., 5.})
 
         pipeline.run(7.)
-        self.assertEqual(len(after), 4, "nothing stays hooked in")
+        self.assertTrue((pipeline.ends[0] == 7).all(), "nothing stays held")
 
     def test_the_place_follows_what_was_drawn_past_the_mark_but_not_changes_elsewhere(self):
         def picture(*boxes):

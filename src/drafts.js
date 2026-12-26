@@ -230,8 +230,8 @@ export function draftStore(root) {
       const shown = marks && `image/${randomUUID()}`;
       const marked = marks && join(dir, `${shown}-marked.png`);
       if (marks) {
-        const { picture, back } = picked(draft, 'cutout');
-        const [{ view } = {}] = await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked, ...(back ? ['--back', join(dir, back)] : [])]);
+        const { picture } = picked(draft, 'cutout');
+        const [{ view } = {}] = await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked]);
         // The picture doesn't show the spot. What is drawn over instead is the mesh from another side.
         if (view) place.view = view;
       }

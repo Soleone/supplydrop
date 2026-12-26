@@ -7,7 +7,7 @@ until it has finished, the folder holds .installing. The versions are the ones e
 import hashlib, os, shutil, subprocess, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 
-from model_files import FILES, MODELS, folder, home, is_link, place, progress, size, step
+from model_files import FILES, MODELS, folder, home, is_link, place, progress, rough_encoder, size, step
 from processes import WINDOWS, python_of, stop_with_stdin
 
 TRELLIS = MODELS / "trellis2/env"
@@ -164,6 +164,7 @@ def trellis2():
     hub = {"HF_HOME": str(HOME / "hf")}
     download("microsoft/TRELLIS.2-4B", **hub)
     download("microsoft/TRELLIS-image-large", "--include", "ckpts/ss_dec_conv3d_16l8_fp16*", **hub)
+    rough_encoder()
     download("ZhengPeng7/BiRefNet", **hub)
     # The same files as Meta's own page, which needs an account. TRELLIS.2 asks for them under Meta's name.
     dino = HOME / "hf/hub/models--facebook--dinov3-vitl16-pretrain-lvd1689m"
