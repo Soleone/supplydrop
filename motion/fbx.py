@@ -40,7 +40,7 @@ def export_clip(clip, out):
         scene.frame_set(frame)
         frames.append({bone.name: in_unreal(bone.matrix) for bone in rig.pose.bones})
     rest = {bone.name: in_unreal(bone.matrix_local) for bone in rig.data.bones}
-    out.with_suffix('.json').write_text(json.dumps({'fps': FPS, 'rest': rest, 'frames': frames}))
+    out.with_suffix('.json').write_text(json.dumps({'fps': FPS, 'rest': rest, 'frames': frames}), encoding='utf-8')
 
     # Dropping the wrapper would also drop its unit conversion, so the bones and their keys become centimeters themselves.
     scene.unit_settings.scale_length = .01

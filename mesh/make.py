@@ -194,7 +194,8 @@ def free_gigabytes():
     """Of video memory, or None where nvidia-smi can't say."""
     try:
         answer = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                                stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True).stdout
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", check=True).stdout
         return int(answer.split()[0]) // 1024
     except (OSError, subprocess.CalledProcessError, ValueError, IndexError):
         return None
@@ -212,7 +213,7 @@ class LoadedModel:
         self.beside = beside
 
     def load(self, name):
-        if self.worker and self.name == name:
+        if self.worker and self.name == name and self.worker.poll() is None:
             return
         self.close()
         kind, command, env = worker_of(name)
@@ -220,7 +221,8 @@ class LoadedModel:
         self.announce(f"model: loading {name}", flush=True)
         self.name = name
         self.free = free_gigabytes()
-        self.worker = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+        self.worker = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       text=True, encoding="utf-8", errors="replace", env=env)
         self.answer()
         self.announce(f"model: ready {name}", flush=True)
 
@@ -229,7 +231,10 @@ class LoadedModel:
             self.beside.close()
         if not self.worker:
             return
-        self.worker.stdin.close()
+        try:
+            self.worker.stdin.close()
+        except OSError:
+            pass
         self.worker.wait()
         self.ended()
 
@@ -241,7 +246,12 @@ class LoadedModel:
         """Waits for the JSON line that ends a request. What comes before it goes to on_line."""
         for line in self.worker.stdout:
             if line.startswith("{"):
-                self.announce(f"memory: {json.loads(line).get('gb', 0)}", flush=True)
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError:
+                    on_line(line)
+                    continue
+                self.announce(f"memory: {data.get('gb', 0)}", flush=True)
                 return
             on_line(line)
         kind, _, _ = worker_of(self.name)
@@ -263,7 +273,12 @@ class LoadedModel:
 
     def request(self, name, on_line, request):
         self.load(name)
-        print(json.dumps(request, default=str), file=self.worker.stdin, flush=True)
+        try:
+            print(json.dumps(request, default=str), file=self.worker.stdin, flush=True)
+        except (BrokenPipeError, OSError):
+            kind, _, _ = worker_of(name)
+            self.close()
+            raise ModelStopped(f"The {kind} model stopped unexpectedly")
         self.answer(on_line)
 
 
@@ -285,9 +300,15 @@ def step(text):
     print(f"step: {text}", flush=True)
 
 
+import threading
+
+_relay_lock = threading.Lock()
+
+
 def relay(line):
-    sys.stdout.write(line)
-    sys.stdout.flush()
+    with _relay_lock:
+        sys.stdout.write(line)
+        sys.stdout.flush()
 
 
 def run(*cmd):
@@ -742,7 +763,7 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
 
 def motion(out, body, prompt, duration, takes, seed, loop):
     scripts = HERE.parent / "motion"
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
 
     def fit(stem):
         run(BLENDER, "-b", "-t", 4, "--factory-startup", "--python-exit-code", 1, "--python", scripts / "fit.py", "--",

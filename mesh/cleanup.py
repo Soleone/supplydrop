@@ -82,6 +82,8 @@ if args.input.suffix.lower() in (".glb", ".gltf"):
 else:
     bpy.ops.wm.ply_import(filepath=str(args.input))
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+if not meshes:
+    raise ValueError(f"No mesh geometry found in {args.input}")
 bpy.ops.object.select_all(action="DESELECT")
 for o in meshes:
     o.select_set(True)
@@ -105,7 +107,11 @@ if args.input.suffix == ".ply" and material_path.exists():
 # Where on the mesh model's own surface every point is, to read its color grid there. full_color.py tells
 # them from texels without a point by the distance it adds.
 grid_path = args.input.with_suffix(".grid.npz")
-grid = np.load(grid_path) if grid_path.exists() else {}
+if grid_path.exists():
+    with np.load(grid_path) as loaded_grid:
+        grid = {key: loaded_grid[key] for key in loaded_grid.files}
+else:
+    grid = {}
 own_head = "head_coords" in grid
 if grid_path.exists():
     places = np.array([v.co[:] for v in high.data.vertices], np.float32) + 10
@@ -249,7 +255,8 @@ def recover_detail(low, image):
                  normals=np.array([v.normal[:] for v in mesh.vertices])[indices],
                  uv=np.array([p.uv[:] for p in mesh.uv_layers.active.data]).reshape(-1, 3, 2))
         status = subprocess.check_output([TRELLIS_PYTHON, Path(__file__).with_name("reference_detail.py"), geometry,
-                                         args.reference, image.filepath_raw, *["--own-head"] * own_head], text=True)
+                                         args.reference, image.filepath_raw, *["--own-head"] * own_head],
+                                         stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
     stats["reference_detail"] = status.strip() == "applied"
     if stats["reference_detail"]:
         image.reload()

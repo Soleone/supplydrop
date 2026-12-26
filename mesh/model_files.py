@@ -37,8 +37,8 @@ def progress(text):
         while not done.wait(3):
             try:
                 step(text())
-            except FileNotFoundError:
-                pass  # a partial file was just finished and renamed
+            except OSError:
+                pass  # a partial file was just finished, locked, or renamed
 
     threading.Thread(target=watch, daemon=True).start()
     try:
@@ -51,12 +51,26 @@ def folder():
     return CHOSEN.resolve() if is_link(CHOSEN) else MODELS
 
 
+def _clear_readonly(func, path, _exc):
+    import stat
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def rmtree(path):
+    shutil.rmtree(path, onexc=_clear_readonly)
+
+
 def size(path):
     # scandir asks once per file. A Windows drive is slow to answer, so several folders are read at once.
     def read(folder):
         with os.scandir(folder) as entries:
-            entries = [entry for entry in entries if not entry.is_symlink()]
-        return [entry.path for entry in entries if entry.is_dir()], sum(entry.stat().st_size for entry in entries if entry.is_file())
+            entries = [entry for entry in entries
+                       if not entry.is_symlink() and not (WINDOWS and entry.is_junction())]
+        return (
+            [entry.path for entry in entries if entry.is_dir(follow_symlinks=False)],
+            sum(entry.stat(follow_symlinks=False).st_size for entry in entries if entry.is_file(follow_symlinks=False)),
+        )
 
     total, folders = 0, [path.resolve()]
     with ThreadPoolExecutor(16) as pool:
@@ -116,7 +130,13 @@ def copy(source, target):
         elif entry.is_dir():
             copy(entry.path, to)
         elif not to.exists() or to.stat().st_size != entry.stat().st_size:
-            shutil.copyfile(entry.path, to)
+            part = to.with_name(f".{to.name}.{os.getpid()}.part")
+            try:
+                shutil.copyfile(entry.path, part)
+                os.replace(part, to)
+            except Exception:
+                part.unlink(missing_ok=True)
+                raise
 
 
 def resolve_target(to):
@@ -177,7 +197,7 @@ def move(to):
             if target != path:
                 link(path, target)
             if part:
-                shutil.rmtree(source)
+                rmtree(source)
 
 
 def link_folder(to):
@@ -276,7 +296,7 @@ def uninstall_model(model, include_weights=False):
             part.unlink()
             if target.exists() and (include_weights or not shared):
                 freed += size(target)
-                shutil.rmtree(target, ignore_errors=False)
+                rmtree(target)
                 # Clean up now-empty parent folder in downloads if nothing else sits beside it.
                 if target.parent != folder() and target.parent.exists() and not any(target.parent.iterdir()):
                     target.parent.rmdir()

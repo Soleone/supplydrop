@@ -440,7 +440,7 @@ def find_fingers(points, triangles, side):
     if last is None:
         return {}
     first = last
-    while len(cuts[first - 1]) == len(cuts[last]):
+    while first > 0 and len(cuts[first - 1]) == len(cuts[last]):
         first -= 1
     # Curled fingers and those of a hand with six only happen to come out as five for a few cuts.
     if last - first < 7:

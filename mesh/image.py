@@ -110,7 +110,7 @@ MODELS = {
     "hidream": ("HiDream-ai/HiDream-O1-Image", hidream),
 }
 # Stdout is for answers. Libraries print to it too.
-answers = os.fdopen(os.dup(1), "w")
+answers = os.fdopen(os.dup(1), "w", encoding="utf-8")
 os.dup2(2, 1)
 
 

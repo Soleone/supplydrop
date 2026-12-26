@@ -318,7 +318,7 @@ def import_motion(item):
         clips = [unreal.load_asset(path) for path in imported]
         if len(clips) != 1 or not isinstance(clips[0], unreal.AnimSequence):
             raise RuntimeError(f"Expected one animation from {item['fbx']}, got {imported or 'nothing'}; see the Output Log")
-        poses = json.loads(Path(item["poses"]).read_text())
+        poses = json.loads(Path(item["poses"]).read_text(encoding="utf-8"))
         check_motion(clips[0], skeleton, poses)
         # Set after the check, which reads the travel. Locked like Epic's own walks, the clip stays in place until the game
         # moves the character. Root motion moves it by the clip, but would hold a walking character still for a gesture.
@@ -476,13 +476,29 @@ def import_one(item):
     if folder.exists() or unreal.EditorAssetLibrary.list_assets(item['to'], recursive=True):
         raise RuntimeError(f"{item['to']} already exists. Fetch will not overwrite it.")
     if item["kind"] == "sound":
-        return import_sound(item)
+        try:
+            return import_sound(item)
+        except Exception:
+            unreal.EditorAssetLibrary.delete_directory(item["to"])
+            raise
     if item.get('sha256') and sha256(Path(item['fbx']).read_bytes()).hexdigest() != item['sha256']:
         raise RuntimeError('FBX changed since planning. Check the master and plan the import again.')
     if item.get('assembly') == 'metahuman-garment':
-        return import_metahuman_garment(item)
+        try:
+            return import_metahuman_garment(item)
+        except Exception:
+            unreal.EditorAssetLibrary.delete_directory(item["to"])
+            raise
     if item["kind"] == "animation":
         return import_motion(item)
+    try:
+        return _import_mesh(item)
+    except Exception:
+        unreal.EditorAssetLibrary.delete_directory(item["to"])
+        raise
+
+
+def _import_mesh(item):
     task = unreal.AssetImportTask()
     task.filename = item["fbx"]
     task.destination_path = item["to"]
@@ -534,8 +550,10 @@ def import_one(item):
         imported = list(unreal.EditorAssetLibrary.list_assets(item["to"]))
     if item.get("postProcess"):
         # Imported meshes get no post-process graph, so wrist rolls in clips twist the forearms into a ribbon.
-        post = unreal.load_asset(item["postProcess"]).generated_class()
-        mesh.set_editor_property("post_process_anim_blueprint", post)
+        post_asset = unreal.load_asset(item["postProcess"])
+        if not post_asset:
+            raise RuntimeError(f"Could not load post-process animation blueprint {item['postProcess']}")
+        mesh.set_editor_property("post_process_anim_blueprint", post_asset.generated_class())
     if not unreal.EditorAssetLibrary.save_directory(item["to"]):
         raise RuntimeError(f"Could not save {item['to']}")
     if item["kind"] == "skeletal-mesh":

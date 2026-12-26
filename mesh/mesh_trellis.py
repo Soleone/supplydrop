@@ -26,7 +26,7 @@ A failure ends the process: CuMesh can abort after running out of memory, so not
 import os, sys
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"
 # TRELLIS prints notices to stdout. Keep the real one for answers.
-answers = os.fdopen(os.dup(1), "w")
+answers = os.fdopen(os.dup(1), "w", encoding="utf-8")
 os.dup2(2, 1)
 import itertools, json, time
 from hashlib import sha256
@@ -145,19 +145,19 @@ def make_lows(out, vertices, faces, lows, low_resolution, kind):
     # merges them into solid shapes; cleanup.py bakes the lost detail back as a normal map.
     low, high = vertices.min(0).values, vertices.max(0).values
     coarse = remesh(vertices, faces, low_resolution, (low + high) / 2, float((high - low).max()))
-    grid = np.load(out.with_name(f"{out.name}.grid.npz"))
-    if kind != "character":
-        # The model paints thin spots into an animal's hide, and what shows through them would be left as scraps.
-        drop_hidden(coarse, grid if kind == "prop" else None)
-    # Edges with one face are holes or ragged rims: the shape faults a better seed avoids.
-    open_edges = {}
-    for tris, vertices, faces in for_budgets(coarse, lows, grid):
-        # Where more than two faces met, simplify gave each side its own copy of the points: a seam, with nothing open.
-        joined = torch.unique(vertices, dim=0, return_inverse=True)[1][faces.long()]
-        edges = torch.sort(torch.cat([joined[:, [0, 1]], joined[:, [1, 2]], joined[:, [2, 0]]]), 1).values
-        open_edges[tris] = int((torch.unique(edges, dim=0, return_counts=True)[1] == 1).sum())
-        trimesh.Trimesh(vertices.cpu().numpy(), faces.cpu().numpy(), process=False).export(
-            out.with_name(f"{out.name}_{tris}.ply"))
+    with np.load(out.with_name(f"{out.name}.grid.npz")) as grid:
+        if kind != "character":
+            # The model paints thin spots into an animal's hide, and what shows through them would be left as scraps.
+            drop_hidden(coarse, grid if kind == "prop" else None)
+        # Edges with one face are holes or ragged rims: the shape faults a better seed avoids.
+        open_edges = {}
+        for tris, vertices, faces in for_budgets(coarse, lows, grid):
+            # Where more than two faces met, simplify gave each side its own copy of the points: a seam, with nothing open.
+            joined = torch.unique(vertices, dim=0, return_inverse=True)[1][faces.long()]
+            edges = torch.sort(torch.cat([joined[:, [0, 1]], joined[:, [1, 2]], joined[:, [2, 0]]]), 1).values
+            open_edges[tris] = int((torch.unique(edges, dim=0, return_counts=True)[1] == 1).sum())
+            trimesh.Trimesh(vertices.cpu().numpy(), faces.cpu().numpy(), process=False).export(
+                out.with_name(f"{out.name}_{tris}.ply"))
     return {"open_edges": open_edges, "grids": {tris: low_resolution for tris in lows}}
 
 

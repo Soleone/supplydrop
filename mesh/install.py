@@ -4,7 +4,7 @@ windows/README.md), or from SUPPLYDROP_WHEELS, a folder with builds of your own.
 TRELLIS.2, motion/README.md and audio/README.md say how to get Kimodo and Stable Audio, and Pixal3D compiles.
 Prints "step: ..." lines, and ends with everything it started when stdin closes. Run it again to go on where it stopped:
 until it has finished, the folder holds .installing. The versions are the ones each model was tried with."""
-import hashlib, os, shutil, subprocess, sys, tempfile, urllib.request, zipfile
+import hashlib, os, shutil, subprocess, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 
 from model_files import FILES, MODELS, folder, home, is_link, place, progress, size, step
@@ -40,8 +40,8 @@ def run(*cmd, **env):
 
 def venv(python):
     step("Setting up Python")
-    if not PY.exists():
-        run(UV, "venv", "--python", python, ENV)
+    if not (PY.exists() and (ENV / "pyvenv.cfg").exists()):
+        run(UV, "venv", "--clear", "--python", python, ENV)
 
 
 def pip(*packages, python=PY, **env):
@@ -74,7 +74,15 @@ def unpack(url, target, sha256=None):
         archive.unlink()
         if target.exists():
             target.rmdir()
-        next(Path(work).iterdir()).rename(target)
+        extracted = next(Path(work).iterdir())
+        for attempt in range(5):
+            try:
+                extracted.rename(target)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.5 * (attempt + 1))
 
 
 def installed():
@@ -174,7 +182,7 @@ def pixal3d():
         sys.exit("Install TRELLIS.2 first: this one uses its parts")
     venv(python_of(TRELLIS))
     packages, borrowed = (next(env.glob("[Ll]ib/**/site-packages")) for env in (ENV, TRELLIS))
-    (packages / "zz_trellis.pth").write_text(f"{borrowed}\n")
+    (packages / "zz_trellis.pth").write_text(f"{borrowed}\n", encoding="utf-8")
     pip("--no-deps", "https://github.com/LDYang694/Storages/releases/download/20260430/utils3d-0.0.2-py3-none-any.whl",
         "moge @ https://github.com/microsoft/MoGe/archive/7ff472ddecc2f05fa2efc5396337b3e0de5f7247.zip", "setuptools", "wheel", "packaging", "ninja", "cmake")
     if WINDOWS:

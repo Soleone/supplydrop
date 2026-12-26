@@ -64,16 +64,32 @@ def read(grid, points):
 def join(path, head, recolor, recolor_head, moved, seam):
     """Adds the grid of a new head to that of its body. moved says where a point of the head went. seam is what
     on_head() needs."""
-    grid, head = np.load(path), np.load(head)
-    back = np.linalg.inv(grid["to_grid"])
-    colors = lambda values, points, change: np.c_[(change(points, values[:, :3] / 255) * 255).clip(0, 255).round().astype(np.uint8), values[:, 3:]]
+    import os
+    from pathlib import Path
+
+    path = Path(path)
+    with np.load(path) as grid, np.load(head) as head_grid:
+        coords = grid["coords"].copy()
+        to_grid = grid["to_grid"].copy()
+        values = grid["values"].copy()
+        head_coords = head_grid["coords"].copy()
+        head_to_grid = head_grid["to_grid"].copy()
+        head_values = head_grid["values"].copy()
+    back = np.linalg.inv(to_grid)
+    colors = lambda vals, points, change: np.c_[(change(points, vals[:, :3] / 255) * 255).clip(0, 255).round().astype(np.uint8), vals[:, 3:]]
     # A similarity is known from where it takes four points.
     corners = np.c_[moved(np.vstack([np.zeros(3), np.eye(3)])), np.ones(4)].T
     to_head = np.vstack([np.vstack([np.zeros(3), np.eye(3)]).T, np.ones(4)]) @ np.linalg.inv(corners)
-    np.savez_compressed(path, coords=grid["coords"], to_grid=grid["to_grid"],
-                        values=colors(grid["values"], (grid["coords"] + .5) @ back[:3, :3].T + back[:3, 3], recolor),
-                        head_coords=head["coords"], head_to_grid=head["to_grid"] @ to_head, **seam,
-                        head_values=colors(head["values"], None, lambda _, some: recolor_head(some)))
+    part = path.with_name(f".{path.stem}.{os.getpid()}.part.npz")
+    try:
+        np.savez_compressed(part, coords=coords, to_grid=to_grid,
+                            values=colors(values, (coords + .5) @ back[:3, :3].T + back[:3, 3], recolor),
+                            head_coords=head_coords, head_to_grid=head_to_grid @ to_head, **seam,
+                            head_values=colors(head_values, None, lambda _, some: recolor_head(some)))
+        os.replace(part, path)
+    except Exception:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def on_head(points, grid):

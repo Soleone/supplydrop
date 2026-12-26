@@ -1,9 +1,14 @@
 """Stable Audio 3 Medium worker. Stdout is reserved for JSON lines."""
+import gc
 import json
+import os
 import secrets
 import sys
+from pathlib import Path
 
-out = sys.stdout
+# Native C/CUDA libraries write directly to OS fd 1; keep a private pipe for JSON answers.
+out = os.fdopen(os.dup(1), "w", encoding="utf-8")
+os.dup2(2, 1)
 sys.stdout = sys.stderr
 
 
@@ -56,7 +61,18 @@ for line in sys.stdin:
         audio = model.generate(prompt=request["prompt"], duration=request["duration"], steps=8, seed=seed)
         rate = model.model_config["sample_rate"]
         audio = finish(audio[0].float().cpu().T.numpy(), rate, mono=not request.get("stereo"))
-        soundfile.write(request["out"], audio, rate, format="WAV", subtype="PCM_24")
+        target = Path(request["out"])
+        target.parent.mkdir(parents=True, exist_ok=True)
+        part = target.with_name(f".{target.name}.{os.getpid()}.part")
+        try:
+            soundfile.write(part, audio, rate, format="WAV", subtype="PCM_24")
+            os.replace(part, target)
+        except Exception:
+            part.unlink(missing_ok=True)
+            raise
         send({"file": request["out"], "seed": seed, "gb": held()})
     except Exception as error:
+        if torch.cuda.is_available():
+            gc.collect()
+            torch.cuda.empty_cache()
         send({"error": failure(error)})
