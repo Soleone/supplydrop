@@ -423,16 +423,18 @@ export function AssetPage({
                     )
                   ) : current ? (
                     <div className="absolute inset-0 flex">
-                      {(current.back ? (["picture", "back"] as const) : (["picture"] as const)).map(
-                        (side) => (
+                      {(["picture", "back", "side"] as const)
+                        .filter((side) => current[side])
+                        .map((side) => (
                           <img
                             key={side}
                             src={takeUrl(draft.id, current.id, side)}
-                            alt={side === "back" ? "Back" : names[step]}
+                            alt={
+                              { picture: names[step], back: "Back", side: "The changed side" }[side]
+                            }
                             className="size-full min-w-0 flex-1 object-contain"
                           />
-                        ),
-                      )}
+                        ))}
                     </div>
                   ) : job ? (
                     <JobProgress job={job} state={state} />
@@ -1458,7 +1460,7 @@ function TakeButton({
     >
       <span className="relative block aspect-square w-full overflow-hidden rounded-xl bg-muted ring-1 ring-transparent transition-shadow group-hover:ring-ring group-focus-visible:ring-3 group-focus-visible:ring-ring group-aria-pressed:ring-2 group-aria-pressed:ring-primary">
         <img
-          src={takeUrl(draft.id, take.id, "picture")}
+          src={takeUrl(draft.id, take.id, take.side ? "side" : "picture")}
           alt=""
           className="size-full object-contain"
         />

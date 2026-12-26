@@ -7,7 +7,8 @@ one JSON line; make.py keeps it running between jobs.
 {"steps_of": <stem>, "image": <cutout>, "back"} makes the .steps.npz of a take from before those were kept, from what it was built
 from. It writes nothing when the take comes out different now. TRELLIS only.
 {"change_of": <stem>, "marks": <JSON>, "was": <cutout it was built from>, "image": <cutout>, "out": <stem>, "seed", "lows",
-"low_resolution", "kind"} builds an earlier take again with only the marked places made from a new picture, see one_place.py. TRELLIS only.
+"low_resolution", "kind"} builds an earlier take again with only the marked places made from a new picture, see one_place.py. "view" is the camera when
+was and image are pictures from another side, made by side_view.py. TRELLIS only.
 {"skin_of": <high.ply>, "image": <cutout>, "out": <stem>, "seed"} paints an earlier take's surface to match a new
 picture and writes the same files, except the low meshes. TRELLIS only.
 {"head_of": <stem>, "image": <cutout>, "kept": <folder>, "face": [left, top, size], "out": <stem>, "seed",
@@ -195,23 +196,22 @@ def find_steps(steps_of, image, back):
         one_place.save(steps_file(steps_of), notes, one_place.frame_of(Image.open(image)))
 
 
-def make_change(change_of, marks, was, image, out, seed, lows, low_resolution, kind):
+def make_change(change_of, marks, was, image, out, seed, lows, low_resolution, kind, view=None):
+    spots = one_place.turned(marks)
+
     def build():
         before, frame = one_place.load(steps_file(change_of))
-        spots, old = one_place.turned(marks), Image.open(was)
-        place = one_place.reached(one_place.place_of(spots), spots, one_place.Look(old, change_of), old, Image.open(image))
+        old = Image.open(was)
+        place = one_place.reached(spots, one_place.Look(old, change_of, view), old, Image.open(image))
         with one_place.steps(pipeline, before, place) as notes:
-            mesh = reconstruct(pipeline, image, None, seed, "1024_cascade", frame)
+            mesh = reconstruct(pipeline, image, None, seed, "1024_cascade", one_place.frame_of(old) if view else frame)
         one_place.save(steps_file(out), notes, frame)
         return mesh
 
     make_take(image, None, out, seed, "1024_cascade", lows, low_resolution, kind, build)
-    grid = change_of.with_name(f"{change_of.name}.grid.npz")
-    if grid.exists():
-        with np.load(grid) as grid:
-            if "head_coords" in grid and full_color.on_head(one_place.turned(marks)[:, :3], grid).any():
-                notes = out.with_name(f"{out.name}.json")
-                notes.write_text(json.dumps({**json.loads(notes.read_text()), "head_changed": True}, indent=2))
+    if one_place.head_marked(change_of, spots):
+        notes = out.with_name(f"{out.name}.json")
+        notes.write_text(json.dumps({**json.loads(notes.read_text()), "head_changed": True}, indent=2))
 
 
 def make_take(image, back, out, seed, type, lows, low_resolution, kind, build=None):

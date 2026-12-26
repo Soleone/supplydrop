@@ -374,6 +374,8 @@ export type DraftTake = {
   picture?: string;
   /** The cutout of the back, when it was drawn too. */
   back?: string;
+  /** The mesh from another side, with what was changed at a spot that the picture doesn't show. */
+  side?: string;
   scene?: string;
   warnings?: string[];
 };
@@ -539,7 +541,11 @@ export const previewMetahuman = (
 export const deleteDraft = (id: string) => draftAction({ action: "delete", id });
 /** Starts one of the demo's finished runs over. */
 export const replayExample = (id: string) => draftAction({ action: "new", id });
-export const takeUrl = (draft: string, take: string, file: "picture" | "scene" | "back") =>
+export const takeUrl = (
+  draft: string,
+  take: string,
+  file: "picture" | "scene" | "back" | "side",
+) =>
   SHOWCASE
     ? `/library/files/${take}.${file === "scene" ? "glb" : "webp"}`
     : `/api/drafts/${draft}/${take}/${file}`;

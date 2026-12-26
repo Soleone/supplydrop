@@ -74,6 +74,7 @@ async function execute([step, kind, out, ...rest]) {
     }
     const change = rest.indexOf('--change-of');
     if (change > 0) { readFileSync(`${rest[change + 1]}.glb`); readFileSync(rest[rest.indexOf('--was') + 1]); }
+    if (rest.includes('--view')) { readFileSync(rest[rest.indexOf('--side') + 1]); JSON.parse(rest[rest.indexOf('--view') + 1]); }
     const after = name => rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined;
     if (rest.includes('--heads')) {
       mkdirSync(`${stem}-heads`);
@@ -87,6 +88,11 @@ async function execute([step, kind, out, ...rest]) {
     const [marks, picture, marked] = rest;
     for (const file of [kind, `${out}.glb`, picture]) readFileSync(file);
     if (JSON.parse(marks)[0][3] === 9) throw new Error("The picture doesn't show the marked spot");
+    // A radius of 7 stands for a spot on its back.
+    if (JSON.parse(marks)[0][3] === 7) {
+      for (const name of ['side', 'was']) writeFileSync(marked.replace('-marked', `-${name}`), await png('#706050'));
+      console.log(JSON.stringify({ view: [3.1, 0.2, 0.3] }));
+    }
     return writeFileSync(marked, await png('#ff0000'));
   }
   if (step === 'touch') {

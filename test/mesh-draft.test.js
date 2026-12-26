@@ -390,6 +390,17 @@ test('generate.spot: a marked spot changes in the picture and in the mesh, and t
     assert.deepEqual(asset().pick, pick);
   }
 
+  // A spot on its back is changed in a picture from there, beside the one it has.
+  const front = asset().takes.image.find(({ id }) => id === pick.image).picture;
+  await meshes.draft({ action: 'change', id, change: 'a brass handle', marks: [[0, 0, 0, 7]], auto: true });
+  await meshes.wait();
+  ({ error, takes, pick } = asset());
+  assert.equal(error, undefined);
+  const [picture, cutout] = ['image', 'cutout'].map(step => takes[step].find(take => take.id === pick[step]));
+  assert.equal(picture.picture, front);
+  assert.ok([picture, cutout].every(take => existsSync(meshes.draftFile(id, take.id, 'side')) && existsSync(meshes.draftFile(id, take.id, 'picture'))));
+  assert.equal(takes.mesh.at(-1).from, cutout.id);
+
   // What was removed would come back.
   await meshes.draft({ action: 'touch', id, mode: 'remove', marks });
   await meshes.wait();

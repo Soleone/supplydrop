@@ -227,16 +227,20 @@ export function draftStore(root) {
       mkdirSync(join(dir, 'image'), { recursive: true });
       const made = [];
       const place = marks && { mesh: draft.pick.mesh, marks };
-      const marked = marks && join(dir, 'image', `${randomUUID()}-marked.png`);
+      const shown = marks && `image/${randomUUID()}`;
+      const marked = marks && join(dir, `${shown}-marked.png`);
       if (marks) {
         const { picture, back } = picked(draft, 'cutout');
-        await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked, ...(back ? ['--back', join(dir, back)] : [])]);
+        const [{ view } = {}] = await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked, ...(back ? ['--back', join(dir, back)] : [])]);
+        // The picture doesn't show the spot. What is drawn over instead is the mesh from another side.
+        if (view) place.view = view;
       }
       // Each picture is kept as soon as it is there, so it can be looked at while the next one is drawn. The first is picked.
-      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
+      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: place?.view ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
         const id = randomUUID();
         writeFileSync(join(dir, 'image', `${id}.png`), bytes);
-        const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed, picture: `image/${id}.png` };
+        const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed,
+          ...(place?.view ? { picture: over, side: `image/${id}.png`, was: `${shown}-was.png` } : { picture: `image/${id}.png` }) };
         made.push(take);
         add(draft.id, 'image', [take], made[0].id);
       });
@@ -245,6 +249,11 @@ export function draftStore(root) {
     async cutout(draft, dir, { run, drawBack }) {
       const image = picked(draft, 'image');
       const id = randomUUID();
+      if (image.side) {
+        await run(['cutout', join(dir, image.side), join(dir, 'cutout', `${id}.png`)]);
+        const { from } = draft.takes.mesh.find(({ id }) => id === image.place.mesh);
+        return [{ id, from: image.id, picture: draft.takes.cutout.find(({ id }) => id === from).picture, side: `cutout/${id}.png` }];
+      }
       const take = { id, from: image.id, picture: `cutout/${id}.png` };
       await run(['cutout', join(dir, image.picture), join(dir, take.picture), ...skinArgs(draft, dir)]);
       const { back, imageModel, meshModel } = draft.settings;
@@ -275,7 +284,7 @@ export function draftStore(root) {
           '--triangles', triangles, '--build', draft.settings.build ?? 'character', '--head-of', join(dir, 'mesh', body), '--head', head]);
         return [{ id, from: before.from, model: before.model, quality: before.quality, seed: before.seed, scene: `mesh/${id}.glb`, headOf: body, head, openEdges, ...warned(openEdges) }];
       }
-      const { place } = picked(draft, 'image');
+      const { place, was } = picked(draft, 'image');
       const before = place && draft.takes.mesh.find(({ id }) => id === place.mesh);
       // Only a place of an earlier mesh changes, so the new one is made like that one.
       const meshModel = before?.model ?? draft.settings.meshModel;
@@ -288,7 +297,8 @@ export function draftStore(root) {
         const id = randomUUID();
         const started = Date.now();
         const [{ open_edges: openEdges, head } = {}] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', seed,
-          ...(before ? ['--triangles', triangles, '--change-of', join(dir, 'mesh', bodyOf(before)), '--was', join(dir, draft.takes.cutout.find(({ id }) => id === before.from).picture), '--marks', JSON.stringify(place.marks),
+          ...(before ? ['--triangles', triangles, '--change-of', join(dir, 'mesh', bodyOf(before)), '--was', join(dir, was ?? draft.takes.cutout.find(({ id }) => id === before.from).picture), '--marks', JSON.stringify(place.marks),
+            ...(place.view ? ['--side', join(dir, cutout.side), '--view', JSON.stringify(place.view)] : []),
             ...(before.head === undefined ? [] : ['--build', closeUp, '--head', before.head])]
             : draft.skinOf ? skinArgs(draft, dir) : ['--model', meshModel, '--quality', quality, '--triangles', triangles, ...(closeUp ? ['--build', closeUp] : []), ...(cutout.back && meshModels[meshModel].back ? ['--back', join(dir, cutout.back)] : [])])]);
         const holes = warned(openEdges);
@@ -466,7 +476,7 @@ export function draftStore(root) {
       }
     },
     file(id, take, type) {
-      const found = Object.values(get(id).takes).flat().find(entry => entry.id === take)?.[oneOf('a file', type, ['picture', 'scene', 'back'])];
+      const found = Object.values(get(id).takes).flat().find(entry => entry.id === take)?.[oneOf('a file', type, ['picture', 'scene', 'back', 'side'])];
       return found && join(folder(id), found);
     },
     /** One of the heads built for a mesh, or "picture" for what they were built from. */

@@ -93,7 +93,7 @@ It stops for you after Picture and Mesh. **Go on without stopping**, or **Build 
 
 **Mark a spot**, on the Game mesh and Mesh steps, changes only one place and keeps the rest. Click the spot on the mesh, make the mark bigger or smaller, mark more if you need to, and choose:
 
-- **Change**, for something else in that place, like a ring instead of a hook. Say what should be there. It is drawn into the picture first, then only what is inside the red balls is built again, and what was drawn a little past them. Make them about as big as what is new, also where it sticks out. It goes on to the game mesh. The picture has to show the spot, and it needs a mesh from TRELLIS.2 in standard quality. A head built from a close-up stays as it was, unless you mark it: then new ones are built from the changed picture.
+- **Change**, for something else in that place, like a ring instead of a hook. Say what should be there. It is drawn into the picture first, then only what is inside the red balls is built again, and what was drawn a little past them. Make them about as big as what is new, also where it sticks out. It goes on to the game mesh. A spot that the picture doesn't show, like something on its back, works too: the mesh is then drawn from there. It needs a mesh from TRELLIS.2 in standard quality. A head built from a close-up stays as it was, unless you mark it: then new ones are built from the changed picture.
 - **Remove**, for a lump or a second tail. It takes off what is red and what that cuts loose, so for a whole part it is enough to mark where it is attached.
 - **Smooth**, for a bump.
 

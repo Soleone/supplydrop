@@ -430,15 +430,16 @@ def copy_mesh(source, target):
         shutil.copyfile(source.with_name(source.name + part), target.with_name(target.name + part))
 
 
-def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, marks, head):
+def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, marks, head, side, view):
     """The mesh change_of with only the marked places made again, from a new picture. It keeps its head, unless
-    that is marked: then it comes without one, to get new ones built from the new picture."""
+    that is marked: then it comes without one, to get new ones built from the new picture. With side the new picture is that
+    one, seen by the camera view, and cutout is still the one from the front."""
     triangles = triangles or KINDS[kind]["tris"]
     check_triangles(kind, triangles)
     loaded.load("trellis2")
     step("Rebuilding the marked spot")
     grid = rebuild_grid(kind, triangles, build)
-    loaded.ask("trellis2", change_of=change_of, was=was, marks=marks, image=cutout, out=stem, seed=seed, lows=[triangles],
+    loaded.ask("trellis2", change_of=change_of, was=was, marks=marks, image=side or cutout, view=json.loads(view) if view else None, out=stem, seed=seed, lows=[triangles],
                low_resolution=grid, kind=kind)
     if head is not None and "head_changed" not in json.loads(stem.with_name(f"{stem.name}.json").read_text()):
         shutil.copytree(heads_of(change_of), heads_of(stem))
@@ -460,7 +461,7 @@ def show_place(cutout, stem, marks, picture, out, back):
             raise ValueError("This mesh is from an older version and comes out different now, so its other parts wouldn't stay. "
                              "Build another mesh from its picture and mark that one.")
     step("Finding the spot in the picture")
-    run_in_trellis("one_place.py", cutout, stem, marks, picture, out)
+    relay(run_in_trellis("one_place.py", cutout, stem, marks, picture, out))
 
 
 def change_head(kind, cutout, stem, triangles, build, head_of, head):
@@ -481,9 +482,10 @@ def change_head(kind, cutout, stem, triangles, build, head_of, head):
 def run_in_trellis(script, *args):
     """Runs a script that ends with a sentence for the user when it can't do what was asked."""
     made = subprocess.run([str(part) for part in (python_of(TRELLIS / "env"), HERE / script, *args)],
-                          stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=subprocess.PIPE, text=True)
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if made.returncode:
         raise ValueError(made.stderr.strip().rsplit("\n", 1)[-1])
+    return made.stdout
 
 
 def touch_up(stem, out, mode, marks):
@@ -864,7 +866,8 @@ def execute(argv):
     elif args.step == "mesh" and args.skin_of:
         build_skin(args.cutout, args.stem, args.seed, args.skin_of)
     elif args.step == "mesh" and args.change_of:
-        change_place(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build, args.change_of, args.was, args.marks, args.head)
+        change_place(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build, args.change_of, args.was, args.marks, args.head,
+                     args.side, args.view)
     elif args.step == "mesh" and args.head_of:
         change_head(args.kind, args.cutout, args.stem, args.triangles, args.build, args.head_of, args.head)
     elif args.step == "mesh" and args.heads:
@@ -946,6 +949,8 @@ p.add_argument("--head", type=int, help="with --head-of or --change-of, which of
 p.add_argument("--change-of", type=Path, help="an earlier TRELLIS.2 mesh in standard quality: only what --marks says is made from the cutout")
 p.add_argument("--was", type=Path, help="with --change-of, the cutout it was built from")
 p.add_argument("--marks", help="with --change-of, JSON, a list of [x, y, z, radius] in the coordinates of its .glb")
+p.add_argument("--side", type=Path, help="with --change-of, the changed cutout when it was drawn from another side than the picture")
+p.add_argument("--view", help="with --side, the camera that place told")
 p.add_argument("--skin-of", type=Path)
 p = sub.add_parser("finish")
 p.add_argument("kind", choices=KINDS)

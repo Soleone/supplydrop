@@ -4,7 +4,9 @@ became before leaves only the place to make up, and it has to fit what is around
 
 mesh_trellis.py uses the functions. As a script it shows a painter the place, tinted in the picture a mesh was built from:
 usage: python one_place.py <cutout> <stem> <marks> <picture> <out.png>
-marks is JSON, a list of [x, y, z, radius] in the coordinates of the mesh's .glb. Runs in the TRELLIS env.
+marks is JSON, a list of [x, y, z, radius] in the coordinates of the mesh's .glb. For a place that the picture doesn't show
+it renders the mesh from a side that does, and prints that camera as {"view": [yaw, pitch, nearness]}. <out.png> has to end in
+-marked.png: the render goes beside it as -side.png, and cut out as -was.png. Runs in the TRELLIS env.
 """
 import json
 import sys
@@ -17,6 +19,9 @@ import torch
 import torch.nn.functional as F
 import trimesh
 from PIL import Image
+
+import full_color
+import side_view
 
 SAMPLERS = ("sparse_structure_sampler", "shape_slat_sampler", "tex_slat_sampler")
 # Cells along each side of the unit cube. Every step's own grid is coarser by a power of two.
@@ -182,16 +187,19 @@ def turned(marks):
 
 
 class Look:
-    """Where the points of a mesh are in the picture it was built from."""
+    """Where the points of a mesh are in the picture it was built from, or in one that a known camera made."""
 
-    def __init__(self, cutout, stem):
+    def __init__(self, cutout, stem, view=None):
         from creature.likeness import find_view, project
         mesh = trimesh.load(stem.with_name(f"{stem.name}.ply"), process=False)
-        colors = np.asarray(mesh.visual.vertex_colors)[:, :3] / 255
-        self.points, colors = (torch.tensor(np.asarray(part), dtype=torch.float32, device=DEVICE) for part in (mesh.vertices, colors))
+        self.points, self.normals, self.colors = (
+            torch.tensor(np.asarray(part), dtype=torch.float32, device=DEVICE)
+            for part in (mesh.vertices, mesh.vertex_normals, np.asarray(mesh.visual.vertex_colors)[:, :3] / 255))
+        self.faces = torch.tensor(np.asarray(mesh.faces), dtype=torch.int32, device=DEVICE)
         self.frame = frame_of(cutout)
-        picture = torch.tensor(np.asarray(framed(cutout, self.frame)), dtype=torch.float32, device=DEVICE) / 255
-        view = find_view(self.points, colors, picture, 180)  # a prop can face any way
+        if view is None:
+            picture = torch.tensor(np.asarray(framed(cutout, self.frame)), dtype=torch.float32, device=DEVICE) / 255
+            view = find_view(self.points, self.colors, picture, 180)  # a prop can face any way
         self.project = lambda points: project(points, view)
         across, _ = self.project(self.points)
         low, high = across.min(0).values, across.max(0).values
@@ -214,9 +222,10 @@ def tint_of(marks, look, width):
     return tint
 
 
-def reached(place, marks, look, before, after):
-    """The place with what the painter drew past the marks: pixels that changed and hang together with them. Up to twice
-    as far out as a mark, and no deeper than it, since the picture doesn't say how deep."""
+def reached(marks, look, before, after):
+    """Which cells of the unit cube change: those in the marks, and what the painter drew past them, pixels that changed and
+    hang together with them. That goes up to twice as far out as a mark, and no deeper than it, since the picture doesn't say
+    how deep. Behind a mark it is half as deep, or the front of a body would change with its back."""
     size = 256
     was, now = (cv2.GaussianBlur(np.asarray(cutout.resize((size, size), Image.Resampling.BOX), np.float32) / 255, (0, 0), 1)
                 for cutout in (before, after))
@@ -231,31 +240,45 @@ def reached(place, marks, look, before, after):
     shown = ((pixels >= 0) & (pixels < size)).all(1)
     column, row = pixels.clamp(0, size - 1).T
     drawn = shown & connected[row, column]
-    grown = place.reshape(-1).clone()
+    place = torch.zeros(len(middles), dtype=torch.bool, device=DEVICE)
     for *middle, radius in marks:
         middle = torch.tensor(middle, dtype=torch.float32, device=DEVICE)
-        near = ((middles - middle) ** 2).sum(1) < (2 * radius) ** 2
-        grown |= drawn & near & ((depth - look(middle[None], size)[1]).abs() < radius)
-    return grown.reshape(place.shape)
+        away = ((middles - middle) ** 2).sum(1)
+        behind = depth - look(middle[None], size)[1]
+        place |= ((away < radius ** 2) | drawn & (away < (2 * radius) ** 2)) & (behind > -radius) & (behind < radius / 2)
+    return place.reshape((FINE,) * 3)
+
+
+def head_marked(stem, marks):
+    """Whether a mark is on a head that was built from a close-up."""
+    path = stem.with_name(f"{stem.name}.grid.npz")
+    if not path.exists():
+        return False
+    with np.load(path) as grid:
+        return "head_coords" in grid and bool(full_color.on_head(np.asarray(marks)[:, :3], grid).any())
 
 
 def show(cutout, stem, marks, picture, out):
     look = Look(Image.open(cutout), stem)
     marks, picture = turned(marks), Image.open(picture).convert("RGB")
-    # A surface is hidden when something is clearly nearer to the camera at the same spot.
-    size = 256
-    spot, depth = look(look.points, size)
-    spot = spot.long().clamp(0, size - 1)
-    spot = spot[:, 1] * size + spot[:, 0]
-    nearest = torch.full((size * size,), torch.inf, device=DEVICE).scatter_reduce(0, spot, depth, "amin")
-    seen = depth < nearest[spot] + .03
     marked = torch.zeros(len(look.points), dtype=torch.bool, device=DEVICE)
     for *middle, radius in marks:
         marked |= ((look.points - torch.tensor(middle, dtype=torch.float32, device=DEVICE)) ** 2).sum(1) < radius ** 2
     if not marked.any():
         raise SystemExit("There is nothing at the marked spot.")
-    if seen[marked].float().mean() < .1:
-        raise SystemExit("The picture doesn't show the marked spot, so it can't be changed there. Mark a spot that the picture shows.")
+    size = 256
+    if side_view.in_sight(*look(look.points, size), size)[marked].float().mean() < .25:
+        if head_marked(stem, marks):
+            raise SystemExit("A head built from a close-up can only be changed where its picture shows it.")
+        view = side_view.best_view(look.points, look.normals, marked)
+        if not view:
+            raise SystemExit("Nothing shows the marked spot from outside, so it can't be changed there.")
+        was = side_view.render(look.points, look.faces, look.colors, view)
+        was.save(out.with_name(out.name.replace("-marked", "-was")))
+        picture = side_view.on_grey(was)
+        picture.save(out.with_name(out.name.replace("-marked", "-side")))
+        look = Look(was, stem, view)
+        print(json.dumps({"view": view}))
     shown = np.asarray(picture, np.float32)
     tint = tint_of(marks, look, picture.width)[:, :, None] > 0
     Image.fromarray(np.where(tint, shown * .5 + np.array([255, 0, 0]) * .5, shown).astype(np.uint8)).save(out)

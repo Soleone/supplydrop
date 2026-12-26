@@ -83,9 +83,12 @@ Meshes made before it was kept still bake from their vertices.
 
 `<take>.steps.npz` keeps what each of TRELLIS.2's steps ended in. With it `one_place.py` changes one place of a mesh from a
 changed picture: after every sampling step it puts all cells outside the marked balls back to what they were, so only
-the place is made up, and it fits what is around it. Without that, a new picture gives a new mesh everywhere, even with the same seed:
+the place is made up, and it fits what is around it. Where the picture doesn't show the marked spot, `side_view.py` renders the
+mesh from the side that shows it best. The painter changes that, and TRELLIS builds the place from it: it needs no picture
+from the front, since what is held already says which way the mesh faces. Without that, a new picture gives a new mesh everywhere, even with the same seed:
 a post came out turned by 90 degrees. A take from before the file was kept is made again first, from its cutout and seed.
-Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_place_test.py`.
+A local painter only gets the marked part, up close (`close_up.py`), because it draws tints and masks into the picture.
+Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_place_test.py` and `mesh_close_up_test.py`.
 
 `cleanup.py --occlusion` also bakes ambient occlusion, which `make.py` always asks for. It goes in the red of the packed
 texture. FBX has no slot for that one, so it travels in the roughness slot and the importer finds it by its name.

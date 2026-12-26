@@ -10,6 +10,7 @@ from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mesh"))
 import one_place
+import side_view
 
 
 class Cells:
@@ -109,13 +110,26 @@ class PlaceTest(unittest.TestCase):
             return torch.stack([points[:, 0] + .5, .5 - points[:, 2]], 1) * width, points[:, 1]
         marks = [[0, 0, .2, .1]]
         place = one_place.place_of(marks)
+        middles = one_place.cells(one_place.FINE)
+        front = middles[..., 1] < .04
         # A spike past the mark, one that goes on for much longer than the mark is big, and a change far from it.
-        after = one_place.reached(place, marks, look, picture(), picture((124, 40, 132, 100), (124, 0, 132, 40), (10, 200, 60, 250)))
-        middles = one_place.cells(one_place.FINE)[after & ~place]
+        after = one_place.reached(marks, look, picture(), picture((124, 40, 132, 100), (124, 0, 132, 40), (10, 200, 60, 250)))
+        self.assertTrue(after[place & front].all())
+        self.assertLess(float(middles[after][:, 1].max()), .051, "half as deep behind the mark")
+        middles = middles[after & ~place]
         self.assertAlmostEqual(float(middles[:, 2].max()), .4, delta=.02)
         self.assertLess(float(middles[:, 0].abs().max()), .11)
         self.assertLess(float(middles[:, 1].abs().max()), .11)
-        self.assertTrue(after[place].all())
+
+    def test_a_spot_is_rendered_from_the_side_it_is_on(self):
+        ball = torch.nn.functional.normalize(torch.randn(500_000, 3, generator=torch.Generator().manual_seed(0)), dim=1).to(one_place.DEVICE)
+        for side in ([0, 1, 0], [1, 0, 0], [0, 0, 1]):
+            side = torch.tensor(side, dtype=torch.float32, device=one_place.DEVICE)
+            view = side_view.best_view(ball * .4, ball, ball @ side > .95)
+            self.assertGreater(float(-side_view.axes(view, one_place.DEVICE)[2] @ side), .9)
+        shell = torch.cat([ball * .4, ball * .2])
+        inside = torch.arange(len(shell), device=one_place.DEVICE) >= len(ball)
+        self.assertIsNone(side_view.best_view(shell, torch.cat([ball, ball]), inside))
 
     def test_a_changed_picture_keeps_the_frame_of_the_one_before(self):
         def picture(right):
