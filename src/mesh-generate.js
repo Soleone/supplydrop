@@ -442,10 +442,11 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const check = async () => {
       const draft = drafts.get(id);
       const take = drafts.picked(draft, 'finish');
-      const [sides, moves] = [take.files.preview, take.moves].map(file => file && readFileSync(join(drafts.folder(id), file)));
+      const inside = file => file && join(drafts.folder(id), file);
+      const [sides, moves, reference] = [inside(take.files.preview), inside(take.moves), drafts.referenceFile(id)].map(file => file && readFileSync(file));
       begin(job, 'Checking the result');
       try {
-        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job)), { kind: draft.kind, prompt: wanted(draft), clips: take.clips }, sides, moves));
+        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job)), { kind: draft.kind, prompt: wanted(draft), clips: take.clips }, { sides, moves, reference }));
         drafts.review(id, take.id, { ok: usable, reason });
         return usable ? undefined : reason;
       } catch (error) {
