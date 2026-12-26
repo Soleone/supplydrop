@@ -1,0 +1,254 @@
+import { CatmullRomCurve3, CubicBezierCurve3, MathUtils, Vector3 } from "three";
+
+export type Trial = {
+  mode: "Wrap" | "Chase";
+  shape: "Orb" | "Canister";
+  radius: number;
+  turns: number;
+};
+
+export const fps = 24;
+export const joints = 145;
+export const restLength = 2;
+export const posts = [-3.95, 0, 3.95];
+const socketX = -6;
+function outside(p: Vector3, x: number, clearance: number) {
+  const dx = p.x - x;
+  const d = Math.hypot(dx, p.z);
+  if (d >= clearance) return;
+  p.x = x + clearance * (d ? dx / d : 1);
+  p.z *= clearance / (d || 1);
+}
+
+export const duration = 12;
+const count = duration * fps;
+const { smoothstep, clamp } = MathUtils;
+const { sin, cos, PI } = Math;
+const tube = 0.105;
+
+// The target travels ahead of the tip. Its actual track, including a player's edits,
+// is the route the arm takes through the room.
+const flight = new CatmullRomCurve3(
+  [
+    [-6, 1.55, -1.55],
+    [-5.4, 1.8, -2.5],
+    [-3.6, 2.55, -3],
+    [-2, 1.5, -1.6],
+    [-1.9, 1.25, 1.8],
+    [0, 2, 3],
+    [1.94, 2.65, 1.5],
+    [2, 1.8, -1.4],
+    [3.6, 1.25, -3],
+    [6.04, 2, -1.7],
+    [6.14, 2.45, 2.6],
+  ].map(([x, y, z]) => new Vector3(x, y, z)),
+);
+
+export function demo(mode: Trial["mode"]) {
+  return Array.from({ length: count + 1 }, (_, frame) => {
+    const t = frame / fps;
+    if (mode === "Chase") {
+      const p = flight.getPointAt(smoothstep(t, 0, 7.1));
+      p.y += 0.72 * smoothstep(t, 8.5, 9.25) * smoothstep(-t, -10, -9.25);
+      return p;
+    }
+    const phase = (2 * PI * t) / duration;
+    return new Vector3(
+      1.3 + 0.86 * sin(phase),
+      1.3 + 1.46 * smoothstep(t, 4.3, 6.2) * smoothstep(-t, -8.7, -7.1),
+      0.95 * cos(phase + 0.7),
+    );
+  });
+}
+
+// A drag rewrites the remainder of the take. Limit target speed and slide along
+// columns. Keeping the last intent in front of a post lets a drag steer around it.
+export function steer(trial: Trial, path: Vector3[], frame: number, goal: Vector3) {
+  const chase = trial.mode === "Chase";
+  const dest = new Vector3(
+    clamp(goal.x, chase ? -6.3 : -0.2, chase ? 6.3 : 2.8),
+    goal.y,
+    clamp(goal.z, chase ? -3.5 : -1.65, chase ? 3.5 : 1.65),
+  );
+  for (let i = Math.max(1, frame); i < path.length; i++) {
+    const prev = path[i - 1];
+    const next = path[i];
+    dest.y = prev.y;
+    const height = next.y;
+    next
+      .copy(dest)
+      .sub(prev)
+      .clampLength(0, 5 / fps)
+      .add(prev);
+    next.y = height;
+    if (chase) {
+      // Leave room for the largest target even if the user resizes it later.
+      for (const x of posts) outside(next, x, 1.96);
+      outside(next, socketX, 1.48);
+    }
+  }
+}
+
+// Each joint owns a complete ring. Using arc length keeps the density even as
+// an arm extends far beyond its 2 m bind length.
+function sample(points: Vector3[], end: number, wrist?: { at: number; joint: number }) {
+  const distances = [0];
+  for (let i = 1; i < points.length; i++)
+    distances.push(distances[i - 1] + points[i].distanceTo(points[i - 1]));
+  const length = Math.min(end, distances[distances.length - 1]);
+  let j = 1;
+  const centers = Array.from({ length: joints }, (_, i) => {
+    const at = !wrist
+      ? (length * i) / (joints - 1)
+      : i <= wrist.joint
+        ? (wrist.at * i) / wrist.joint
+        : wrist.at + ((length - wrist.at) * (i - wrist.joint)) / (joints - 1 - wrist.joint);
+    while (j < points.length - 1 && distances[j] < at) j++;
+    const fraction = (at - distances[j - 1]) / (distances[j] - distances[j - 1] || 1);
+    return points[j - 1].clone().lerp(points[j], fraction);
+  });
+  return { centers, length };
+}
+
+function approachPath(path: Vector3[], frame: number, radius: number) {
+  const trail = [new Vector3(socketX, 0, 0), new Vector3(socketX, 0.48, 0)];
+  // A short moving average rounds off corners in a hand-drawn pursuit.
+  for (let i = 0; i <= frame; i++) {
+    const p = path[i]
+      .clone()
+      .multiplyScalar(2)
+      .add(path[Math.max(0, i - 1)])
+      .add(path[Math.min(frame, i + 1)])
+      .multiplyScalar(0.25);
+    if (i === frame || p.distanceTo(trail[trail.length - 1]) > 0.09) trail.push(p);
+  }
+  const target = path[frame];
+  // Leave enough space for the leading end to turn onto the side of
+  // the target. Interpolate the cut point so it can pass a waypoint smoothly.
+  const horizontal = (p: Vector3) => Math.hypot(p.x - target.x, p.z - target.z);
+  const approach = radius + 1.2;
+  while (trail.length > 3 && horizontal(trail[trail.length - 2]) < approach) trail.pop();
+  const b = trail.pop()!;
+  const a = trail[trail.length - 1];
+  const d = horizontal(a);
+  if (d > approach)
+    trail.push(a.clone().lerp(b, clamp((d - approach) / (d - horizontal(b)), 0, 1)));
+  return trail;
+}
+
+function chase(path: Vector3[], frame: number, trial: Trial) {
+  const t = frame / fps;
+  const target = path[frame];
+  const trail = approachPath(path, frame, trial.radius);
+  const last = trail.length - 1;
+  for (let i = 1; i < last; i++) {
+    const edge = Math.min(i, last - i);
+    trail[i].y += 0.16 * sin(4.6 * t - 0.27 * i) * smoothstep(edge, 0, 10);
+  }
+  const start = trail[last];
+  // Once the tip starts winding, steering the target must carry the
+  // contact points with it, even if it turns back toward the socket.
+  const contactFrame = Math.min(frame, Math.floor(7.35 * fps));
+  const approach =
+    frame === contactFrame ? start : approachPath(path, contactFrame, trial.radius).at(-1)!;
+  const direction = path[contactFrame].clone().sub(approach).setY(0).normalize();
+  const grip = smoothstep(t, 7.35, 8.6) * smoothstep(-t, -10.3, -9.35);
+  const coil = helix(trial, target, 1.25, Math.atan2(-direction.z, direction.x));
+  const entry = coil(0);
+  const lead = new CubicBezierCurve3(
+    start,
+    start.clone().addScaledVector(direction, 0.68),
+    entry.clone().addScaledVector(direction, -0.83),
+    entry,
+  );
+  trail.push(...lead.getPoints(18).slice(1));
+  const lag = 1.95 * smoothstep(-t, -7.35, -6.05);
+  const pull = smoothstep(t, 10.3, 12);
+  const result = wind(trail, coil, grip, 44, (length) =>
+    MathUtils.lerp(Math.max(0.32, length - lag), 0.32, pull),
+  );
+  clearObstacles(result.centers, target, trial);
+  result.length = result.centers.reduce(
+    (sum, p, i) => sum + (i ? p.distanceTo(result.centers[i - 1]) : 0),
+    0,
+  );
+  return result;
+}
+
+function clearObstacles(centers: Vector3[], target: Vector3, trial: Trial) {
+  // A target can double back over its own trail. Move obstructed rings
+  // out of the solid volumes, keeping the socket fixed.
+  const delta = new Vector3();
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 1; i < joints; i++) {
+      const p = centers[i];
+      const width = thickness(i / (joints - 1));
+      for (const x of posts) outside(p, x, 0.72 + width);
+      delta.subVectors(p, target);
+      if (trial.shape === "Canister") delta.y = 0;
+      const gap = trial.radius + width - delta.length();
+      if (gap > 0) {
+        if (delta.lengthSq() === 0) delta.set(0, 0, 1);
+        p.addScaledVector(delta.normalize(), gap + 0.002);
+      }
+    }
+  }
+}
+
+function helix({ shape, radius }: Trial, target: Vector3, turns: number, start: number) {
+  const orb = shape === "Orb";
+  const height = orb ? radius * 0.63 : 0.74;
+  // Wind in the object's local coordinates. During the lift every contact
+  // stays on the same latitude and longitude even if the target changes course.
+  return (u: number) => {
+    const y = height * (2 * u - 1);
+    const r = Math.sqrt((radius + tube + 0.008) ** 2 - (orb ? y * y : 0));
+    const angle = start + u * turns * 2 * PI;
+    return new Vector3(sin(angle) * r, y, cos(angle) * r).add(target);
+  };
+}
+
+function wrap(trial: Trial, target: Vector3, t: number) {
+  const grip = smoothstep(t, 1.6, 4.5) * smoothstep(-t, -10.6, -8.45);
+  const coil = helix(trial, target, trial.turns, 0);
+  const entry = coil(0);
+  const fly = smoothstep(t, 0, 1.6) * smoothstep(-t, -12, -10.6);
+  const root = new Vector3(-3.4, 0, 0);
+  const handle = entry.clone().add(new Vector3(-1.05, 0, 0.26));
+  const points = new CatmullRomCurve3([
+    root,
+    new Vector3(-3.36, 1.05, 0.08),
+    new Vector3(-2.52, 1.65 + 0.3 * sin(t * 2), 0.42 + 0.35 * sin(t * 2.6)),
+    handle,
+    entry,
+  ]).getPoints(64);
+  return wind(points, coil, grip, 54 + trial.turns * 18, (length) =>
+    MathUtils.lerp(restLength, length, fly),
+  );
+}
+
+function wind(
+  points: Vector3[],
+  coil: (u: number) => Vector3,
+  grip: number,
+  links: number,
+  reach: (length: number) => number,
+) {
+  const length = points.reduce((sum, p, i) => sum + (i ? p.distanceTo(points[i - 1]) : 0), 0);
+  if (grip > 0) {
+    const n = Math.ceil(grip * links * 3);
+    for (let i = 1; i <= n; i++) points.push(coil((grip * i) / n));
+  }
+  // Reserve the same distal joints for the helix throughout the hold.
+  // Let them feed into it continuously as the tip winds and unwinds.
+  if (!grip) return sample(points, reach(length));
+  return sample(points, Infinity, { at: length, joint: joints - 1 - links * grip });
+}
+
+export function solve(trial: Trial, path: Vector3[], frame: number) {
+  return trial.mode === "Wrap" ? wrap(trial, path[frame], frame / fps) : chase(path, frame, trial);
+}
+
+export function thickness(u: number) {
+  return (tube + 0.17 * (1 - smoothstep(u, 0, 0.26))) * (1 - 0.83 * smoothstep(u, 0.96, 1));
+}

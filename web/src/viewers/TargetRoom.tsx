@@ -1,0 +1,203 @@
+import { Download, Pause, Play, RotateCcw, Scan } from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { Button } from "@/components/ui/button";
+import { Slider } from "@/components/ui/slider";
+import { Segments } from "@/Segments";
+import { demo, duration, fps, restLength, steer, type Trial } from "./pursuit";
+import { bake } from "./pursuit-rig";
+import { room } from "./pursuit-room";
+
+export default function TargetRoom() {
+  const [trial, setTrial] = useState<Trial>({ mode: "Wrap", shape: "Orb", radius: 0.8, turns: 2 });
+  const [path, setPath] = useState(() => demo("Wrap"));
+  const [frame, setFrame] = useState(fps * 4);
+  const [playing, setPlaying] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const stage = useRef<ReturnType<typeof room> | null>(null);
+  const measure = useRef<HTMLOutputElement>(null);
+
+  useEffect(() => {
+    const view = room(canvas.current!);
+    stage.current = view;
+    return () => {
+      view.dispose();
+      stage.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    if (!playing) return;
+    let id = 0;
+    let last = performance.now();
+    function tick(now: number) {
+      const steps = Math.floor(((now - last) * fps) / 1000);
+      if (steps > 0) {
+        last += (steps * 1000) / fps;
+        setFrame((value) => (value + steps) % (duration * fps + 1));
+      }
+      id = requestAnimationFrame(tick);
+    }
+    id = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(id);
+  }, [playing]);
+  useEffect(() => {
+    const length = stage.current!.draw(trial, path, frame);
+    measure.current!.value = length.toFixed(1) + " m · " + (length / restLength).toFixed(1) + "×";
+  }, [path, frame, trial]);
+
+  function restart(mode: Trial["mode"]) {
+    setTrial({ ...trial, mode });
+    setPath(demo(mode));
+    setFrame(0);
+    setPlaying(true);
+  }
+  function aim(event: PointerEvent<HTMLCanvasElement>) {
+    const goal = stage.current?.point(event.clientX, event.clientY);
+    if (!goal) return;
+    const next = path.map((p) => p.clone());
+    // While paused, ease into the requested position over the preceding second.
+    steer(trial, next, playing ? frame : Math.max(1, frame - fps), goal);
+    setPath(next);
+  }
+  async function download() {
+    setSaving(true);
+    setError("");
+    try {
+      const href = URL.createObjectURL(await bake(trial, path));
+      const link = document.createElement("a");
+      link.href = href;
+      link.download = "Tendril-" + trial.mode + "-" + trial.shape + ".glb";
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(href), 10000);
+    } catch (problem) {
+      setError((problem as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="flex min-w-0 flex-col gap-3 text-sm">
+      <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-4">
+        <Segments
+          label="Motion"
+          value={trial.mode}
+          items={[
+            { value: "Wrap", label: "Wrap" },
+            { value: "Chase", label: "Chase" },
+          ]}
+          onChange={restart}
+        />
+        <Segments
+          label="Target"
+          value={trial.shape}
+          items={[
+            { value: "Orb", label: "Orb" },
+            { value: "Canister", label: "Canister" },
+          ]}
+          onChange={(shape) => setTrial({ ...trial, shape })}
+        />
+        <div>
+          <span className="flex justify-between font-medium">
+            Radius <span className="tabular-nums">{Math.round(trial.radius * 100)} cm</span>
+          </span>
+          <div className="flex h-9">
+            <Slider
+              aria-label="Target radius"
+              min={0.5}
+              max={1}
+              step={0.05}
+              value={[trial.radius]}
+              onValueChange={(v) => setTrial({ ...trial, radius: [v].flat()[0] })}
+            />
+          </div>
+        </div>
+        {trial.mode === "Wrap" ? (
+          <Segments
+            label="Turns"
+            value={String(trial.turns)}
+            items={["1", "2", "3"].map((value) => ({ value, label: value }))}
+            onChange={(v) => setTrial({ ...trial, turns: Number(v) })}
+          />
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Lead it around the columns. It catches the target, coils and retracts.
+          </p>
+        )}
+      </div>
+      <div className="relative aspect-video max-h-[52dvh] w-full overflow-hidden rounded-lg bg-muted">
+        <canvas
+          ref={canvas}
+          aria-label="Animated tentacle and moving target"
+          className="absolute inset-0 size-full cursor-crosshair touch-none"
+          onPointerDown={(event) => {
+            if (event.button !== 0 || !event.isPrimary) return;
+            event.currentTarget.setPointerCapture(event.pointerId);
+            aim(event);
+          }}
+          onPointerMove={(event) => {
+            if (
+              event.isPrimary &&
+              event.buttons === 1 &&
+              event.currentTarget.hasPointerCapture(event.pointerId)
+            )
+              aim(event);
+          }}
+        />
+        <output
+          ref={measure}
+          className="pointer-events-none absolute top-3 left-3 rounded-md bg-background/90 px-2 py-1 font-mono text-xs tabular-nums"
+          aria-live="off"
+        />
+      </div>
+      <div className="flex items-center gap-3">
+        <Button
+          size="icon-sm"
+          variant="outline"
+          aria-label={playing ? "Pause" : "Play"}
+          onClick={() => setPlaying(!playing)}
+        >
+          {playing ? <Pause /> : <Play />}
+        </Button>
+        <Slider
+          aria-label="Time"
+          min={0}
+          max={duration * fps}
+          step={1}
+          value={[frame]}
+          onValueChange={(value) => {
+            setPlaying(false);
+            setFrame([value].flat()[0]);
+          }}
+        />
+        <span className="shrink-0 text-xs tabular-nums">
+          {(frame / fps).toFixed(1)} / {duration} s
+        </span>
+        <Button
+          variant="outline"
+          size="icon-sm"
+          aria-label="Reset view"
+          title="Reset view"
+          onClick={() => stage.current?.resetView()}
+        >
+          <Scan />
+        </Button>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="min-w-48 flex-1 text-xs text-muted-foreground">
+          Drag to steer the target. Right-drag to orbit. Scroll to zoom. Download the full take with
+          your edits.
+        </p>
+        <Button variant="outline" onClick={() => restart(trial.mode)}>
+          <RotateCcw />
+          Reset demo
+        </Button>
+        <Button onClick={() => void download()} disabled={saving}>
+          <Download />
+          {saving ? "Baking…" : "Download GLB"}
+        </Button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}

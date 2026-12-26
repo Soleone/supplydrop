@@ -1,0 +1,104 @@
+import { Vector3 } from "three";
+import { expect, test } from "vite-plus/test";
+import {
+  demo,
+  duration,
+  fps,
+  joints,
+  posts,
+  restLength,
+  solve,
+  steer,
+  thickness,
+  type Trial,
+} from "./pursuit";
+import { makeRig } from "./pursuit-rig";
+
+const wrap: Trial = { mode: "Wrap", shape: "Orb", turns: 2, radius: 0.8 };
+const chase: Trial = { ...wrap, mode: "Chase" };
+
+test("generate.target-room: contacts stay at fixed points on either moving surface through a lift", () => {
+  for (const shape of ["Orb", "Canister"] as const)
+    for (const radius of [0.5, 1])
+      for (const turns of [1, 2, 3]) {
+        const trial = { ...wrap, shape, radius, turns };
+        const path = demo("Wrap");
+        steer(trial, path, 130, new Vector3(-0.2, 0, 1.65));
+        const at = (frame: number) =>
+          solve(trial, path, frame).centers.map((p) => p.sub(path[frame]));
+        const start = at(110);
+        expect(path[165].y - path[110].y).toBeGreaterThan(1);
+        let slip = 0;
+        for (let f = 111; f <= 200; f += 2) {
+          const pose = at(f);
+          for (let i = 80; i < joints; i++) slip = Math.max(slip, pose[i].distanceTo(start[i]));
+        }
+        expect(slip).toBeLessThan(0.00001);
+        for (const p of start.slice(-44, -6)) {
+          const distance = shape === "Orb" ? p.length() : Math.hypot(p.x, p.z);
+          expect(distance - radius).toBeCloseTo(0.11, 2);
+        }
+      }
+});
+
+test("generate.target-room: pursuit weaves around three columns, catches the target and retracts", () => {
+  const path = demo("Chase");
+  const { centers, length } = solve(chase, path, 9 * fps);
+  expect(length).toBeGreaterThan(15 * restLength);
+  expect(solve(chase, path, duration * fps).length).toBeLessThan(1);
+  for (const [i, x] of posts.entries()) {
+    const nearest = centers.reduce((a, b) => (Math.abs(a.x - x) < Math.abs(b.x - x) ? a : b));
+    expect(nearest.z * (i === 1 ? 1 : -1)).toBeGreaterThan(2);
+  }
+  const caught = centers.slice(-40, -6);
+  steer(chase, path, 217, new Vector3(5, 0, 3.4));
+  const moved = solve(chase, path, 224).centers;
+  expect(path[224].distanceTo(path[216])).toBeGreaterThan(0.5);
+  for (let i = 108; i < joints; i++) {
+    const before = centers[i].clone().sub(path[216]);
+    expect(moved[i].sub(path[224]).distanceTo(before)).toBeLessThan(0.00001);
+  }
+  for (const p of caught) expect(p.distanceTo(path[9 * fps]) - chase.radius).toBeCloseTo(0.11, 2);
+});
+
+test("generate.target-room: edits preserve earlier poses and leave room for the arm and target", () => {
+  const trial = { ...chase, shape: "Canister" as const, radius: 1 };
+  const path = demo("Chase");
+  const before = solve(trial, path, 75);
+  steer(trial, path, 76, new Vector3(0, 0, 0));
+  steer(trial, path, 110, new Vector3(-5, 0, -2));
+  steer(trial, path, 148, new Vector3(4, 0, 2));
+  expect(solve(trial, path, 75)).toEqual(before);
+  expect(path[150].distanceTo(demo("Chase")[150])).toBeGreaterThan(1);
+  let gap = Infinity;
+  for (let frame = 76; frame <= duration * fps; frame++) {
+    const target = path[frame];
+    const { centers } = solve(trial, path, frame);
+    centers.forEach((p, i) => {
+      const w = thickness(i / (joints - 1));
+      gap = Math.min(gap, Math.hypot(p.x - target.x, p.z - target.z) - trial.radius - w);
+      for (const x of posts) gap = Math.min(gap, Math.hypot(p.x - x, p.z) - 0.68 - w);
+    });
+  }
+  expect(gap).toBeGreaterThanOrEqual(-0.001);
+});
+
+test("generate.target-room: the skin follows the solved rings through extreme extension", () => {
+  for (const trial of [wrap, chase]) {
+    const path = demo(trial.mode);
+    const { group, pose, arm } = makeRig(trial);
+    const v = new Vector3();
+    for (const frame of [0, 96, 156, 217, 270]) {
+      pose(path, frame);
+      group.updateMatrixWorld(true);
+      const { centers } = solve(trial, path, frame);
+      for (let i = 0; i < joints; i++) {
+        const bone = arm.skeleton.bones[i];
+        expect(bone.getWorldPosition(v).distanceTo(centers[i])).toBeLessThan(0.00001);
+        const r = arm.getVertexPosition(i * 24, v).distanceTo(centers[i]);
+        const bound = arm.geometry.getAttribute("position").getX(i * 24);
+        expect(r).toBeCloseTo(bound, 5);
+      }
+    }
+  }
+});

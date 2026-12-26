@@ -9,6 +9,8 @@ import {
 } from "@/api";
 import { BuildPreview } from "@/BuildPreview";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { AnchoredDialogContent } from "@/components/variants/dialog";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { FilterSelect } from "@/FilterSelect";
@@ -16,6 +18,7 @@ import { JobProgress } from "@/JobProgress";
 import { PackField, usePackTarget } from "@/PackTarget";
 import { Segments } from "@/Segments";
 
+const TargetRoom = lazy(() => import("@/viewers/TargetRoom"));
 const TakeView = lazy(() => import("@/viewers/TakeView"));
 
 export const tentacleForms = [
@@ -107,7 +110,7 @@ export function TentacleComposer({
               aria-label="Arms"
               min={1}
               max={10}
-              value={arms}
+              value={[arms]}
               onValueChange={(next) => setArms([next].flat()[0])}
             />
             <span className="tabular-nums">{arms}</span>
@@ -140,7 +143,7 @@ export function TentacleComposer({
             min={1}
             max={1.8}
             step={0.05}
-            value={reach}
+            value={[reach]}
             onValueChange={(next) => setReach([next].flat()[0])}
           />
           <span className="tabular-nums">{reach.toFixed(2)}×</span>
@@ -185,6 +188,7 @@ export function TentacleJobs({
   onOpen: (asset: Asset) => void;
 }) {
   const [error, setError] = useState("");
+  const [roomOpen, setRoomOpen] = useState(false);
   const jobs = state.jobs.filter((job) => job.action === "tentacles");
   const { pack, path } =
     jobs.find((job) => job.recipe?.form === form.value && job.results.length)?.results[0] ?? {};
@@ -211,15 +215,26 @@ export function TentacleJobs({
   const failed = (problem: Error) => setError(problem.message);
   return (
     <>
-      <h3 className="font-medium">
-        {form.label} · {model ? "Latest result" : "Example"}
-      </h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="font-medium">
+          {form.label} · {model ? "Latest result" : "Example"}
+        </h3>
+        <Dialog open={roomOpen} onOpenChange={setRoomOpen}>
+          <DialogTrigger render={<Button variant="outline" />}>Target room</DialogTrigger>
+          <AnchoredDialogContent className="sm:max-w-5xl">
+            <DialogTitle>Target room</DialogTitle>
+            <Suspense fallback={<p>Loading the room…</p>}>
+              <TargetRoom />
+            </Suspense>
+          </AnchoredDialogContent>
+        </Dialog>
+      </div>
       {error && (
         <p role="alert" className="text-destructive">
           {error}
         </p>
       )}
-      {visible && !model && (
+      {visible && !roomOpen && !model && (
         <>
           <BuildPreview build={form.value} />
           <p className="text-sm text-muted-foreground">
@@ -228,7 +243,7 @@ export function TentacleJobs({
           </p>
         </>
       )}
-      {visible && preview && model && (
+      {visible && !roomOpen && preview && model && (
         <div className="aspect-video overflow-hidden rounded-xl bg-muted">
           <Suspense>
             <TakeView

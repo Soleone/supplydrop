@@ -15,7 +15,22 @@ Suckers, barbs and smooth skin work with every body. Coral, Reef and Abyss chang
 
 Every body has Idle, Reach, Lash, Grasp and Pulse. Free swimmers add Swim and Recoil. Floor and ceiling arms add Sweep, Emerge and Retract. The tail adds Wag and Sweep. Emerge and Retract are one-shots. The other clips return to their first pose. Pulse sends a swelling and twist down each arm. Reach is slower than Lash and shows the bend more clearly.
 
-## Using the files
+## Target room
+
+Choose **Target room** next to the creature preview. The room has its own barbed arm, a 2 m bind length and a moving target. It runs locally in the browser. The six pack recipes and their stretch settings are independent of this experiment.
+
+- **Wrap** approaches the side of an orb or canister, winds one to three times, carries the object up and lets go. Try a small orb with three turns, then switch to a wide canister at the same time on the slider. The coils change shape to fit.
+- **Chase** follows the target’s past positions around three columns. The tip catches up after about seven seconds, wraps, lifts and unwinds before the arm retracts. At nine seconds the default chase stretches around 18 times its bind length. The readout shows the length along the arm, including coils.
+- **Drag** across the view to steer in a horizontal plane. The take keeps its scheduled height changes. Steering replaces the remaining route with a movement toward the cursor. Drag repeatedly to draw bends. Space is reserved for the widest target, so steer around columns to reach the far side. While paused, an edit also uses up to the preceding second to approach the new position.
+- **Right-drag** to orbit and scroll to zoom. The timeline pauses and scrubs. Reset view restores the camera. **Reset demo** restores the route. Switching motion or closing the room discards route edits.
+
+**Download GLB** saves the whole 12-second take, including any steering. The file contains a 145-joint arm and a separately animated target at 24 fps. It omits the camera, platform and columns. The clip plays once in a game. The room restarts it for preview. For matching scenery, the chase socket is at (−6, 0, 0) and the posts are at x = −3.95, 0 and 3.95 on z = 0. The wrap socket is at (−3.4, 0, 0). Coordinates are in metres with Y up.
+
+The solver works with the two supplied shapes. It aims for a small clearance between the skin and the target. It reserves the same rings for the coils during a hold, so stretching the approach leaves the contact locations fixed relative to the target. It also pushes intersecting chase rings out of the columns and target. Each ring follows a joint, and additional length comes from increasing joint spacing. This deliberately allows extreme growth without thinning the arm to a thread.
+
+The target follows an authored lift. The room does not simulate weight, friction or contact forces. Tight reversals can fold the skin, cross the arm over itself or clip a barb through a nearby surface. The GLB stores poses. A game that needs to chase new targets at runtime must run a solver of its own. The live example is in [pursuit.ts](../web/src/viewers/pursuit.ts).
+
+## Using the pack files
 
 The pack contains a skinned GLB, an FBX with named animation stacks, a four-view PNG and a GLB JSON sidecar. The sidecar records the recipe and timing. These procedural builds have no image draft or high-resolution master. Generate another variation to change the recipe. The existing creature import path uses the FBX and its own skeleton. Check animated bounds in your game, especially the full extension of a strike.
 
@@ -29,7 +44,7 @@ A host with an existing tail needs that tail removed or concealed. Supplydrop do
 
 ## Limits
 
-These clips are baked at 24 fps. Grasp curls around empty space. Target tracking, contact, damage and collision response belong to the game. Closely spaced arms and surface ornaments can overlap, particularly in tight curls. The materials use solid colors and the forms have overlapping closed parts. They are intended for skinned rendering, not fabrication or a watertight solid. The generator does not infer rigs for arbitrary imported models.
+The six pack recipes bake their clips at 24 fps. Their Grasp clip curls around empty space. Target tracking, contact, damage and collision response belong to the game. Closely spaced arms and surface ornaments can overlap, particularly in tight curls. The materials use solid colors and the forms have overlapping closed parts. They are intended for skinned rendering, not fabrication or a watertight solid. The generator does not infer rigs for arbitrary imported models.
 
 ## Why the arms move this way
 
@@ -40,5 +55,3 @@ These clips are baked at 24 fps. Grasp curls around empty space. Target tracking
 [Research on curve framing](https://www.sdsc.edu/~agramada/Tubing.pdf) describes problems with frames based on curvature when a curve goes straight. Here the generator knows the yaw, elevation and roll that drew the curve. It uses those angles to orient each cross-section, including along straight stretches. Each vertex blends only between adjacent joints of its own arm. A sucker follows the same two bones as the ring carrying it.
 
 [Observations of jellyfish propulsion](https://pmc.ncbi.nlm.nih.gov/articles/PMC3816424/) motivated a quick contraction followed by a slower refill. The bell uses a separate bone, so it can change width and height without scaling the entire arm hierarchy. This is an authored timing curve with no fluid simulation.
-
-The next useful experiment would be a target-driven grasp. Solve for a few contact points around a prop, pin them during the hold, then measure slip and penetration as the prop moves. The same arm deformation could also drive a vine or an extending tongue.
