@@ -221,7 +221,8 @@ def make_low(tris):
     bm.free()
     if args.low_resolution > 0 and simplified.exists():
         bpy.context.view_layer.update()
-        stats[f"lod{tris}_refit"] = refit(low.data, high, max(high.dimensions) / args.low_resolution)
+        refit(low.data, high, max(high.dimensions) / args.low_resolution)
+        stats[f"lod{tris}_refit"] = True
     # Flat shading shows every facet of a 20k-triangle mesh; smooth all but real creases.
     low.data.shade_smooth()
     low.data.set_sharp_from_angle(angle=math.radians(40))

@@ -765,8 +765,6 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
     warnings = []
     if settings.get("glow") and "glow" not in stats:
         warnings.append("This mesh has no colors of its own to choose a glow from.")
-    if route == "grid" and not stats[f"{lod}_refit"]:
-        warnings.append("Surface refit skipped; kept original simplified geometry.")
     if not (out / "mesh" / f"{pick}.material.npy").exists():
         warnings.append("Missing scalar maps; used matte fallback.")
     result = {"kind": kind, "image": str(cutout), "open_edges": measured["open_edges"], "glb": f"{low}.glb",

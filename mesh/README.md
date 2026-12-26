@@ -54,10 +54,9 @@ Characters keep the hidden layer: without it a cape outweighs the legs in the ri
 Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_hidden_test.py`, which needs the GPU.
 
 The coarse rebuild also pads the shape. Before unwrapping, `cleanup.py` moves each simplified vertex at most
-one grid cell toward the nearest point of the high-poly source. It backs off at folds, collapsing triangles
-and new intersections between triangles without shared vertices. If the checks don't converge, it keeps the
-original mesh. This improves fit without adding triangles; it doesn't repair existing holes or restore missing
-anatomy. Check `lod<budget>_refit` in the cleanup JSON. For manual bakes pass the same `--low-resolution` as
+one grid cell toward the nearest point of the high-poly source, averaged with its neighbors so it leaves no
+dents. Where that would fold, collapse or newly cross triangles, it eases off around the spot. This improves
+fit without adding triangles; it doesn't repair existing holes or restore missing anatomy. For manual bakes pass the same `--low-resolution` as
 in `mesh_trellis.py`; omit it to keep the original positions. `make.py` passes it automatically.
 `QUALITIES` sets what TRELLIS itself spends: `standard` runs `1024_cascade`, `draft` runs `512`. The high-poly mesh always keeps up to 1M faces. In a benchmark of props from 100k to 1M faces, the size
 changed the GPU work by about a second and the bake by about 5 s per take, while 100k lost visible detail.
