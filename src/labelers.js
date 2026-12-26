@@ -68,14 +68,14 @@ function nextWallClock(hour, minute, meridiem, zone, now) {
   }
 }
 
-function usageLimit(provider, error) {
+export function usageLimit(provider, error) {
   const output = `${error.stdout ?? ''}\n${error.stderr ?? ''}`.replaceAll('\\"', '"');
-  if (!/usage limit|usage_limit_reached|rate_limit_exceeded|usage_not_included|hit your limit|insufficient[ _](balance|quota)|code"?:\s*"?429/i.test(output)) return null;
+  if (!/usage limit|usage_limit_reached|rate_limit_exceeded|usage_not_included|hit your (?:[\w-]+ )?limit|insufficient[ _](balance|quota)|code"?:\s*"?429/i.test(output)) return null;
   const now = Date.now();
   const epoch = /"resets_at"\s*:\s*"?(\d{10,13})\b/.exec(output)?.[1] ?? /limit reached\|(\d{10,13})\b/i.exec(output)?.[1];
   const seconds = /"resets_in_seconds"\s*:\s*(\d+)\b/.exec(output)?.[1];
   const relative = /try again in\s*~?\s*(\d+)\s*(days?|d\b|hours?|hrs?|h\b|minutes?|mins?|m\b|seconds?|secs?|s\b)(?:\s*(\d+)\s*(minutes?|mins?|m\b))?/i.exec(output);
-  const wall = /resets (?:at )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([\w/+-]+)\)/i.exec(output);
+  const wall = /(?:resets|try again) (?:at )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([\w/+-]+)\))?/i.exec(output);
   const units = { d: 86400, h: 3600, m: 60, s: 1 };
   const resetAt = epoch ? Number(epoch) * (epoch.length === 10 ? 1000 : 1)
     : seconds ? now + Number(seconds) * 1000

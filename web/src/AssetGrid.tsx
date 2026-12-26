@@ -32,7 +32,8 @@ const filters = [
 ] as const;
 
 export function AssetPicture({ draft }: { draft: Draft }) {
-  const take = pickedTake(draft, "cutout") ?? pickedTake(draft, "image");
+  const take =
+    pickedTake(draft, "cutout") ?? pickedTake(draft, "image") ?? pickedTake(draft, "finish");
   const Icon = { prop: Box, character: PersonStanding, creature: PawPrint }[draft.kind];
   return take ? (
     <img
@@ -180,7 +181,7 @@ export function AssetGrid({
         <p className="max-w-prose py-12 text-sm text-muted-foreground">
           {assets.length || words
             ? "Nothing here right now."
-            : `Describe your first ${kind}. You get pictures to pick from, then a mesh to look at, and you save it to a pack once you like it.`}
+            : `Describe your first ${kind}. Look at what comes out, and save it to a pack once you like it.`}
         </p>
       ) : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(11rem,1fr))] gap-x-4 gap-y-5">

@@ -113,7 +113,7 @@ export function AgentChoice({
 }
 
 type Choice = { model: string; effort: string };
-type Model = { id: string; label: string; efforts: string[] };
+export type AgentModel = { id: string; label: string; efforts: string[] };
 
 const EFFORTS: Record<string, string> = {
   off: "Off",
@@ -126,8 +126,8 @@ const EFFORTS: Record<string, string> = {
 };
 
 // An agent takes seconds to list its models, and they don't change while the page is open.
-const listed = new Map<string, Promise<Model[]>>();
-function modelsOf(agent: string) {
+const listed = new Map<string, Promise<AgentModel[]>>();
+export function modelsOf(agent: string) {
   const known = listed.get(agent) ?? loadAgentModels(agent).then(({ models }) => models);
   listed.set(agent, known);
   known.catch(() => listed.delete(agent));
@@ -147,7 +147,7 @@ function AgentModels({
   saving: boolean;
   onSave: (small: Choice, smart: Choice) => void;
 }) {
-  const [models, setModels] = useState<Model[]>();
+  const [models, setModels] = useState<AgentModel[]>();
   const [problem, setProblem] = useState("");
   const [picked, setPicked] = useState({ small, smart });
   useEffect(() => {
@@ -206,10 +206,10 @@ function AgentModels({
   );
 }
 
-const effortsOf = (models: Model[], id: string) =>
+const effortsOf = (models: AgentModel[], id: string) =>
   models.find((model) => model.id === id)?.efforts ?? [];
 
-function ModelPicker({
+export function ModelPicker({
   label,
   note,
   models,
@@ -218,8 +218,8 @@ function ModelPicker({
   onChange,
 }: {
   label: string;
-  note: string;
-  models: Model[];
+  note?: string;
+  models: AgentModel[];
   value: Choice;
   disabled: boolean;
   onChange: (choice: Choice) => void;
@@ -237,8 +237,8 @@ function ModelPicker({
           <Combobox
             items={models}
             value={chosen ?? null}
-            isItemEqualToValue={(a: Model, b: Model) => a.id === b.id}
-            onValueChange={(next: Model | null) =>
+            isItemEqualToValue={(a: AgentModel, b: AgentModel) => a.id === b.id}
+            onValueChange={(next: AgentModel | null) =>
               next && onChange({ model: next.id, effort: effortOf(next.efforts, effort) })
             }
           >
@@ -254,7 +254,7 @@ function ModelPicker({
               <ComboboxInput showTrigger={false} placeholder="Type to filter models" />
               <ComboboxEmpty>No models match.</ComboboxEmpty>
               <ComboboxList>
-                {(item: Model) => (
+                {(item: AgentModel) => (
                   <ComboboxItem key={item.id} value={item}>
                     <span className="wrap-anywhere">{item.label}</span>
                   </ComboboxItem>
@@ -291,7 +291,7 @@ function ModelPicker({
           </div>
         )}
       </div>
-      <span className="text-muted-foreground">{note}</span>
+      {note && <span className="text-muted-foreground">{note}</span>}
     </div>
   );
 }

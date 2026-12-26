@@ -1,6 +1,5 @@
 """Camera, light and picture sheets, the same for every mesh so that pictures can be compared. CPU only."""
 import math
-import tempfile
 from pathlib import Path
 
 import bpy
@@ -59,12 +58,14 @@ def shot(center, diagonal, yaw, pitch=24):
     camera.data.clip_start = distance * .01
     camera.location = Vector(center) + away * distance
     camera.rotation_euler = (-away).to_track_quat("-Z", "Y").to_euler()
-    with tempfile.TemporaryDirectory() as folder:
-        scene.render.filepath = f"{folder}/shot.png"
-        bpy.ops.render.render(write_still=True)
-        image = bpy.data.images.load(scene.render.filepath)
-        pixels = pixels_of(image)
-        bpy.data.images.remove(image)
+    # In the work folder: Windows gives a sandbox no use of a temporary one that Python makes.
+    file = Path("shot.png").resolve()
+    scene.render.filepath = str(file)
+    bpy.ops.render.render(write_still=True)
+    image = bpy.data.images.load(str(file))
+    pixels = pixels_of(image)
+    bpy.data.images.remove(image)
+    file.unlink()
     return pixels
 
 
@@ -81,6 +82,7 @@ def sheet(shots, columns, path):
 
 
 def four_sides(objects, path):
+    """The back and the left side, below them the front and the front from its right, which src/media.js shows alone."""
     low, high = bounds(objects)
     diagonal = float(np.linalg.norm(high - low))
-    sheet([shot((low + high) / 2, diagonal, yaw) for yaw in (30, 0, 120, 210)], 2, path)
+    sheet([shot((low + high) / 2, diagonal, yaw) for yaw in (210, 90, 0, 30)], 2, path)

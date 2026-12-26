@@ -28,14 +28,16 @@ import {
   resolveDirection,
   selected,
 } from "@/direction";
+import { LlmField, chosenLlm } from "@/LlmField";
 import { startNote } from "@/loaded-model";
 import { chosenModel, usualSeconds } from "@/mesh-jobs";
 import { ModelField } from "@/ModelField";
 import { PictureInput } from "@/PictureInput";
 import { type Quality, QualityPicker, qualityPreset } from "@/QualityPicker";
 import { Segments } from "@/Segments";
-import { SizeField, eitherOf } from "@/SizeField";
+import { SizeField, eitherOf, realSize } from "@/SizeField";
 import { IconButton } from "@/Tip";
+import { TriangleField } from "@/TriangleField";
 
 type PictureUse = "reference" | "as-is";
 
@@ -66,6 +68,7 @@ const wording: Record<
 /** Describes a new asset. It starts drawing at once and then waits in the list beside it. */
 export function AssetComposer({
   kind,
+  methods,
   library,
   onSaveBrief,
   state,
@@ -73,6 +76,8 @@ export function AssetComposer({
   onChooseAgent,
 }: {
   kind: MeshKind;
+  /** Which ways to build are set up: from a drawn picture, or written as code by a language model. */
+  methods: { drawn: boolean; written: boolean };
   library: Library;
   onSaveBrief: (layer: Layer, draft: Brief) => Promise<void>;
   state: MeshSnapshot;
@@ -84,7 +89,15 @@ export function AssetComposer({
   const [prompt, setPrompt] = useState("");
   const [excluded, setExcluded] = useState<Layer[]>([]);
   const [override, setOverride] = useState<string>();
-  const [picture, setPicture] = useState<AttachedPicture | null>(null);
+  const [method, setMethod] = useState<"drawn" | "written">(() =>
+    methods.written && (!methods.drawn || localStorage.getItem("buildMethod") === "written")
+      ? "written"
+      : "drawn",
+  );
+  const written = method === "written";
+  const [llm, setLlm] = useState(() => chosenLlm(kind, state.plannedBy));
+  const [attached, setPicture] = useState<AttachedPicture | null>(null);
+  const picture = written ? null : attached;
   const [pictureUse, setPictureUse] = useState<PictureUse>("reference");
   const [imageModel, setImageModel] = useState(() => chosenModel(state.models, "image").id);
   const [meshModel, setMeshModel] = useState(() => chosenModel(state.models, "mesh").id);
@@ -115,8 +128,13 @@ export function AssetComposer({
   const painter = chosenModel(state.models, "image", reference ? "openai" : imageModel);
   const builder = chosenModel(state.models, "mesh", meshModel);
   // The first model it needs before it stops. OpenAI draws elsewhere.
-  const needs =
-    !supplied && painter.id !== "openai" ? painter.id : supplied || auto ? builder.id : undefined;
+  const needs = written
+    ? undefined
+    : !supplied && painter.id !== "openai"
+      ? painter.id
+      : supplied || auto
+        ? builder.id
+        : undefined;
   const resolved = resolveDirection(library, medium, prompt, excluded);
   const hasDirection = !supplied && (resolved.layers.length > 0 || override !== undefined);
   const project = supplied || excluded.includes("Project") ? undefined : selected(library.Project);
@@ -126,6 +144,20 @@ export function AssetComposer({
       ? Boolean(directionError({ medium, raw: prompt, effective: override ?? resolved.effective }))
       : false;
 
+  const form = () => ({
+    ...quality,
+    meshModel: builder.id,
+    auto,
+    check: canCheck && check,
+    ...(kind === "character" && { assembly }),
+    ...(kind === "creature" && {
+      build,
+      ...(manyHeaded && { heads }),
+      ...(partPlaces.length > 0 && { parts: fitting }),
+    }),
+    ...(kind !== "character" || assembly === "freeform" ? { size } : {}),
+  });
+
   const create = async () => {
     setError("");
     setSubmitting(true);
@@ -134,21 +166,11 @@ export function AssetComposer({
       const { draft } = await createDraft({
         kind,
         prompt,
-        ...quality,
-        meshModel: builder.id,
-        auto,
-        check: canCheck && check,
-        ...(kind === "character" && { assembly }),
-        ...(kind === "creature" && {
-          build,
-          ...(manyHeaded && { heads }),
-          ...(partPlaces.length > 0 && { parts: fitting }),
-        }),
-        ...(kind !== "character" || assembly === "freeform" ? { size } : {}),
+        ...(written ? { llm, triangles: quality.triangles, size } : form()),
         ...(supplied
           ? { imageData: supplied.data }
           : {
-              imageModel: painter.id,
+              ...(!written && { imageModel: painter.id }),
               project: project?.id,
               ...(!project?.style && { style: effectiveStyle.trim() }),
               ...(direction && { direction }),
@@ -174,6 +196,7 @@ export function AssetComposer({
     setPictureUse(painter.id === "openai" ? "reference" : "as-is");
   };
   const takePicture = (event: SyntheticEvent, data: DataTransfer) => {
+    if (written) return;
     // Text copied from an office app comes with a picture of itself.
     if (!data.files.length || data.types.includes("text/plain")) return;
     event.preventDefault();
@@ -190,6 +213,27 @@ export function AssetComposer({
       }}
     >
       <fieldset disabled={submitting} className="flex min-w-0 flex-col gap-6">
+        {methods.drawn && methods.written && (
+          <div className="flex flex-col gap-1.5">
+            <Segments
+              label="Built by"
+              items={[
+                { value: "drawn", label: "Mesh model" },
+                { value: "written", label: "Language model" },
+              ]}
+              value={method}
+              onChange={(next) => {
+                setMethod(next);
+                localStorage.setItem("buildMethod", next);
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              {written
+                ? "Writes Blender code from your description, looks at it and improves it. No picture and no graphics card. Best at hard surfaces, moving parts and animals."
+                : "Draws a picture first and builds it in 3D on your graphics card."}
+            </p>
+          </div>
+        )}
         <label className="flex flex-col gap-1.5 text-sm">
           <span className="font-medium">{question}</span>
           <Textarea
@@ -207,7 +251,7 @@ export function AssetComposer({
           />
         </label>
 
-        {picture ? (
+        {written ? null : picture ? (
           <div className="flex flex-col gap-3">
             <div className="flex items-center gap-3">
               <img
@@ -263,7 +307,7 @@ export function AssetComposer({
         )}
 
         {project?.style && (
-          <p className="text-sm text-muted-foreground">Drawn in the style of {project.name}.</p>
+          <p className="text-sm text-muted-foreground">Made in the style of {project.name}.</p>
         )}
         {!supplied && !project?.style && (
           <label className="flex flex-col gap-1.5 text-sm">
@@ -277,7 +321,18 @@ export function AssetComposer({
           </label>
         )}
 
-        {!supplied && (
+        {written && (
+          <>
+            <LlmField kind={kind} value={llm} drafts={state.drafts} onChange={setLlm} />
+            <TriangleField
+              limits={limits}
+              value={quality.triangles}
+              onChange={(triangles) => setQuality({ ...quality, triangles })}
+            />
+          </>
+        )}
+
+        {!written && !supplied && (
           <ModelField
             label="Draw it with"
             models={state.models.image.filter(({ id }) => !reference || id === "openai")}
@@ -289,30 +344,34 @@ export function AssetComposer({
           />
         )}
 
-        <ModelField
-          label="Build it with"
-          models={state.models.mesh}
-          value={builder.id}
-          onChange={(next) => {
-            setMeshModel(next);
-            localStorage.setItem("meshModel", next);
-            if (!chosenModel(state.models, "mesh", next).rough)
-              setQuality(qualityPreset("standard", kind, limits[0]));
-          }}
-        />
+        {!written && (
+          <>
+            <ModelField
+              label="Build it with"
+              models={state.models.mesh}
+              value={builder.id}
+              onChange={(next) => {
+                setMeshModel(next);
+                localStorage.setItem("meshModel", next);
+                if (!chosenModel(state.models, "mesh", next).rough)
+                  setQuality(qualityPreset("standard", kind, limits[0]));
+              }}
+            />
 
-        <QualityPicker
-          // Another set of choices starts at Standard again.
-          key={String(builder.rough)}
-          kind={kind}
-          limits={limits}
-          value={quality}
-          rough={Boolean(builder.rough)}
-          usual={(level) =>
-            usualSeconds(state.drafts, "mesh", { model: builder.id, quality: level })
-          }
-          onChange={setQuality}
-        />
+            <QualityPicker
+              // Another set of choices starts at Standard again.
+              key={String(builder.rough)}
+              kind={kind}
+              limits={limits}
+              value={quality}
+              rough={Boolean(builder.rough)}
+              usual={(level) =>
+                usualSeconds(state.drafts, "mesh", { model: builder.id, quality: level })
+              }
+              onChange={setQuality}
+            />
+          </>
+        )}
 
         {kind === "character" && (
           <Segments
@@ -329,7 +388,7 @@ export function AssetComposer({
           />
         )}
 
-        {kind === "creature" && (
+        {!written && kind === "creature" && (
           <div className="flex flex-col gap-3">
             <BuildField
               builds={Object.keys(state.creatureBuilds)}
@@ -342,7 +401,7 @@ export function AssetComposer({
             <BuildPreview build={build} />
           </div>
         )}
-        {kind === "creature" && partPlaces.length > 0 && (
+        {!written && kind === "creature" && partPlaces.length > 0 && (
           <PartsField
             parts={state.creatureParts}
             places={partPlaces}
@@ -356,47 +415,57 @@ export function AssetComposer({
             }}
           />
         )}
-        {kind === "creature" && manyHeaded && (
+        {!written && kind === "creature" && manyHeaded && (
           <HeadsField counts={state.headCounts} value={heads} onChange={setHeads} />
         )}
 
         {(kind !== "character" || assembly === "freeform") && (
-          <SizeField kind={kind} value={size} estimatedBy={state.checkedBy} onChange={setSize} />
+          <SizeField
+            kind={kind}
+            value={size}
+            estimatedBy={state.checkedBy}
+            empty={written ? realSize : undefined}
+            onChange={setSize}
+          />
         )}
 
         <div className="flex flex-col gap-3">
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox checked={auto} onCheckedChange={setAuto} />
-            Build it in one go, without stopping for me
-          </label>
-          <div className="flex flex-col gap-1">
-            <label className="flex items-center gap-2 text-sm">
-              <Checkbox
-                checked={canCheck && check}
-                disabled={!canCheck}
-                onCheckedChange={(on) => {
-                  setCheck(on);
-                  localStorage.setItem("checkAssets", on ? "on" : "off");
-                }}
-              />
-              Have it checked against the description
-            </label>
-            {canCheck ? (
-              <p className="pl-6 text-xs text-muted-foreground">
-                {auto
-                  ? "The check picks the picture and has others made when one is wrong."
-                  : "You see what the check says about each picture and the game mesh."}{" "}
-                Sent to {eitherOf(state.checkedBy)}.
-              </p>
-            ) : (
-              <div className="flex flex-wrap items-center gap-2 pl-6 text-xs text-muted-foreground">
-                Optional. Needs an agent, such as Codex or Claude Code.
-                <Button type="button" variant="outline" size="sm" onClick={onChooseAgent}>
-                  Choose an agent
-                </Button>
+          {!written && (
+            <>
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox checked={auto} onCheckedChange={setAuto} />
+                Build it in one go, without stopping for me
+              </label>
+              <div className="flex flex-col gap-1">
+                <label className="flex items-center gap-2 text-sm">
+                  <Checkbox
+                    checked={canCheck && check}
+                    disabled={!canCheck}
+                    onCheckedChange={(on) => {
+                      setCheck(on);
+                      localStorage.setItem("checkAssets", on ? "on" : "off");
+                    }}
+                  />
+                  Have it checked against the description
+                </label>
+                {canCheck ? (
+                  <p className="pl-6 text-xs text-muted-foreground">
+                    {auto
+                      ? "The check picks the picture and has others made when one is wrong."
+                      : "You see what the check says about each picture and the game mesh."}{" "}
+                    Sent to {eitherOf(state.checkedBy)}.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 pl-6 text-xs text-muted-foreground">
+                    Optional. Needs an agent, such as Codex or Claude Code.
+                    <Button type="button" variant="outline" size="sm" onClick={onChooseAgent}>
+                      Choose an agent
+                    </Button>
+                  </div>
+                )}
               </div>
-            )}
-          </div>
+            </>
+          )}
           <Button type="submit" size="lg" disabled={!prompt.trim() || directionInvalid}>
             {submitting ? "Starting…" : createLabel}
           </Button>

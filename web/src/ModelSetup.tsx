@@ -21,6 +21,13 @@ const sets = [
     memory: 24,
   },
   {
+    id: "llm",
+    title: "3D models from a language model",
+    note: "Claude Code or Codex builds props and creatures on your plan. Needs no graphics card.",
+    models: ["blender"],
+    memory: 0,
+  },
+  {
     id: "motion",
     title: "Motion",
     note: "Animations for people, from a description.",
@@ -46,7 +53,7 @@ export function ModelSetup({
   models: MeshSnapshot["models"];
   refresh: () => Promise<void>;
 }) {
-  const [chosen, setChosen] = useState<string[]>(["things"]);
+  const [chosen, setChosen] = useState<string[]>(["things", "llm"]);
   const [picked, setPicked] = useState<string>();
   const field = useId();
   if (!setup || !computer) return <Looking>Looking at the graphics card</Looking>;
@@ -172,18 +179,20 @@ export function ModelSetup({
         </p>
       )}
       <p className="text-sm text-muted-foreground">
-        Everything runs on this computer. The sizes include Python and what else each model needs.
+        The models run on this computer. The sizes include Python and what else each model needs.
       </p>
     </section>
   );
 }
 
 const tooSmall = (card: Computer["card"], memory: number) =>
-  !card
-    ? "Needs an NVIDIA graphics card, and none was found."
-    : card.gigabytes < memory
-      ? `Needs a graphics card with ${memory} GB of memory. Yours has ${card.gigabytes} GB.`
-      : "";
+  !memory
+    ? ""
+    : !card
+      ? "Needs an NVIDIA graphics card, and none was found."
+      : card.gigabytes < memory
+        ? `Needs a graphics card with ${memory} GB of memory. Yours has ${card.gigabytes} GB.`
+        : "";
 
 function Installing({
   models,

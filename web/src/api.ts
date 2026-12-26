@@ -282,6 +282,8 @@ export type MeshJob = Omit<GenerationJob, "results" | keyof GenerationInput> & {
   motion?: string;
   step?: DraftStep | "save";
   startedAt?: number;
+  /** When a language model last looked at what it builds. */
+  look?: number;
   /** The mesh it saved. */
   results: { pack: string; path: string; kind: string; warnings?: string[] }[];
 };
@@ -289,6 +291,9 @@ export type MeshJob = Omit<GenerationJob, "results" | keyof GenerationInput> & {
 export type Glow = { strength: number; colors?: string[] };
 export const draftSteps = ["image", "cutout", "mesh", "finish"] as const;
 export type DraftStep = (typeof draftSteps)[number];
+/** A language model makes the game mesh right away. */
+export const stepsOf = ({ settings }: Pick<Draft, "settings">): readonly DraftStep[] =>
+  settings.llm ? ["finish"] : draftSteps;
 export type MetahumanPreviewView =
   | "full_front"
   | "full_34"
@@ -348,6 +353,8 @@ export type DraftTake = {
   /** The main colors of a game mesh, most common first. */
   palette?: string[];
   seconds?: number;
+  /** What a language model's work would have cost at API prices. */
+  usd?: number;
   seed?: number;
   /** What a picture was drawn from, when its asset's description was put in other words. */
   prompt?: string;
@@ -394,6 +401,8 @@ type DraftSettings = {
   heads?: number;
   /** What it has from other animals. */
   parts?: string[];
+  /** The language model that builds it with Blender code, without a picture, as provider:model:effort. */
+  llm?: string;
 };
 /** An asset on its way to a pack, with every take of every step. */
 /** The mesh a skin was made for. Its master holds all looks of a mesh together. */
@@ -529,6 +538,7 @@ export const takeUrl = (draft: string, take: string, file: "picture" | "scene" |
     : `/api/drafts/${draft}/${take}/${file}`;
 export const headUrl = (draft: string, take: string, head: number | "picture") =>
   `/api/drafts/${draft}/${take}/heads/${head}`;
+export const lookUrl = (draft: string, at: number) => `/api/drafts/${draft}/look?at=${at}`;
 export const referenceUrl = (draft: string) => `/api/drafts/${draft}/reference`;
 export const metahumanPreviewUrl = (
   draft: string,
@@ -583,6 +593,8 @@ export type MeshSnapshot = {
   models: Record<"image" | "mesh" | "motion", GenerationModel[]> & {
     /** Only where the app installs it. */
     sound?: GenerationModel[];
+    /** What a language model builds with. */
+    llm?: GenerationModel[];
   };
   /** Who checks pictures and estimates sizes, the first choice first. */
   checkedBy: string[];
@@ -613,7 +625,8 @@ export const canAddToProject = (asset: Pick<Asset, "kind" | "metadata">) =>
 
 export function masterLimits(asset: Pick<Asset, "kind" | "metadata">) {
   const meta = asset.metadata.generated as { kind?: string } | undefined;
-  if (asset.kind === "static-mesh" && meta?.kind === "prop") return { min: 5000, max: 75000 };
+  if (["static-mesh", "skeletal-mesh"].includes(asset.kind) && meta?.kind === "prop")
+    return { min: 5000, max: 75000 };
   if (asset.kind === "skeletal-mesh" && meta?.kind === "character")
     return { min: 30000, max: 120000 };
   if (asset.kind === "skeletal-mesh" && meta?.kind === "creature")
@@ -679,7 +692,9 @@ export type GeneratedMesh = {
   imageModel?: string | null;
   imageSeed?: number;
   model?: string;
-  /** A creature's animations by name. */
+  /** The language model that built it with Blender code. */
+  llm?: string;
+  /** The animations of a creature or a prop's moving parts by name. */
   clips?: Record<string, { frames: number; metres_per_second: number }>;
   createdAt?: string;
   /** Whose work the animations build on, which has to be named wherever the model is used. */

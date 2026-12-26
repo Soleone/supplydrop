@@ -169,10 +169,10 @@ export function AssetAbout({
     return () => request.abort();
   }, [asset]);
   const links = found?.key === assetKey(asset) ? found : null;
-  const limits = SHOWCASE ? null : masterLimits(asset);
+  const made = generatedMesh(asset);
+  const limits = SHOWCASE || made?.llm ? null : masterLimits(asset);
   const generated = generatedSound(asset);
   const recipe = generated ?? generatedMotion(asset);
-  const made = generatedMesh(asset);
   const fab = asset.facts.find(([label]) => label === "Fab page")?.[1];
   return (
     <>
@@ -195,7 +195,7 @@ export function AssetAbout({
           onGroup={onGroup}
         />
       )}
-      {made?.master && links && (
+      {made?.master && !made.llm && links && (
         <Skins
           key={assetKey(asset) + "skins"}
           asset={asset}

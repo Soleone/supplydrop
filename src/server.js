@@ -470,6 +470,8 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
     if (!file) return sendJson(res, 404, { error: 'That asset has no reference picture' });
     return sendFile(res, file, 'image/png', forever);
   }
+  const draftLook = url.pathname.match(/^\/api\/drafts\/([\w-]+)\/look$/);
+  if (meshes && req.method === 'GET' && draftLook) return sendFile(res, meshes.draftLookFile(draftLook[1]), 'image/jpeg', 'no-store');
   const draftHead = url.pathname.match(/^\/api\/drafts\/([\w-]+)\/([\w-]+)\/heads\/(picture|\d+)$/);
   if (meshes && req.method === 'GET' && draftHead) {
     const file = meshes.draftHeadFile(...draftHead.slice(1));

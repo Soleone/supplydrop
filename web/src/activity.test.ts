@@ -15,6 +15,7 @@ const draft = (id: string) =>
     id,
     kind: "prop",
     prompt: id,
+    settings: {},
     takes: { image: [{ id: "1" }], cutout: [], mesh: [], finish: [] },
     pick: { image: "1", cutout: null, mesh: null, finish: null },
     saved: [],

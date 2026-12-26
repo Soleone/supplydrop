@@ -146,6 +146,26 @@ async function execute([step, kind, out, ...rest]) {
   }
 }
 
+// With a folder it stands in for Blender in its sandbox, which only a language model's build starts.
+if (process.argv[2]) {
+  const [folder, ...args] = process.argv.slice(2);
+  const file = name => join(folder, name);
+  if (args.includes('to_fbx.py')) writeFileSync(file(`${args.at(-1)}.fbx`), 'fbx');
+  else if (args.includes('check.py')) {
+    const mode = args[args.indexOf('--') + 2];
+    const code = readFileSync(file('build.py'), 'utf8');
+    if (code.includes('broken')) { console.error('NameError: broken'); process.exit(1); }
+    const report = { triangles: 5200, size_m: [0.8, 0.6, 0.5], clips: code.includes('Open') ? { Open: { frames: [1, 25] } } : {}, glows: false };
+    writeFileSync(file(`${mode}.png`), await sharp(await png('#404040')).resize(64).composite([{ input: await png('#a08040'), left: 44, top: 44 }]).png().toBuffer());
+    if (mode === 'final') {
+      writeFileSync(file('asset.glb'), await scene());
+      writeFileSync(file('report.json'), JSON.stringify(report));
+    }
+    console.log(`REPORT ${JSON.stringify(report)}`);
+  }
+  process.exit();
+}
+
 process.stdin.on('end', () => process.exit());
 for await (const line of createInterface({ input: process.stdin })) {
   const end = await execute(JSON.parse(line)).then(() => null, error => error.message);

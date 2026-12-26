@@ -94,7 +94,7 @@ function planGenerated(db, chosen, project, content, nanite, keepExisting) {
     return { pack, path, kind, fbx, to, material: sharedMaterial(folder), sha256: generated.delivery?.sha256, masterId: generated.master?.id, glow: generated.delivery?.glow?.strength, glass: generated.delivery?.glass || undefined,
       triangles: generated.delivery?.triangles, route: generated.delivery?.route,
       ...(kind === 'static-mesh' && { nanite }),
-      ...(generated.kind === 'creature' && { clips: Object.keys(generated.clips) }),
+      ...(generated.clips && { clips: Object.keys(generated.clips) }),
       ...(generated.kind === 'character' && !isMetahuman && { skeleton: characterSkeleton, postProcess: characterPostProcess }),
       ...extra };
   });

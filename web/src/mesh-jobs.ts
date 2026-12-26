@@ -6,7 +6,7 @@ import {
   type MeshJob,
   type MeshSnapshot,
   type Motion,
-  draftSteps,
+  stepsOf,
   SHOWCASE,
   loadMeshJobs,
 } from "@/api";
@@ -74,8 +74,8 @@ export const pickedTake = (draft: Draft, step: DraftStep) =>
 
 /** The last step that has something to look at, and the first that has nothing yet. */
 export const reachedStep = (draft: Draft) =>
-  draftSteps.findLast((step) => draft.pick[step]) ?? "image";
-export const nextStep = (draft: Draft) => draftSteps.find((step) => !draft.pick[step]);
+  stepsOf(draft).findLast((step) => draft.pick[step]) ?? stepsOf(draft)[0];
+export const nextStep = (draft: Draft) => stepsOf(draft).find((step) => !draft.pick[step]);
 
 /** A skin is named after its mesh too, since "polished gold" could be anything. */
 export const draftTitle = ({ prompt, skinOf }: Draft) =>
@@ -119,6 +119,7 @@ export function draftStatus(draft: Draft, state: DraftState, job?: MeshJob) {
     return state === "saved" ? "In the pack, failed the check" : "Failed the check";
   if (state === "saved") return "In the pack";
   const next = nextStep(draft);
+  if (next && draft.settings.llm) return "Not built yet";
   return (
     {
       image: "Not drawn yet",

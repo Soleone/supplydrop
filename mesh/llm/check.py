@@ -10,14 +10,14 @@ from pathlib import Path
 import bpy
 import numpy as np
 import xatlas  # not bundled with Blender: setup installs it into Blender's Python
-from mathutils import Vector
+from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import stage
 
 folder, mode, *numbers = sys.argv[sys.argv.index("--") + 1:] + ["sides"] * (len(sys.argv) - sys.argv.index("--") == 2)
-folder = Path(folder)
+folder = Path(folder).absolute()  # the exporter takes a bare "." for the root of the drive
 TEXTURE = 2048
 HIGH = "_high"
 
@@ -72,6 +72,93 @@ def lay_out_clips():
             strip = track.strips.new(action.name, int(action.frame_range[0]), action)
             strip.action_slot = slot
             track.mute = True
+
+
+def moving_parts():
+    """Which plain objects the clips move, such as a lid, and how: where each is in every frame, from where it rests."""
+    named = {s.identifier[2:] for a in actions for s in a.slots if s.identifier.startswith("OB")}
+    movers = [o for o in scene.objects if o.name in named]
+    rest()
+    stands = {o: o.matrix_world.copy() for o in movers}
+    clips = {}
+    for action in actions:
+        rest()
+        play(action)
+        first, last = map(int, action.frame_range)
+        clips[action.name] = first, []
+        for frame in range(first, last + 1):
+            scene.frame_set(frame)
+            clips[action.name][1].append({o.name: o.matrix_world @ stands[o].inverted_safe() for o in movers})
+    rest()
+    return {o.name: m.translation.copy() for o, m in stands.items()}, clips
+
+
+def mover(o, joints):
+    while o and o.name not in joints:
+        o = o.parent
+    return o.name if o else "root"
+
+
+def one_mesh(joints):
+    """Everything as one mesh with its origin at the center of the scene. Where parts move, each follows its own bone."""
+    follows = {o: mover(o, joints) for o in low}
+    for o, place in {o: o.matrix_world.copy() for o in low}.items():
+        o.parent = None
+        o.data.transform(place)
+        if place.determinant() < 0:
+            o.data.flip_normals()
+        o.matrix_world = Matrix()
+        if joints:
+            o.vertex_groups.clear()
+            o.vertex_groups.new(name=follows[o]).add(range(len(o.data.vertices)), 1, "REPLACE")
+    for o in [o for o in scene.objects if o not in low]:
+        bpy.data.objects.remove(o)
+    join(low)
+
+
+def join(objects):
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in objects:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objects[0]
+    if len(objects) > 1:
+        bpy.ops.object.join()
+
+
+def hinge_rig(joints, clips):
+    """The skeleton for parts that move, so that a chest and its lid are one asset with clips, as a game wants it."""
+    body = bpy.context.view_layer.objects.active
+    made = bpy.data.objects.new("Rig", bpy.data.armatures.new("Rig"))
+    scene.collection.objects.link(made)
+    bpy.context.view_layer.objects.active = made
+    bpy.ops.object.mode_set(mode="EDIT")
+    root = made.data.edit_bones.new("root")
+    root.tail = 0, .1, 0
+    for name, at in joints.items():
+        bone = made.data.edit_bones.new(name)
+        bone.head, bone.tail, bone.parent = at, at + Vector((0, .1, 0)), root
+    bpy.ops.object.mode_set(mode="OBJECT")
+    body.parent = made
+    body.modifiers.new("Armature", "ARMATURE").object = made
+    for old in actions:
+        bpy.data.actions.remove(old)
+    fresh = []
+    for name, (first, frames) in clips.items():
+        action = bpy.data.actions.new(name)
+        fresh.append(action)
+        made.animation_data_create().action = action
+        for frame, places in enumerate(frames, first):
+            for bone, place in places.items():
+                posed = made.pose.bones[bone]
+                at = Matrix.Translation(joints[bone])
+                before = posed.rotation_quaternion.copy()
+                posed.matrix_basis = at.inverted() @ place @ at
+                turn = posed.rotation_quaternion.copy()
+                turn.make_compatible(before)
+                posed.rotation_quaternion = turn
+                for channel in ("location", "rotation_quaternion", "scale"):
+                    posed.keyframe_insert(channel, frame=frame)
+    return made, fresh
 
 
 def rest():
@@ -207,6 +294,44 @@ def spread(image, steps=8):
     image.pixels.foreach_set(pixels.ravel())
 
 
+def stands_alone(material):
+    """Whether a material looks the same once its object is joined with others, given the place on the object it came from."""
+    for n in material.node_tree.nodes:
+        if n.type in ("AMBIENT_OCCLUSION", "BEVEL", "OBJECT_INFO", "VECT_TRANSFORM", "GROUP"):
+            return False
+        if n.type == "TEX_COORD" and (n.object or any(o.links for o in n.outputs if o.name != "Object")):
+            return False
+        # Without a vector a texture follows the bounding box.
+        if n.type.startswith("TEX_") and "Vector" in n.inputs and n.inputs["Vector"].enabled and not n.inputs["Vector"].links:
+            return False
+    return True
+
+
+def joined_copy(parts):
+    """The parts as one object to bake, since every bake takes a second or more, however small the part."""
+    copies = []
+    for o in parts:
+        copy = o.copy()
+        copy.data = o.data.copy()
+        copy.modifiers.clear()
+        scene.collection.objects.link(copy)
+        points = np.empty(len(copy.data.vertices) * 3, np.float32)
+        copy.data.vertices.foreach_get("co", points)
+        copy.data.attributes.new("place", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", points)
+        copies.append(copy)
+    bpy.context.view_layer.update()
+    join(copies)
+    one = copies[0]
+    for slot in one.material_slots:
+        slot.material = slot.material.copy()
+        tree = slot.material.node_tree
+        for link in [link for link in tree.links if link.from_node.type == "TEX_COORD"]:
+            place = tree.nodes.new("ShaderNodeAttribute")
+            place.attribute_name = "place"
+            tree.links.new(place.outputs["Vector"], link.to_socket)
+    return one
+
+
 def bake():
     """One texture set for everything, from the procedural materials and the detailed meshes."""
     graph = bpy.context.evaluated_depsgraph_get()
@@ -239,7 +364,11 @@ def bake():
         if o.name in detailed:
             o.data.materials.clear()
             o.data.materials.append(bpy.data.materials.new(f"{o.name}_target"))
-    materials = {m for o in meshes for m in o.data.materials if m}
+    simple = [o for o in low if o.name not in detailed and o.matrix_world.determinant() > 0 and all(map(stands_alone, o.data.materials))]
+    together = joined_copy(simple) if len(simple) > 1 else None
+    baked_parts = [together, *(o for o in low if o not in simple)] if together else low
+    shown = [*meshes, together] if together else meshes
+    materials = {m for o in shown for m in o.data.materials if m}
     glows = any(n.type == "BSDF_PRINCIPLED" and n.inputs["Emission Strength"].default_value > 0 for m in materials for n in m.node_tree.nodes)
     if not glows:
         bpy.data.images.remove(images.pop("Emission"))
@@ -261,10 +390,10 @@ def bake():
             node.image = image
         undo = [paint_through_emission(m, channels[name]) for m in materials] if channels[name] else []
         scene.cycles.samples = 1 if channels[name] else 4
-        for o in low:
+        for o in baked_parts:
             twin = detailed.get(o.name)
             # Parts lie inside each other. Only the part itself and its twin may be seen by its bake.
-            for other in meshes:
+            for other in shown:
                 other.hide_render = other not in (o, twin)
             bpy.ops.object.select_all(action="DESELECT")
             o.select_set(True)
@@ -273,15 +402,19 @@ def bake():
                 twin.select_set(True)
             bpy.context.view_layer.objects.active = o
             for reach in reaches.get(o, (0,)):
-                before = stage.pixels_of(image)
+                before = stage.pixels_of(image) if twin else None
                 bpy.ops.object.bake(type="EMIT" if channels[name] else "NORMAL", margin=0, use_clear=False, use_selected_to_active=bool(twin),
                                     cage_extrusion=reach, max_ray_distance=reach * 2)
+                if not twin:
+                    continue
                 after = stage.pixels_of(image)
                 missed = (after[..., 3] < .5) & (before[..., 3] > .5)
                 after[missed] = before[missed]
                 image.pixels.foreach_set(after.ravel())
         for back in undo:
             back()
+    if together:
+        bpy.data.objects.remove(together)
     for image in images.values():
         spread(image)
     baked = bpy.data.materials.new("M_Asset")
@@ -311,14 +444,7 @@ def bake():
         bpy.data.objects.remove(o)
     for o in low:
         o.hide_render = False
-    if rig:
-        # One skeletal mesh, as a game wants it.
-        bpy.ops.object.select_all(action="DESELECT")
-        for o in low:
-            o.select_set(True)
-        bpy.context.view_layer.objects.active = low[0]
-        if len(low) > 1:
-            bpy.ops.object.join()
+    return glows
 
 
 placed = {o: o.matrix_basis.copy() for o in scene.objects}
@@ -328,7 +454,16 @@ report["clips"] = {a.name: clip_facts(a) for a in actions}
 rest()
 picture = folder / f"{mode}.png"
 if mode == "final":
-    bake()
+    joints, moves = moving_parts() if actions and not rig else ({}, {})
+    report["glows"] = bake()
+    if rig:
+        join(low)
+    else:
+        one_mesh(joints)
+    if joints:
+        rig, actions = hinge_rig(joints, moves)
+        placed = {}
+        rest()
     lay_out_clips()
     bpy.ops.export_scene.gltf(filepath=str(folder / "asset.glb"), export_animation_mode="NLA_TRACKS", export_force_sampling=True, export_yup=True)
     report["glb_mb"] = round((folder / "asset.glb").stat().st_size / 1e6, 1)

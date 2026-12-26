@@ -1,36 +1,33 @@
-"""Turns an asset.glb into the FBX files unreal/import_generated.py takes: one per part, with its origin where it was
-and convex collision, or one with the skeleton and clips.
+"""Turns asset.glb in the current folder into the FBX that unreal/import_generated.py takes: with convex collision, or with
+its skeleton and clips.
 
-blender -b --factory-startup --python-exit-code 1 -P to_fbx.py -- asset.glb <out folder> [plain]
-plain leaves skeleton and clips out, for mesh/rig.py. Prints where each part stands, in meters."""
-import json
+blender -b --factory-startup --python-exit-code 1 -P to_fbx.py -- <name>
+The name is for the file, the mesh and its textures."""
 import sys
 from pathlib import Path
 
 import bpy
 import numpy as np
-from mathutils import Matrix
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "mesh"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import collision
 
-source, out, *plain = sys.argv[sys.argv.index("--") + 1:]
-out = Path(out).resolve()
-out.mkdir(parents=True, exist_ok=True)
+name = sys.argv[-1]
+out = Path.cwd()
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.render.fps = 24
-bpy.ops.import_scene.gltf(filepath=source)
+bpy.ops.import_scene.gltf(filepath=str(out / "asset.glb"))
 scene = bpy.context.scene
 for o in [o for o in scene.objects if o.name.startswith("Icosphere")]:
     bpy.data.objects.remove(o)
-meshes = [o for o in scene.objects if o.type == "MESH"]
+body, = [o for o in scene.objects if o.type == "MESH"]
 rig = next((o for o in scene.objects if o.type == "ARMATURE"), None)
 
 
-def unreal_material(name):
+def unreal_material():
     """One material whose textures carry the names the importer looks for. FBX has no slot for a packed map, so it sits in
     the one for roughness."""
-    old = meshes[0].data.materials[0].node_tree.nodes
+    old = body.data.materials[0].node_tree.nodes
     shader = next(n for n in old if n.type == "BSDF_PRINCIPLED")
 
     def behind(socket):
@@ -85,7 +82,7 @@ def hulls(o):
     return made
 
 
-def save(objects, name, **more):
+def save(objects, **more):
     bpy.ops.object.select_all(action="DESELECT")
     for o in objects:
         o.hide_set(False)
@@ -94,42 +91,17 @@ def save(objects, name, **more):
                              axis_up="Z", mesh_smooth_type="FACE", path_mode="COPY", embed_textures=True, add_leaf_bones=False, **more)
 
 
-name = Path(source).resolve().parent.name.replace("-", "_") if Path(source).stem == "asset" else Path(source).stem
-material = unreal_material(name)
-for o in meshes:
-    o.data.materials.clear()
-    o.data.materials.append(material)
-parts = []
-if rig and not plain:
+material = unreal_material()
+body.data.materials.clear()
+body.data.materials.append(material)
+body.name = name
+if rig:
     # Clips on muted tracks would stay out of the file.
-    rig.animation_data.action = None
-    for track in rig.animation_data.nla_tracks:
-        track.mute = False
-        track.strips[0].name = track.name
-    save([rig, *meshes], name, bake_anim=True, bake_anim_use_all_actions=False, bake_anim_use_nla_strips=True, bake_anim_simplify_factor=0)
-elif rig:
-    body = meshes[0]
-    rig.data.pose_position = "REST"
-    bpy.context.view_layer.update()
-    place = body.matrix_world.copy()
-    body.modifiers.clear()
-    body.vertex_groups.clear()
-    body.parent = None
-    body.data.transform(place)
-    body.matrix_world = Matrix()
-    # rig.py drops the last part of the name.
-    save([body], f"{name}_0", bake_anim=False)
+    if rig.animation_data:
+        rig.animation_data.action = None
+        for track in rig.animation_data.nla_tracks:
+            track.mute = False
+            track.strips[0].name = track.name
+    save([rig, body], bake_anim=True, bake_anim_use_all_actions=False, bake_anim_use_nla_strips=True, bake_anim_simplify_factor=0)
 else:
-    for o in meshes:
-        o.animation_data_clear()
-        place = o.matrix_world.copy()
-        o.parent = None
-        # The origin is the hinge, so turning and scale go into the mesh and only the place stays outside.
-        o.data.transform(Matrix.Translation(-place.translation) @ place)
-        o.matrix_world = Matrix()
-        pieces = hulls(o)
-        save([o, *pieces], o.name, bake_anim=False)
-        parts.append(dict(name=o.name, at=[round(x, 4) for x in place.translation], collision=len(pieces)))
-        for piece in pieces:
-            bpy.data.objects.remove(piece)
-print("PARTS " + json.dumps(parts))
+    save([body, *hulls(body)], bake_anim=False)

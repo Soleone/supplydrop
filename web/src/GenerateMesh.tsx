@@ -38,8 +38,10 @@ export function GenerateMesh({
   const [amount, setAmount] = useState<"one" | "set">("one");
   const [choosing, setChoosing] = useState(false);
   if (!state) return offline && <p role="alert">{offline}</p>;
-  if (state.setup || !state.models.mesh.some(({ installed }) => installed))
-    return <SetUpModels state={state} refresh={refresh} />;
+  const drawn = state.models.mesh.some(({ installed }) => installed);
+  const written =
+    kind !== "character" && Boolean(state.models.llm?.some(({ installed }) => installed));
+  if (state.setup || !(drawn || written)) return <SetUpModels state={state} refresh={refresh} />;
   const draft = state.drafts.find(({ id }) => id === asset);
   const problem = error || offline;
   return (
@@ -71,19 +73,22 @@ export function GenerateMesh({
           />
         ) : (
           <div className="flex flex-col gap-4">
-            <Segments
-              label="Make"
-              items={[
-                { value: "one", label: "One" },
-                { value: "set", label: "A set" },
-              ]}
-              value={amount}
-              onChange={setAmount}
-            />
-            <div hidden={amount !== "one"}>
+            {drawn && (
+              <Segments
+                label="Make"
+                items={[
+                  { value: "one", label: "One" },
+                  { value: "set", label: "A set" },
+                ]}
+                value={amount}
+                onChange={setAmount}
+              />
+            )}
+            <div hidden={drawn && amount !== "one"}>
               <AssetComposer
                 key={kind}
                 kind={kind}
+                methods={{ drawn, written }}
                 library={library}
                 onSaveBrief={onSaveBrief}
                 state={state}
@@ -91,7 +96,7 @@ export function GenerateMesh({
                 onChooseAgent={() => setChoosing(true)}
               />
             </div>
-            <div hidden={amount !== "set"}>
+            <div hidden={!drawn || amount !== "set"}>
               <SetComposer
                 key={kind}
                 kind={kind}

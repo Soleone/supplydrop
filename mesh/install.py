@@ -1,4 +1,4 @@
-"""Installs one model in its folder of MESH_MODELS: python3 install.py trellis2|flux2|flux3|hidream|pixal3d|kimodo|stable-audio <GB on disk>
+"""Installs one model in its folder of MESH_MODELS: python3 install.py blender|trellis2|flux2|flux3|hidream|pixal3d|kimodo|stable-audio <GB on disk>
 Windows needs nothing beforehand but uv; what TRELLIS.2, Pixal3D and Kimodo would compile comes ready-made (see
 windows/README.md), or from SUPPLYDROP_WHEELS, a folder with builds of your own. On Linux mesh/setup.sh installs
 TRELLIS.2, motion/README.md and audio/README.md say how to get Kimodo and Stable Audio, and Pixal3D compiles.
@@ -123,15 +123,26 @@ def flux3():
 
 def blender():
     """What every mesh needs after its model. Not in the folder of TRELLIS.2, because all of them use it."""
-    if (MODELS / "blender").exists():
+    there = MODELS / "blender"
+    if there.exists() and not (there / ".installing").exists():
         return
+    if not WINDOWS:
+        sys.exit("mesh/README.md says how to install this one")
     step("Downloading Blender")
     parts = HOME / "blender"
     unpack(BLENDER[0], parts, BLENDER[1])
     python = next(parts.glob("*/python/bin/python.exe"))
     run(python, "-m", "pip", "install", "xatlas")
     wheels("coacd", python=python)
-    parts.rename(MODELS / "blender")
+    if name != "blender":
+        if there.exists():
+            shutil.rmtree(there)
+        parts.rename(there)
+        return
+    # Its folder is there already, with the mark that says it isn't done.
+    for part in parts.iterdir():
+        part.rename(HOME / part.name)
+    parts.rmdir()
 
 
 def trellis2():
@@ -222,7 +233,8 @@ def stable_audio():
 stop_with_stdin()
 marker = HOME / ".installing"
 if HOME.exists() and not marker.exists():
-    sys.exit(f"{HOME} already exists")
+    # TRELLIS.2 may have brought Blender along.
+    sys.exit(None if name == "blender" else f"{HOME} already exists")
 HOME.mkdir(exist_ok=True)
 marker.touch()
 place(name)
@@ -231,7 +243,7 @@ free = shutil.disk_usage(folder()).free / 1e9
 if free < missing + 5:
     sys.exit(f"Not enough space: it needs {missing:.0f} GB more in {folder()}, and {free:.0f} GB are free")
 try:
-    {"trellis2": trellis2, "flux2": flux2, "flux3": flux3, "hidream": hidream, "pixal3d": pixal3d, "kimodo": kimodo, "stable-audio": stable_audio}[name]()
+    {"blender": blender, "trellis2": trellis2, "flux2": flux2, "flux3": flux3, "hidream": hidream, "pixal3d": pixal3d, "kimodo": kimodo, "stable-audio": stable_audio}[name]()
 except subprocess.CalledProcessError as error:
     sys.exit(error.returncode)  # the command has already said why
 marker.unlink()

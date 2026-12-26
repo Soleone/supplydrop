@@ -1,0 +1,126 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { planFetch } from '../src/fetch.js';
+import { modelHost } from '../src/model-host.js';
+import { buildingClaude, fixture } from './mesh-fixture.js';
+
+const chest = { action: 'new', kind: 'prop', prompt: 'An oak chest', llm: 'claude:claude-sonnet-5-6:medium', triangles: 6000, size: 0.8, style: 'Bright cartoon' };
+
+test('generate.llm: a language model builds an asset in one step, and it goes to a pack and a project with its moving parts', async t => {
+  const { db, directory, meshes, pack, packs } = fixture(t);
+  const asked = buildingClaude(t, directory, [{ code: 'Open', look: ['sides', 'clips', 'final'] }]);
+  const { id } = await meshes.draft(chest);
+  await meshes.wait();
+  let [asset] = meshes.drafts().drafts;
+  assert.equal(asset.error, undefined);
+  assert.deepEqual(Object.values(asset.takes).map(takes => takes.length), [0, 0, 0, 1]);
+  const [take] = asset.takes.finish;
+  assert.deepEqual([take.model, take.clips, take.size, take.usd, take.warnings], [chest.llm, ['Open'], 0.8, 0.5, []]);
+  assert.ok(existsSync(meshes.draftFile(id, take.id, 'scene')) && existsSync(meshes.draftFile(id, take.id, 'picture')));
+
+  const [{ prompt, args, answers }] = asked();
+  assert.match(prompt, /An oak chest[\s\S]*Bright cartoon[\s\S]*0\.8 m[\s\S]*At most 6000 triangles/);
+  assert.equal(args[args.indexOf('--tools') + 1], 'Read,Write,Edit');
+  assert.ok(args.includes('--restricted') && args.includes('--strict-mcp-config'));
+  for (const { content: [report, picture] } of answers) {
+    assert.match(report.text, /^REPORT /);
+    assert.equal(picture.mimeType, 'image/jpeg');
+  }
+  // Nothing of the work folder stays.
+  assert.deepEqual(readdirSync(join(directory, 'generated.drafts', id)).sort(), ['draft.json', 'finish', 'image']);
+
+  await meshes.draft({ action: 'save', id, pack: pack.pack });
+  await meshes.wait();
+  [asset] = meshes.drafts().drafts;
+  assert.equal(asset.error, undefined);
+  const [{ path }] = asset.saved;
+  const saved = JSON.parse(readFileSync(join(packs.target(pack.pack).directory, `${path}.json`), 'utf8'));
+  assert.deepEqual([saved.model, saved.llm, saved.delivery.requestedTriangles], ['claude-sonnet-5-6', chest.llm, 6000]);
+  assert.equal(db.prepare('SELECT kind FROM assets WHERE path = ?').get(path).kind, 'skeletal-mesh');
+  const project = join(directory, 'Game', 'Game.uproject');
+  mkdirSync(join(directory, 'Game', 'Content'), { recursive: true });
+  writeFileSync(project, JSON.stringify({ EngineAssociation: '5.9' }));
+  const plan = planFetch(db, [{ pack: pack.pack, path }], project);
+  assert.deepEqual([plan.blockers, plan.generated[0].clips], [[], ['Open']]);
+  // Its triangles can't be exported anew, since there is no denser mesh behind it.
+  meshes.master({ action: 'export', pack: pack.pack, path, triangles: 9000 });
+  await meshes.wait();
+  assert.match(meshes.list().jobs[0].error, /language model built this/);
+});
+
+test('generate.llm: what is still weak or would be ignored is refused before anything runs', async t => {
+  const { meshes } = fixture(t);
+  await assert.rejects(meshes.draft({ ...chest, kind: 'character', triangles: 60000 }), /too weak for characters/);
+  await assert.rejects(meshes.draft({ ...chest, imageData: 'x' }), /without a picture/);
+  await assert.rejects(meshes.draft({ ...chest, llm: 'pi:some/model:low' }), /Only Claude Code and Codex/);
+  assert.deepEqual(meshes.drafts().drafts, []);
+});
+
+test('generate.llm-again: a build that was cut off goes on from its code, and another request starts over', async t => {
+  const { directory, meshes } = fixture(t);
+  const limit = "You've hit your 5-hour limit · resets 2:10pm (America/New_York)";
+  const asked = buildingClaude(t, directory, [{ code: 'half', look: [], problem: limit }, { look: ['final'] }, { code: 'other', look: [], problem: 'overloaded' }, { code: 'fresh' }]);
+  const { id } = await meshes.draft(chest);
+  await meshes.wait();
+  assert.match(meshes.drafts().drafts[0].error.message, /Claude is at its usage limit until/);
+  await meshes.draft({ action: 'retry', id });
+  await meshes.wait();
+  const [asset] = meshes.drafts().drafts;
+  assert.equal(asset.error, undefined);
+  assert.equal(asked()[1].found, 'half');
+  assert.match(asked()[1].prompt, /cut off/);
+  assert.equal(asset.takes.finish[0].usd, 1);
+
+  await meshes.draft({ action: 'run', id, step: 'finish' });
+  await meshes.wait();
+  assert.match(meshes.drafts().drafts[0].error.message, /overloaded/);
+  assert.equal(asked()[2].found, null);
+  await meshes.draft({ action: 'set', id, prompt: 'A pine chest' });
+  await meshes.draft({ action: 'run', id, step: 'finish' });
+  await meshes.wait();
+  assert.equal(asked()[3].found, null);
+  assert.equal(meshes.drafts().drafts[0].takes.finish.length, 2);
+});
+
+test('generate.llm-fix: a fix changes the code of the version on screen, which stays as a take', async t => {
+  const { directory, meshes } = fixture(t);
+  const asked = buildingClaude(t, directory, [{ code: 'first' }, { code: 'broken', look: ['sides'], problem: 'gave up' }, { code: 'second' }]);
+  const { id } = await meshes.draft(chest);
+  await meshes.wait();
+  const [first] = meshes.drafts().drafts[0].takes.finish;
+  await meshes.draft({ action: 'fix', id, change: 'Rounder lid' });
+  await meshes.wait();
+  assert.equal(asked()[1].found, 'first');
+  assert.match(asked()[1].prompt, /Rounder lid/);
+  // The model reads what went wrong in its code.
+  assert.deepEqual([asked()[1].answers[0].isError, asked()[1].answers[0].content[0].text], [true, 'NameError: broken']);
+  assert.equal(meshes.drafts().drafts[0].pick.finish, first.id);
+  await meshes.draft({ action: 'retry', id });
+  await meshes.wait();
+  const [asset] = meshes.drafts().drafts;
+  assert.match(asked()[2].prompt, /Rounder lid/);
+  assert.equal(asset.takes.finish.length, 2);
+  assert.deepEqual(asset.takes.finish[1].changes, ['Rounder lid']);
+  assert.equal(asset.pick.finish, asset.takes.finish[1].id);
+});
+
+const noSandbox = process.platform !== 'linux' || spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true']).status !== 0;
+test('generate.llm-sandbox: its code reaches only its own folder and no network', { skip: noSandbox && 'needs bubblewrap' }, async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'supplydrop-sandbox-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const work = join(directory, 'work');
+  mkdirSync(join(directory, 'models'));
+  mkdirSync(work);
+  writeFileSync(join(directory, 'secret'), 'secret');
+  writeFileSync(join(directory, 'models', 'blender'), `#!/bin/sh
+cat ${directory}/secret; ls ${homedir()}; touch ${directory}/models/new; cat /proc/net/dev | grep -v lo: | grep :
+echo made > made`, { mode: 0o755 });
+  const [program, args] = await modelHost(join(directory, 'models')).sandboxedBlender(work);
+  assert.equal(execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }), '');
+  assert.equal(readFileSync(join(work, 'made'), 'utf8'), 'made\n');
+  assert.deepEqual(readdirSync(join(directory, 'models')), ['blender']);
+});

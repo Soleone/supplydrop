@@ -11,6 +11,7 @@ import {
   draftFailed,
   draftMatches,
   draftState,
+  draftStatus,
   nextStep,
   nextWaiting,
   reachedStep,
@@ -45,6 +46,16 @@ test("generate.assets: an asset waits for the user unless a step runs or this ve
   expect(draftState(draft({ pick: done, saved }), [])).toBe("saved");
   expect(draftState(draft({ pick: { ...done, finish: "5" }, saved }), [])).toBe("waiting");
   expect([reachedStep(draft()), nextStep(draft())]).toEqual(["image", "cutout"]);
+});
+
+test("generate.llm: an asset of a language model has one step", () => {
+  const settings = { ...draft().settings, llm: "claude:claude-opus-5-6:medium" };
+  const open = draft({ settings, pick: { image: null, cutout: null, mesh: null, finish: null } });
+  expect([reachedStep(open), nextStep(open)]).toEqual(["finish", "finish"]);
+  expect(draftStatus(open, "waiting")).toBe("Not built yet");
+  const built = draft({ settings, pick: { ...open.pick, finish: "4" } });
+  expect(nextStep(built)).toBeUndefined();
+  expect(draftStatus(built, "waiting")).toBe("Ready to save");
 });
 
 test("generate.time: the estimate is the middle time of takes by the same model and quality", () => {

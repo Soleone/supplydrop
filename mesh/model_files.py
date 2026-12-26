@@ -10,7 +10,7 @@ from pathlib import Path
 from processes import WINDOWS, stop_with_stdin
 
 MODELS = Path(os.environ["MESH_MODELS"]).resolve()
-FILES = {"trellis2": ["hf"], "flux2": ["hf"], "flux3": ["model"], "hidream": ["model", "code"], "pixal3d": ["model", "hf", "torch", "code"], "kimodo": ["hf"], "stable-audio": ["hf"]}
+FILES = {"blender": [], "trellis2": ["hf"], "flux2": ["hf"], "flux3": ["model"], "hidream": ["model", "code"], "pixal3d": ["model", "hf", "torch", "code"], "kimodo": ["hf"], "stable-audio": ["hf"]}
 CHOSEN = MODELS / "downloads"
 # Held while a model's files change places, so that stopping waits until it is whole again.
 swapping = threading.Lock()
@@ -284,6 +284,8 @@ def uninstall_model(model, include_weights=False):
     if model == "trellis2" and (home("pixal3d") / "env").exists() and not (home("pixal3d") / ".installing").exists():
         sys.exit("Uninstall Pixal3D first: it uses TRELLIS.2's Python environment")
     local_home = home(model)
+    if model == "blender" and (not WINDOWS or (home("trellis2") / "env").exists()):
+        sys.exit("Uninstall TRELLIS.2 first: it uses Blender" if WINDOWS else "Blender was put there by hand, so remove it by hand")
     if not local_home.exists() and not is_link(local_home):
         sys.exit(f"{model} is not installed")
     freed = 0
