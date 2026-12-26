@@ -89,7 +89,10 @@ class PlaceTest(unittest.TestCase):
             self.assertTrue((values[~inside] == 1).all())
             self.assertGreater(int(coords[inside, 3].max()), int(old[:, 3].max()), "it can grow in the place")
             self.assertEqual(len(coords[~inside]), int((~one_place.inside(place, old[:, 1:], count)).sum()))
-        self.assertEqual(one_place.share_on(before, [[0, 0, -.4]] * 3 + [[0, 0, .4]]), .75)
+        slab_points = (before[2][0][:, 1:].cpu().numpy() + .5) / 64 - .5
+        self.assertEqual(one_place.share_same(before, slab_points + .9 / 64), 1, "less than a cell further")
+        self.assertLess(one_place.share_same(before, slab_points[slab_points[:, 0] < 0]), .6, "half is missing")
+        self.assertLess(one_place.share_same(before, [*slab_points, *(slab_points + [0, 0, .5])]), .6, "something extra")
         self.assertEqual(set(after[0].unique().tolist()), {1., 5.})
 
         pipeline.run(7.)

@@ -189,9 +189,9 @@ def find_steps(steps_of, image, back):
     follow = FOLLOW_PICTURE if steps_of.with_name(f"{steps_of.name}.grid.npz").exists() else TRELLIS_FOLLOW
     with one_place.steps(pipeline) as notes:
         reconstruct(pipeline, image, back, before["seed"], before["pipeline_type"], follow=follow)
-    share = one_place.share_on(notes, trimesh.load(steps_of.with_name(f"{steps_of.name}.ply"), process=False).vertices)
+    share = one_place.share_same(notes, trimesh.load(steps_of.with_name(f"{steps_of.name}.ply"), process=False).vertices)
     print(f"{share:.1%} of the mesh came out the same", file=sys.stderr)
-    if share > .98:
+    if share > .995:
         one_place.save(steps_file(steps_of), notes, one_place.frame_of(Image.open(image)))
 
 

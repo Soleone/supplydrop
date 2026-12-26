@@ -148,14 +148,16 @@ def steps(pipeline, before=None, place=None):
             del getattr(pipeline, name).sample
 
 
-def share_on(notes, vertices):
-    """How much of a mesh lies in the cells that a run ended with."""
-    size = 64
-    known = torch.zeros((size + 2,) * 3, device=DEVICE)
-    x, y, z = notes[2][0][:, 1:].long().T + 1
-    known[x, y, z] = 1
-    x, y, z = ((torch.tensor(np.asarray(vertices), device=DEVICE) + .5) * size).long().clamp(0, size - 1).T + 1
-    return float(known[x, y, z].mean())
+def share_same(notes, vertices):
+    """How much of a mesh and of the cells that a run ended with is in the same place, give or take a cell. The same shape
+    can come out a fraction of a cell further when TRELLIS runs again, which crosses into the next cell in many places."""
+    def grid(x, y, z):
+        filled = torch.zeros((1, 1, 64, 64, 64), device=DEVICE)
+        filled[0, 0, x, y, z] = 1
+        return filled
+    run = grid(*notes[2][0][:, 1:].long().T)
+    mesh = grid(*((torch.tensor(np.asarray(vertices), device=DEVICE) + .5) * 64).long().clamp(0, 63).T)
+    return min(float((F.max_pool3d(other, 3, 1, 1) * own).sum() / own.sum()) for own, other in ((mesh, run), (run, mesh)))
 
 
 def save(path, notes, frame):
