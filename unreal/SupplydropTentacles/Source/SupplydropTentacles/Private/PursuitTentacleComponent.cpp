@@ -1,4 +1,5 @@
 #include "PursuitTentacleComponent.h"
+#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"
@@ -32,6 +33,9 @@ void UPursuitTentacleComponent::BeginPlay()
 
 void UPursuitTentacleComponent::EndPlay(const EEndPlayReason::Type Reason)
 {
+    ClearLane();
+    if (IsValid(Barrier)) Barrier->DestroyComponent();
+    Barrier = nullptr;
     if (IsValid(Surface)) Surface->DestroyComponent();
     Surface = nullptr;
     Super::EndPlay(Reason);
@@ -40,6 +44,7 @@ void UPursuitTentacleComponent::EndPlay(const EEndPlayReason::Type Reason)
 void UPursuitTentacleComponent::SetTarget(AActor* Actor)
 {
     if (Target == Actor) return;
+    ClearLane();
     Target = Actor;
     Trail.Reset();
     Approach = FVector::ZeroVector;
@@ -48,18 +53,88 @@ void UPursuitTentacleComponent::SetTarget(AActor* Actor)
 
 void UPursuitTentacleComponent::Pursue(AActor* Actor)
 {
+    ClearLane();
     Player = INDEX_NONE;
     SetTarget(IsValid(Actor) && Actor != GetOwner() ? Actor : nullptr);
 }
 
 void UPursuitTentacleComponent::FollowPlayer(int32 PlayerIndex)
 {
+    ClearLane();
     Player = FMath::Max(0, PlayerIndex);
 }
 
 void UPursuitTentacleComponent::Retract()
 {
     Pursue(nullptr);
+}
+
+void UPursuitTentacleComponent::ClearLane()
+{
+    if (!bGuardingLane) return;
+    bGuardingLane = false;
+    UpdateBarrier(false);
+}
+
+void UPursuitTentacleComponent::GuardLane(AActor* Actor, FVector Start, FVector End, bool bBlockPawns)
+{
+    if (!IsValid(Actor) || Actor == GetOwner() || Start.Equals(End))
+    {
+        Retract();
+        return;
+    }
+    if (!bGuardingLane || Actor != Target || !LaneStart.Equals(Start) || !LaneEnd.Equals(End))
+    {
+        Pursue(Actor);
+        Trail.Reset();
+        Approach = FVector::ZeroVector;
+        Length = 0;
+        bGuardingLane = true;
+        LaneStart = Start;
+        LaneEnd = End;
+    }
+    bSolidRequested = bBlockPawns;
+    if (!bBlockPawns) UpdateBarrier(false);
+}
+
+bool UPursuitTentacleComponent::IsLaneSolid() const
+{
+    return IsValid(Barrier) && Barrier->GetCollisionEnabled() != ECollisionEnabled::NoCollision;
+}
+
+void UPursuitTentacleComponent::UpdateBarrier(bool bDeployed)
+{
+    if (!bDeployed || !bSolidRequested)
+    {
+        if (IsLaneSolid()) Barrier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        return;
+    }
+    if (IsLaneSolid()) return;
+
+    // Never materialize a barrier inside a pawn. Retry when the lane clears.
+    const FVector Axis = LaneEnd - LaneStart;
+    const FVector Center = (LaneEnd + LaneStart) * 0.5;
+    const FQuat Rotation = Axis.Rotation().Quaternion();
+    const double Radius = FMath::Max(1.f, Thickness) * 0.65;
+    const FVector Extent(Axis.Size() * 0.5, Radius, Radius);
+    if (GetWorld()->OverlapAnyTestByObjectType(Center, Rotation, FCollisionObjectQueryParams(ECC_Pawn),
+        FCollisionShape::MakeBox(Extent))) return;
+
+    if (!IsValid(Barrier))
+    {
+        Barrier = NewObject<UBoxComponent>(GetOwner());
+        Barrier->SetAbsolute(true, true, true);
+        Barrier->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Barrier->SetCollisionObjectType(ECC_WorldDynamic);
+        Barrier->SetCollisionResponseToAllChannels(ECR_Ignore);
+        Barrier->SetCollisionResponseToChannel(ECC_Pawn, ECR_Block);
+        Barrier->SetCanEverAffectNavigation(false);
+        Barrier->SetGenerateOverlapEvents(false);
+        Barrier->RegisterComponent();
+    }
+    Barrier->SetBoxExtent(Extent, false);
+    Barrier->SetWorldLocationAndRotation(Center, Rotation);
+    Barrier->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
 }
 
 FVector UPursuitTentacleComponent::GetTipLocation() const
@@ -79,6 +154,7 @@ void UPursuitTentacleComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 
     if (!Target && Phase == ETentaclePhase::Hidden) return;
     ETentaclePhase Next = Advance(DeltaTime * FMath::Max(1.f, Speed));
+    if (bGuardingLane) UpdateBarrier(Next == ETentaclePhase::Guarding);
     if (Surface) DrawArm();
     if (Next != Phase)
     {
@@ -113,6 +189,24 @@ namespace
 double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
 {
     const FVector Root = GetComponentLocation();
+    TArray<FVector> Knots{ Root, Root + GetUpVector() * (4 * Width) };
+    for (AActor* Guide : Guides)
+        if (IsValid(Guide)) Knots.Add(Guide->GetActorLocation());
+
+    if (bGuardingLane)
+    {
+        const FVector Axis = (LaneEnd - LaneStart).GetSafeNormal();
+        const double Bend = FMath::Min(Width * 5, FVector::Dist(Knots.Last(), LaneStart) * 0.45);
+        Knots.Add(LaneStart - Axis * Bend);
+        Knots.Add(LaneStart);
+        RoundRoute(Path, Knots);
+        Path.Add(LaneEnd);
+        Wrist = 0;
+        for (int32 I = 1; I + 1 < Path.Num(); ++I)
+            Wrist += FVector::Dist(Path[I-1], Path[I]);
+        return FMath::Min(Length + Step, FMath::Max(1.f, MaxLength));
+    }
+
     const FVector Center = Target->GetActorLocation() + TargetOffset;
     const auto* Capsule = Target->FindComponentByClass<UCapsuleComponent>();
     const auto* Sphere = GripRadius > 0 ? nullptr : Cast<USphereComponent>(Target->GetRootComponent());
@@ -120,10 +214,6 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width)
     if (Sphere) Radius = Sphere->GetScaledSphereRadius();
     else if (GripRadius <= 0 && Capsule) Radius = Capsule->GetScaledCapsuleRadius();
     Radius += Width * 0.8;
-    TArray<FVector> Knots{ Root, Root + GetUpVector() * (4 * Width) };
-    for (AActor* Guide : Guides)
-        if (IsValid(Guide)) Knots.Add(Guide->GetActorLocation());
-
     // Freeze the approach once winding starts. Turning the pawn cannot spin the coil.
     if (Approach.IsZero())
     {
@@ -246,6 +336,7 @@ ETentaclePhase UPursuitTentacleComponent::Advance(double Step)
         Approach = FVector::ZeroVector;
         return ETentaclePhase::Blocked;
     }
+    if (bGuardingLane) return Complete ? ETentaclePhase::Guarding : ETentaclePhase::Pursuing;
     if (Distance <= Wrist) return ETentaclePhase::Pursuing;
     return Complete ? ETentaclePhase::Holding : ETentaclePhase::Wrapping;
 }
@@ -311,7 +402,9 @@ void UPursuitTentacleComponent::DrawArm()
             Normals.Add(Normal);
             Tangents.Emplace(Axis, false);
             UVs.Emplace(U, V);
-            Colors.Add(Ridge ? FColor(85 + 155 * Wave, 9 + 36 * Wave, 20, 220) : FColor(12, 3, 18, 0));
+            const FColor Pulse = bGuardingLane ? FColor(8, 65 + 125 * Wave, 170 + 85 * Wave, 220)
+                : FColor(85 + 155 * Wave, 9 + 36 * Wave, 20, 220);
+            Colors.Add(Ridge ? Pulse : FColor(12, 3, 18, 0));
         }
     }
 

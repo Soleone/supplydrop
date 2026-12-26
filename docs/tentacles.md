@@ -34,6 +34,8 @@ The target follows an authored lift. The room does not simulate weight, friction
 
 For a moving player, install the [Supplydrop Tentacles plugin](../unreal/SupplydropTentacles/README.md) into a UE 5.9 project. Place **BP_PlayerSnare** for a trap or parent **Pursuit Tentacle** to a socket on an existing creature. Pass an actor to **Pursue** or call **Follow Player**. Use Target Point actors to bend the route around scenery. **On Phase Changed** tells the game when a wrap finishes or the arm is blocked.
 
+For a coordinated attack, place **BP_EscapeNet** or add **Tentacle Coordinator** to a creature. One arm can pursue the player while the rest cover predicted escape paths or designated doorways. **Block Pawns** makes fully deployed guards physically stop a pawn crossing their span. The [group setup guide](../unreal/SupplydropTentacles/README.md#coordinate-a-group) covers separate hosts, multiple victims and manual lane control.
+
 The plugin builds its own deforming arm at runtime. It runs independently of the exported takes and does not replace bones on a generated octopus. Supplydrop’s pack import leaves game code untouched.
 
 ## Using the pack files

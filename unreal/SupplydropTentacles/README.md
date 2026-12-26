@@ -11,6 +11,27 @@ Use **BP_PlayerSnare** for a trap, or add a **Pursuit Tentacle** scene component
 
 The sample Event Graph connects **Event BeginPlay → Follow Player** on **Arm**, with index 0. It waits for a pawn and picks up replacements. Duplicate the Blueprint into your game before customizing it.
 
+## Coordinate a group
+
+Drag **BP_EscapeNet** into a clear area about 20 metres across. Its four arms emerge 7.2 metres from the centre. Move each component in the Blueprint to change the layout. The graph connects **BeginPlay → Hunt Player** on **Team**. With the supplied material, the red hunter wraps the pawn and the cyan guards cover separate escape lanes. The Blueprint defaults to visual guards. Turn on **Block Pawns** on Team for physical obstacles.
+
+For your own encounter, add **Tentacle Coordinator** to an Actor Blueprint. It recruits the **Pursuit Tentacle** components on that actor and any actors listed in **Additional Hosts**. Call **Hunt** with a target actor, or **Hunt Player** with a controller index to follow respawns. Call **Disengage** to disable every barrier immediately and recall the arms. The coordinator owns their commands during the hunt. Use one controller per arm.
+
+| Encounter | Setup |
+| --- | --- |
+| Creature on the move | Mount arms on sockets, set **Hunters** to 1 and leave **Exits** empty. The deployed lanes stay in world space as the creature moves. |
+| Room trap | Use **Additional Hosts** for separate floor and ceiling actors. Place Target Points at the exits and add them to **Exits**. Set **Hunters** to 0 to leave the victim free of coils. |
+| Two independent targets | Give left and right arms different **Component Tags**. Add two coordinators with matching **Arm Tag** values and call **Hunt** on each with a different actor. |
+| Scripted ambush | On a standalone arm, call **Guard Lane** with the watched actor, two distinct world positions and the collision choice. Call **Retract** to open the gap. |
+
+**Open space.** Each decision uses the target's horizontal velocity or its recent movement. The first lane lies ahead, followed by flanks. A stationary target keeps its last heading. **Stand Off** sets the base distance. **Prediction** adds travel over that many seconds, capped at one extra base distance. Guards commit to world positions while deploying. On later decisions the team can reposition one established guard at a time, favouring coverage directly in front of the target. A hunter that reaches its limit or hits scenery can trade roles with another arm.
+
+**Marked exits.** Put each marker at the height you want the guard to cross the opening. Its local Y axis runs along the barrier. **Lane Width** is the full span in centimetres. Markers nearest the predicted position get priority. Arms without a job withdraw. Duplicate or closely spaced markers may share a guard. A visibility trace skips lanes hidden from the target. The arm's own sweeps can still stop its approach. Use the individual arm's **Guides** to route it around scenery.
+
+**Timing and feedback.** **Decision Interval** controls how often the team reconsiders positions and membership. After changing a setting or moving an exit in Blueprint, call **Replan** to reconsider all assignments next tick. It can reposition multiple guards together. Read **Guarding Lane** to tell which arms have a guard assignment, and **Lane Start** and **Lane End** to telegraph it. **Guarding** means the arm has finished extending. **Blocked** means the arm itself ran out of reach or hit something.
+
+**Collision.** With **Block Pawns** on, only the completed straight section blocks movement. It uses a thin world-space box on WorldDynamic that blocks the Pawn channel. The pawn must block WorldDynamic and move with sweeps. The box waits until no pawn overlaps it. Check **Is Lane Solid** for actual collision availability. Players can slip around the ends or over a low guard. The approach and coils have no collision, and the barrier does not update the navigation mesh.
+
 ## Give a creature a tentacle
 
 Open the enemy Blueprint. Add **Pursuit Tentacle** and drag it under the skeletal mesh in the Components tree. In Details choose **Parent Socket** on a hip, spine or shoulder. Rotate the component so its local blue axis points out through the skin. Keep scale at one. Use **Thickness** to size it. The component follows the socket after animation, so a separate tick graph is unnecessary.
@@ -43,10 +64,10 @@ For several arms, use a separate component per socket. Give them distinct guides
 
 ## Regression test
 
-Build the editor target, then run the following from an Unreal command prompt against an empty test project with this plugin enabled. The test temporarily possesses test characters in the game world.
+Build the editor target, then run the following from an Unreal command prompt against an empty test project with this plugin enabled. The tests temporarily possess test characters in the game world.
 
 ```text
-UnrealEditor-Cmd.exe YourGame.uproject /Engine/Maps/Entry -game -nullrhi -unattended -nosound -ExecCmds="Automation RunTests Supplydrop.Tentacles.PlayerSnare" -TestExit="Automation Test Queue Empty"
+UnrealEditor-Cmd.exe YourGame.uproject /Engine/Maps/Entry -game -nullrhi -unattended -nosound -ExecCmds="Automation RunTests Supplydrop.Tentacles" -TestExit="Automation Test Queue Empty"
 ```
 
 Epic documents [socket parenting](https://dev.epicgames.com/documentation/unreal-engine/skeletal-mesh-sockets-in-unreal-engine) and [player pawn lookup](https://dev.epicgames.com/documentation/unreal-engine/BlueprintAPI/Game/GetPlayerPawn).

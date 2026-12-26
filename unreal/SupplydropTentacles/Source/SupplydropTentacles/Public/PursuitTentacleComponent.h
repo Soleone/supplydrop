@@ -7,7 +7,7 @@
 UENUM(BlueprintType)
 enum class ETentaclePhase : uint8
 {
-    Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting
+    Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting, Guarding
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTentaclePhaseChanged, ETentaclePhase, Phase, AActor*, Target);
@@ -32,6 +32,23 @@ public:
     /** Stop tracking and draw the tip back along its current path. */
     UFUNCTION(BlueprintCallable, Category="Tentacle")
     void Retract();
+
+    /** Cover a fixed line across an escape route. The actor is watched for destruction. */
+    UFUNCTION(BlueprintCallable, Category="Tentacle")
+    void GuardLane(AActor* Actor, FVector Start, FVector End, bool bBlockPawns = false);
+
+    /** True only while a deployed lane has live Pawn collision. */
+    UFUNCTION(BlueprintPure, Category="Tentacle")
+    bool IsLaneSolid() const;
+
+    UPROPERTY(BlueprintReadOnly, Category="Tentacle")
+    bool bGuardingLane = false;
+
+    UPROPERTY(BlueprintReadOnly, Category="Tentacle")
+    FVector LaneStart = FVector::ZeroVector;
+
+    UPROPERTY(BlueprintReadOnly, Category="Tentacle")
+    FVector LaneEnd = FVector::ZeroVector;
 
     /** Optional ordered waypoints in the room. Move them to steer the arm during play. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Route")
@@ -96,6 +113,13 @@ protected:
 private:
     UPROPERTY(Transient)
     TObjectPtr<class UProceduralMeshComponent> Surface;
+
+    UPROPERTY(Transient)
+    TObjectPtr<class UBoxComponent> Barrier;
+
+    bool bSolidRequested = false;
+    void ClearLane();
+    void UpdateBarrier(bool bDeployed);
 
     int32 Player = INDEX_NONE;
     TArray<FVector> Trail;
