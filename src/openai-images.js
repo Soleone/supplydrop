@@ -41,14 +41,17 @@ const bodyShape = { heavy: 'its body just as thick and heavy and its legs just a
 const ownTail = { legs: 'its one tail raised exactly where the model has it', heavy: 'its one tail raised exactly where the model has it', hanging: 'its one tail hanging down behind it exactly where the model has it' };
 export const creatureParts = {
   'scorpion-tail': { place: 'tail', name: 'the tail of a scorpion', pose: 'one thick scorpion tail of hard segments that grows out of its rump in the same curve as on the model, up behind it and over its back, ending in a bulb with one stinger, clear of the body all the way. The scorpion tail takes the place of the tail it was born with: below it, behind the hind legs, there is only empty background' },
+  'snake-tail': { place: 'tail', name: 'a live snake for a tail', pose: 'one thick snake with scales that grows out of its rump in the same curve as on the model, up behind it and over its back, and ends in the head of the snake, looking forward with its mouth closed, clear of the body all the way. The snake takes the place of the tail it was born with: below it, behind the hind legs, there is only empty background' },
   'goat-horns': { place: 'head', name: 'two goat horns', pose: 'two goat horns on its head curving back exactly where the model has them' },
+  'bull-horns': { place: 'head', name: 'two bull horns', pose: 'two thick bull horns on its head reaching out to the sides and up exactly where the model has them' },
+  antlers: { place: 'head', name: 'two antlers', pose: 'two branching deer antlers on its head exactly where the model has them, their tips thick and blunt', antlers: true },
   'feathered-wings': { place: 'back', name: 'two feathered wings', pose: 'its two feathered wings spread wide open and up to both sides exactly where the model has them, clear of its legs and tail', wings: true },
   'bat-wings': { place: 'back', name: 'two bat wings', pose: 'its two bat wings spread wide open and up to both sides exactly where the model has them, clear of its legs and tail, their skin solid and not see-through', wings: true },
 };
 function hybridPose(body, parts) {
   const has = place => parts.map(part => creatureParts[part]).find(part => part.place === place);
   const extra = [has('head')?.pose, has('back')?.pose, has('tail')?.pose ?? ownTail[body]].filter(Boolean);
-  return `${bodyShape[body] ?? ''}all four legs apart with clear gaps between them, ${extra.join(', and ')}. A single animal with four legs, one head${has('head') ? ' with exactly two horns' : ''}, ${has('back') ? 'two wings and ' : ''}one tail`;
+  return `${bodyShape[body] ?? ''}all four legs apart with clear gaps between them, ${extra.join(', and ')}. A single animal with four legs, one head${has('head') ? ` with exactly two ${has('head').antlers ? 'antlers' : 'horns'}` : ''}, ${has('back') ? 'two wings and ' : ''}one tail`;
 }
 const withStyle = style => style?.trim() ? `, style: ${style.trim()}` : '';
 export const brief = {

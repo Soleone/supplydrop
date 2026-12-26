@@ -199,7 +199,7 @@ export function catalogTools(db, previewDir, embedder, selection, making) {
           quality: { type: 'string', enum: ['draft', 'standard', 'high'], default: 'standard', description: 'Not for a motion or sound.' },
           auto: { type: 'boolean', default: false, description: 'Not for a motion or sound: build it in one go. Otherwise it waits for the user to pick a picture. Only when they ask not to be stopped.' },
           build: { type: 'string', enum: Object.keys(creatureBuilds), description: 'Needed for a creature: the animal whose body it has, also when it is a monster. People and humanoid monsters are characters.' },
-          parts: { type: 'array', items: { type: 'string', enum: partNames }, description: 'Creature only, for a hybrid: parts of other animals on the body in build. At most one pair of wings, one tail and one pair of horns, on a wolf, lion, bear, horse, deer, bull, boar, badger or rat.' },
+          parts: { type: 'array', items: { type: 'string', enum: partNames }, description: 'Creature only, for a hybrid: parts of other animals on the body in build. At most one pair of wings, one tail and one pair of horns or antlers, on a wolf, lion, bear, horse, deer, bull, boar, badger or rat.' },
           seconds: { type: 'number', description: 'Needed for a motion, 2 to 6 whole seconds, and a sound, 0.5 to 30.' },
           loop: { type: 'boolean', default: false, description: 'Motion only: ends as it starts, for a walk or an idle.' },
           takes: { type: 'integer', minimum: 1, maximum: 4, description: 'Motion or sound only. A motion makes 3 unless told otherwise, a sound 1.' },

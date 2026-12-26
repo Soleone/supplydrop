@@ -80,6 +80,31 @@ def goat_horns(crown):
     both(*((x + a, y + b, z + c, r) for a, b, c, r in ((0, 0, -.02, .026), (.02, .03, .10, .024), (.04, .12, .17, .019), (.06, .22, .15, .013), (.075, .27, .09, .007))))
 
 
+def bull_horns(crown):
+    x, y, z = crown
+    both(*((x + a, y + b, z + c, r) for a, b, c, r in ((0, 0, -.02, .030), (.09, -.01, .02, .028), (.16, -.03, .06, .021), (.20, -.05, .12, .014), (.20, -.07, .18, .009))))
+
+
+def antlers(crown):
+    x, y, z = crown
+
+    def beam(*points):
+        both(*((x + a, y + b, z + c, r) for a, b, c, r in points))
+    beam((0, 0, -.02, .020), (.06, .06, .10, .018), (.14, .12, .22, .016), (.19, .10, .34, .014), (.18, .04, .44, .011))
+    beam((.04, .04, .06, .015), (.07, -.06, .14, .011))
+    beam((.12, .11, .19, .014), (.17, .00, .26, .011))
+    beam((.19, .10, .33, .013), (.25, .13, .42, .011))
+
+
+def snake_tail(start):
+    y, z = start
+    line = [(y + a, z + b, r) for a, b, r in ((0, 0, .052), (.17, .02, .052), (.33, .10, .050), (.42, .25, .047), (.41, .41, .043), (.32, .54, .038), (.23, .66, .034), (.16, .77, .032))]
+    tube(*((0, *p) for p in line))
+    y, z, _ = line[-1]
+    egg((0, y - .05, z + .03), (.062, .075, .042))
+    egg((0, y - .12, z + .015), (.042, .065, .032))
+
+
 # The arm of a wing, (out, back, radius) in its plane, the other edge of its sheet from the tip to the body, and bones in
 # the sheet from a joint of the arm. up is how steep it stands, hang how far the sheet hangs down from the arm.
 FEATHERED = dict(up=38, hang=0, arm=((0, 0, .040), (.17, .05, .030), (.38, -.04, .022), (.62, .02, .010), (.80, .12, .005)),
@@ -155,11 +180,14 @@ def main(out, build, *parts):
     SOFT.materials.append(clay)
     bpy.context.scene.collection.objects.link(bpy.data.objects.new('Soft', SOFT))
     rump, crown, shoulder = heavy() if build in HEAVY else slim()
-    if 'scorpion-tail' in parts:
-        scorpion_tail(rump)
+    own = {'scorpion-tail': scorpion_tail, 'snake-tail': snake_tail}
+    grow = next((own[part] for part in parts if part in own), None)
+    if grow:
+        grow(rump)
     else:
         tail(rump, RAISED if build in RAISES else HANGING)
-    (goat_horns if 'goat-horns' in parts else ears)(crown)
+    own = {'goat-horns': goat_horns, 'bull-horns': bull_horns, 'antlers': antlers}
+    next((own[part] for part in parts if part in own), ears)(crown)
     for part, look in (('feathered-wings', FEATHERED), ('bat-wings', BAT)):
         if part in parts:
             for outline in wings(shoulder, look):

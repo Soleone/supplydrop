@@ -95,7 +95,9 @@ OWN_MOVES = ("triceratops", "stegosaurus", "sauropod", "hydra", "centaur")
 WINGS = {"griffin": "feathers", "pegasus": "feathers", "dragon": "skin"}
 # Parts of other animals that any of BUILDS can have. pose.py draws them.
 WING_PARTS = {"feathered-wings": "feathers", "bat-wings": "skin"}
-PARTS = ("scorpion-tail", "goat-horns", *WING_PARTS)
+# Tails with joints of their own, and the clip they strike in.
+TAIL_PARTS = {"scorpion-tail": "Sting", "snake-tail": "TailBite"}
+PARTS = (*TAIL_PARTS, "goat-horns", "bull-horns", "antlers", *WING_PARTS)
 # What stands on two legs beside its wings, and its teeth.
 FLYERS = {"bird": "beak", "bat": "fangs", "wyvern": "fangs"}
 # What runs on two legs, and its teeth.
@@ -630,8 +632,8 @@ def animate(mesh, folder, build, heads, parts, size):
         else:
             *shape, teeth, feet = BUILDS[build]
             wings = WINGS.get(build) or next((WING_PARTS[part] for part in parts if part in WING_PARTS), None)
-            stings = "scorpion-tail" in parts
-            if stings:
+            strike = next((TAIL_PARTS[part] for part in parts if part in TAIL_PARTS), None)
+            if strike:
                 shape[2] = 0
                 step("Finding its tail")
                 blender("creature/sting.py", "off", mesh, work)
@@ -648,15 +650,15 @@ def animate(mesh, folder, build, heads, parts, size):
             blender("creature/rig.py", work, feet)
             step("Animating")
             blender("creature/plant.py", work, feet)
-            blender("creature/clips.py", work, feet, *([build] if build in OWN_MOVES else []), *(["sting"] if stings else []))
+            blender("creature/clips.py", work, feet, *([build] if build in OWN_MOVES else []), *([strike] if strike else []))
             blender("creature/neck.py", work)
             if wings:
                 step("Teaching it to fly")
                 blender("creature/graft.py", work, wings, feet)
                 check()
-            if stings:
+            if strike:
                 step("Giving it its tail back")
-                blender("creature/sting.py", "on", work)
+                blender("creature/sting.py", "on", work, strike)
         if build in HALF_HUMAN:
             step("Animating its human half")
             blender("creature/human.py", work, build)

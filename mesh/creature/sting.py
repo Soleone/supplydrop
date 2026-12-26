@@ -1,7 +1,7 @@
-"""The tail of a scorpion on another animal. It comes off before the animal is rigged, which then is one like any other with a
+"""The tail of a scorpion, or a snake for a tail, on another animal. It comes off before the animal is rigged, which then is one like any other with a
 stub, and goes back on with joints and moves of its own.
 blender -b -P sting.py -- off in.glb folder. Writes beast.blend, with the tail as Part, and part.npz, or reject.txt.
-blender -b -P sting.py -- on folder. Changes mouth.blend, rigged.npz, the clips and clips.json. clips.py makes the move it stings with."""
+blender -b -P sting.py -- on folder Sting|TailBite. Changes mouth.blend, rigged.npz, the clips and clips.json. clips.py makes the move it strikes with, which has that name."""
 import bmesh, bpy, sys, json, numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
@@ -22,12 +22,14 @@ COIL, HIGH = SCORPION['Hit']['tail'][4], SCORPION['Grab']['tail'][10]
 # How steep each of its joints is in the clips of a four-legged animal, 0 is straight back, 90 up and 180 forwards, and how far it
 # bends to its right. None is the shape the mesh has.
 TAILS = {
- 'Sting': (SCORPION['Sting']['tail'], {0: 0, 40: 0}),
  'Bite': ({0: None, 7: COIL, 12: HIGH, 26: None}, {0: 0, 26: 0}), 'Swipe': ({0: None, 8: COIL, 13: HIGH, 28: None}, {0: 0, 8: 12, 13: -16, 28: 0}),
  'Headbutt': ({0: None, 9: COIL, 14: HIGH, 30: None}, {0: 0, 30: 0}), 'Pounce': ({0: None, 9: COIL, 16: HIGH, 24: COIL, 36: None}, {0: 0, 36: 0}),
  'Howl': ({0: None, 24: HIGH, 50: HIGH, 72: None}, {0: 0, 20: 10, 38: -10, 54: 6, 72: 0}), 'Rear': ({0: None, 17: COIL, 36: HIGH, 48: None}, {0: 0, 17: 8, 27: -8, 48: 0}),
  'Hit': (SCORPION['Hit']['tail'], SCORPION['Hit']['sway']),
+ **dict.fromkeys(('Sting', 'TailBite'), (SCORPION['Sting']['tail'], {0: 0, 40: 0})),
 }
+# What its last joint is called
+END = {'Sting': 'Stinger', 'TailBite': 'SnakeHead'}
 def off(src, folder):
     body, v, f = without_scraps(load(src)[0])
     if reason := torn(v, f):
@@ -35,17 +37,20 @@ def off(src, folder):
     v = (v - (v.min(0) + v.max(0)) / 2) * SIZE / np.ptp(v, 0).max()
     v[:, 2] -= v[:, 2].min()
     p = bridged(surface_points(v, f, 60000))
-    # The longest thing off the ground that stays thin, which a wing does not. The bulb of the sting is much thicker than its point.
+    # The longest thing off the ground that stays thin, which a wing does not. The bulb of a sting is much thicker than its point.
     lines = [(away, *follow(p, tip, away, np.inf)) for tip, away, _ in branches(p) if tip[2] > 0.35 * v[:, 2].max()]
     if not lines:
         raise Reject('This mesh has no raised tail')
     away, line, thick, at = max(lines, key=lambda x: x[3][0])
+    # The tail it was born with, which was drawn beside the other. A hind foot is on the ground, a wing far to the side.
+    if any(tip[2] > 0.06 and tip[1] > line[0][1] and abs(tip[0] - line[0][0]) < 0.12 and long > 0.15 and np.linalg.norm(tip - line[-1]) > 0.1 for tip, _, long in branches(p)):
+        raise Reject('This mesh has a second tail')
     # its first rings are still the back of the body
     k = np.argmax(thick <= 1.4 * np.median(thick))
     line, thick, at = line[k:], thick[k:], at[k:]
     if at[0] < 0.4:
         raise Reject('The tail of this mesh is too short')
-    # the sting starts at the narrowest place near the end
+    # the sting or the head starts at the narrowest place near the end
     end = (at < 0.42 * at[0]) & (at > 0.12 * at[0])
     sting = np.flatnonzero(end)[thick[end].argmin()]
     ks = [*np.linspace(0, sting, TAIL).round().astype(int), len(line) - 1]
@@ -126,7 +131,7 @@ def join(folder):
 
 class Tailed:
 
-    def __init__(self, folder):
+    def __init__(self, folder, strike):
         d = dict(np.load(folder / 'rigged.npz'))
         t = np.load(folder / 'part.npz')
         body, was, own = join(folder)
@@ -166,7 +171,7 @@ class Tailed:
         bind[:len(keep)] = d['bind'][keep]
         bind[self.first:, :3, 3] = self.joints[:-1]
         self.v, self.bind, self.old = v, bind, d
-        names = [*(str(d['names'][i]) for i in keep), *(f'Tail{k + 1}' for k in range(TAIL - 1)), 'Stinger']
+        names = [*(str(d['names'][i]) for i in keep), *(f'Tail{k + 1}' for k in range(TAIL - 1)), END[strike]]
         par = [new[int(d['parents'][i])] if d['parents'][i] >= 0 else -1 for i in keep] + [self.hold, *range(self.first, self.first + TAIL - 1)]
         self.d = dict(names=np.array(names), parents=np.array(par), bind=bind, skin_v=v, skin_f=f, skin_w=self.w, fused=np.zeros((0, 3), int))
         way = np.diff(self.joints, axis=0)
@@ -250,8 +255,8 @@ class Tailed:
         P = np.einsum('vj,fjab,vb->fva', self.w, (out @ inv)[:, :, :3], np.c_[self.v, np.ones(len(self.v))], optimize=True)
         return out, P
 
-def on(folder):
-    rig = Tailed(folder)
+def on(folder, strike):
+    rig = Tailed(folder, strike)
     report = json.loads((folder / 'clips.json').read_text())
     inv = np.linalg.inv(rig.bind[:rig.first])
     # the skin of the rest was measured before the tail came
@@ -271,7 +276,7 @@ def on(folder):
 if __name__ == '__main__':
     what, *rest = sys.argv[sys.argv.index('--') + 1:]
     if what == 'on':
-        on(Path(rest[0]))
+        on(Path(rest[0]), rest[1])
     else:
         try:
             off(rest[0], Path(rest[1]))
