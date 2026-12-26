@@ -202,7 +202,9 @@ def make_change(change_of, marks, was, image, out, seed, lows, low_resolution, k
     def build():
         before, frame = one_place.load(steps_file(change_of))
         old = Image.open(was)
-        place = one_place.reached(spots, one_place.Look(old, change_of, view), old, Image.open(image))
+        look = one_place.Look(old, change_of, view)
+        place = one_place.reached(spots, look, old, Image.open(image), look.points, look.normals)
+        del look
         with one_place.steps(pipeline, before, place) as notes:
             mesh = reconstruct(pipeline, image, None, seed, "1024_cascade", one_place.frame_of(old) if view else frame)
         one_place.save(steps_file(out), notes, frame)

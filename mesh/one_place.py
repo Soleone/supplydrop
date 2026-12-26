@@ -29,6 +29,8 @@ FINE = 128
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 # The coarse shape's upsampling counts in these.
 UPSAMPLED = 512
+# How much of a marked surface has to be in sight for a picture to show it. The rest can be its inner wall or its other side.
+SHOWN = .25
 
 
 def frame_of(cutout):
@@ -201,6 +203,7 @@ class Look:
             picture = torch.tensor(np.asarray(framed(cutout, self.frame)), dtype=torch.float32, device=DEVICE) / 255
             view = find_view(self.points, self.colors, picture, 180)  # a prop can face any way
         self.project = lambda points: project(points, view)
+        self.toward = -side_view.axes(view, DEVICE)[2]
         across, _ = self.project(self.points)
         low, high = across.min(0).values, across.max(0).values
         self.middle, self.extent = (low + high) / 2, (high - low).max()
@@ -222,18 +225,32 @@ def tint_of(marks, look, width):
     return tint
 
 
-def reached(marks, look, before, after):
+def outward(middle, radius, look, points, normals):
+    """Which way out it is at a mark: to the picture's camera, or where another one sees it best if that doesn't. The normals
+    alone don't say, since most meshes have an inner wall too. Zero for a mark that touches nothing."""
+    around = ((points - middle) ** 2).sum(1) < (.4 * radius) ** 2
+    if not around.any():
+        return torch.zeros(3, device=points.device)
+    if side_view.in_sight(*look(points, 256), 256)[around].float().mean() > SHOWN:
+        return look.toward
+    view = side_view.best_view(points, normals, around)
+    return -side_view.axes(view, points.device)[2] if view else torch.zeros(3, device=points.device)
+
+
+def reached(marks, look, before, after, points, normals):
     """Which cells of the unit cube change: those in the marks, and what the painter drew past them, pixels that changed and
     hang together with them. That goes up to twice as far out as a mark, and no deeper than it, since the picture doesn't say
-    how deep."""
+    how deep. Into a body it goes half as deep, or a mark on the back would change the front too. points and normals are the
+    surface of the mesh."""
     size = 256
     was, now = (cv2.GaussianBlur(np.asarray(cutout.resize((size, size), Image.Resampling.BOX), np.float32) / 255, (0, 0), 1)
                 for cutout in (before, after))
     # Colors count only where there is something.
     changed = np.abs(was[:, :, :3] * was[:, :, 3:] - now[:, :, :3] * now[:, :, 3:]).max(2) > .15
+    changed = cv2.dilate(changed.astype(np.uint8), np.ones((3, 3), np.uint8))
     tint = tint_of(marks, look, size)
-    _, parts = cv2.connectedComponents(cv2.dilate(changed.astype(np.uint8), np.ones((3, 3), np.uint8)) | tint)
-    connected = torch.tensor(np.isin(parts, np.unique(parts[tint > 0])), device=DEVICE)
+    _, parts = cv2.connectedComponents(changed | tint)
+    connected = torch.tensor(np.isin(parts, np.unique(parts[tint > 0])) & (changed > 0), device=DEVICE)
     middles = cells(FINE).reshape(-1, 3)
     pixels, depth = look(middles, size)
     pixels = pixels.long()
@@ -245,8 +262,8 @@ def reached(marks, look, before, after):
         middle = torch.tensor(middle, dtype=torch.float32, device=DEVICE)
         away = ((middles - middle) ** 2).sum(1)
         level = (depth - look(middle[None], size)[1]).abs() < radius
-        place |= away < radius ** 2
-        place |= drawn & level & (away < (2 * radius) ** 2)
+        shallow = (middles - middle) @ outward(middle, radius, look, points, normals) > -radius / 2
+        place |= shallow & ((away < radius ** 2) | drawn & level & (away < (2 * radius) ** 2))
     return place.reshape((FINE,) * 3)
 
 
@@ -268,7 +285,7 @@ def show(cutout, stem, marks, picture, out):
     if not marked.any():
         raise SystemExit("There is nothing at the marked spot.")
     size = 256
-    if side_view.in_sight(*look(look.points, size), size)[marked].float().mean() < .25:
+    if side_view.in_sight(*look(look.points, size), size)[marked].float().mean() < SHOWN:
         if head_marked(stem, marks):
             raise SystemExit("A head built from a close-up can only be changed where its picture shows it.")
         view = side_view.best_view(look.points, look.normals, marked)

@@ -108,12 +108,18 @@ class PlaceTest(unittest.TestCase):
 
         def look(points, width):  # from the front, a picture as wide as the unit cube
             return torch.stack([points[:, 0] + .5, .5 - points[:, 2]], 1) * width, points[:, 1]
+        look.toward = torch.tensor([0, -1., 0], device=one_place.DEVICE)
         marks = [[0, 0, .2, .1]]
+        wall = one_place.cells(100)[:, 50] * torch.tensor([1, 0, 1], device=one_place.DEVICE)
+        wall, facing = wall.reshape(-1, 3), torch.tensor([[0, -1., 0]], device=one_place.DEVICE).expand(10_000, 3)
         place = one_place.place_of(marks)
         middles = one_place.cells(one_place.FINE)
         # A spike past the mark, one that goes on for much longer than the mark is big, and a change far from it.
-        after = one_place.reached(marks, look, picture(), picture((124, 40, 132, 100), (124, 0, 132, 40), (10, 200, 60, 250)))
+        after = one_place.reached(marks, look, picture(), picture((124, 40, 132, 100), (124, 0, 132, 40), (10, 200, 60, 250)), wall + 9, facing)
         self.assertTrue(after[place].all())
+        # On the front of a body, its back is left alone.
+        body = one_place.reached(marks, look, picture(), picture(), wall, facing)
+        self.assertTrue(torch.equal(body, place & (middles[..., 1] < .05)))
         middles = middles[after & ~place]
         self.assertAlmostEqual(float(middles[:, 2].max()), .4, delta=.02)
         self.assertLess(float(middles[:, 0].abs().max()), .11)
