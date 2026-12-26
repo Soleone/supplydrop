@@ -82,6 +82,8 @@ def goat_horns(crown):
 
 def bull_horns(crown):
     x, y, z = crown
+    # A horse gets more horns where its ears should be.
+    both((x + .02, y + .02, z - .06, .022), (x + .07, y + .04, z - .05, .024), (x + .12, y + .06, z - .05, .010))
     both(*((x + a, y + b, z + c, r) for a, b, c, r in ((0, 0, -.02, .030), (.09, -.01, .02, .028), (.16, -.03, .06, .021), (.20, -.05, .12, .014), (.20, -.07, .18, .009))))
 
 
