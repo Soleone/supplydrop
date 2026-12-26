@@ -46,7 +46,7 @@ Opus took 15 to 60 minutes each, Sonnet 4 to 24, with up to seven at a time on a
   than 2 mm into the floor. The toad hops, which the app's own creature rig can't do.
 - Hard surfaces, moving parts and thin parts are clearly better than from TRELLIS.2, which is still better at human faces and skulls.
 
-Tried in Unreal: the chest as separate parts with their own collision, the spider with its three clips, and the guard on his own skeleton.
+Tried in Unreal: a chest as separate parts with their own collision, a spider and a toad with their three clips, a lantern and a chest with
+one clip, and the guard on his own skeleton. Bind poses are fine.
 
-- The importer says "Could not check bind poses" for the skeletal ones. They looked right, but nobody looked into it.
 - Not tried: collision during play, the bigger ChatGPT models, mannequin clips on the guard's own skeleton.

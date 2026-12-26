@@ -354,6 +354,8 @@ def name_clips(item, mesh):
     library = unreal.EditorAssetLibrary
     found = [a for a in map(library.load_asset, library.list_assets(item["to"])) if isinstance(a, unreal.AnimSequence)]
     clips = {clip: next((a for a in found if a.get_name() == mesh.get_name() + clip), None) for clip in item["clips"]}
+    if len(clips) == len(found) == 1:  # Unreal drops the name of an only clip
+        clips = dict(zip(clips, found))
     if missing := [clip for clip, asset in clips.items() if not asset]:
         raise RuntimeError(f"Unreal did not import {', '.join(missing)} from {item['fbx']}; see the Output Log")
     for clip, asset in clips.items():
