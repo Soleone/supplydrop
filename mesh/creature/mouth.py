@@ -255,8 +255,8 @@ for x in bm.faces:
             low[w.index] = 1
 for w in sheet[1] + extra[1]:
     low[w.index] = 0
-for w in sheet[-1] + extra[-1]:
-    low[w.index] = 1
+inside = [w.index for w in sheet[-1] + extra[-1]]
+low[inside] = 1
 bm.to_mesh(body.data)
 bm.free()
 body.data.calc_loop_triangles()
@@ -264,8 +264,11 @@ V = np.array([w.co for w in body.data.vertices])
 T = np.array([t.vertices[:] for t in body.data.loop_triangles])
 along = (V - a) @ u
 depth = -(V - a) @ n
-lip = low * step((reach - along) / (0.3 * reach))
+# nothing pulls at the corners, or the back of the lining tears open
+corner = min(right[-1][1], left[-1][1])
+lip = low * step((corner - along) / (0.3 * reach))
 chin = step(depth / (0.35 * h))
+chin[inside] = 0
 # the chest of a minotaur or werewolf starts right under its chin
 deepest = 0.75 if upright else 1.5
 jaw = np.maximum(lip, chin) * low * step((0.9 * L - along) / (0.45 * L)) * (abs((V - a) @ side) < 1.1 * L) * (depth <
