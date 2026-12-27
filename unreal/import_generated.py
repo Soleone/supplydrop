@@ -1,7 +1,7 @@
 """Imports generated meshes, motions and sounds into the open editor, ready to place.
 
 fetch sends physics_bodies.py and this file with a call to run(items) appended; each item is {"fbx", "to", "kind"} plus "material", the
-shared material's path, for meshes, "skeleton" and "postProcess" for characters, "clips" for creatures, or "skeleton" and
+shared material's path, for meshes, "skeleton" and "postProcess" for characters, "clips" for creatures, "opens" and the game's own "chest" for one that opens, or "skeleton" and
 "poses" for motions. A sound has "sound", its WAV, instead of "fbx". Runs inside the project's editor through MCP and saves what it imports.
 """
 from contextlib import contextmanager
@@ -371,13 +371,41 @@ def name_clips(item, mesh):
         library.rename_loaded_asset(asset, f"{item['to']}/{mesh.get_name()}_{clip}")
 
 
+def new_blueprint(item, parent):
+    factory = unreal.BlueprintFactory()
+    factory.set_editor_property("parent_class", parent)
+    name = item["to"].rsplit("/", 1)[-1]
+    return unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"BP_{name}", item["to"], unreal.Blueprint, factory)
+
+
+def chest_parts(blueprint):
+    """The meshes of a game's chest: its fixed part is called Body, the other one is its lid."""
+    actor = unreal.get_default_object(blueprint.generated_class())
+    parts = actor.get_components_by_class(unreal.StaticMeshComponent)
+    body = [part for part in parts if part.get_name() == "Body"]
+    lid = [part for part in parts if part.get_name() != "Body"]
+    if len(body) != 1 or len(lid) != 1:
+        raise RuntimeError(f"{blueprint.get_path_name()} needs two Static Mesh Components from its C++ class: Body and a lid")
+    return body[0], lid[0]
+
+
+def game_chest(item, meshes, chest):
+    """A child of the game's own chest with these meshes, so locks, sounds and how it opens stay the game's."""
+    blueprint = new_blueprint(item, chest.generated_class())
+    x, y, z = item["opens"]["point"]
+    # The lid is second by name: body, lid.
+    body, lid = chest_parts(blueprint)
+    for part, mesh in zip((body, lid), sorted(meshes, key=lambda mesh: mesh.get_name())):
+        part.set_editor_property("static_mesh", mesh)
+    lid.set_editor_property("relative_location", unreal.Vector(x * 100, -y * 100, z * 100))
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    return blueprint.get_path_name()
+
+
 def hinged(item, meshes):
     """A Blueprint of a chest with its lid on a hinge. Rolling the Lid component opens it, or it swings by itself once it
     simulates physics. opens is where the hinge is and how far it turns."""
-    name = item["to"].rsplit("/", 1)[-1]
-    factory = unreal.BlueprintFactory()
-    factory.set_editor_property("parent_class", unreal.Actor)
-    blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"BP_{name}", item["to"], unreal.Blueprint, factory)
+    blueprint = new_blueprint(item, unreal.Actor)
     subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
     parent = subsystem.k2_gather_subobject_data_for_blueprint(blueprint)[0]
     x, y, z = item["opens"]["point"]
@@ -387,7 +415,7 @@ def hinged(item, meshes):
         handle, failed = subsystem.add_new_subobject(unreal.AddNewSubobjectParams(
             parent_handle=parent, new_class=kind, blueprint_context=blueprint))
         if not failed.is_empty():
-            raise RuntimeError(f"Could not add the {label} of {name}: {failed}")
+            raise RuntimeError(f"Could not add the {label} of {blueprint.get_name()}: {failed}")
         subsystem.rename_subobject(handle, label)
         library = unreal.SubobjectDataBlueprintFunctionLibrary
         return handle, library.get_object(library.get_data(handle))
@@ -563,6 +591,12 @@ def import_one(item):
 
 
 def _import_mesh(item):
+    chest = None
+    if item.get("chest"):
+        chest = unreal.load_asset(item["chest"])
+        if not isinstance(chest, unreal.Blueprint):
+            raise RuntimeError(f"The project's chest, {item['chest']}, is not a Blueprint")
+        chest_parts(chest)
     task = unreal.AssetImportTask()
     task.filename = item["fbx"]
     task.destination_path = item["to"]
@@ -620,7 +654,7 @@ def _import_mesh(item):
         name_clips(item, mesh)
         imported = list(unreal.EditorAssetLibrary.list_assets(item["to"]))
     if item.get("opens"):
-        imported.append(hinged(item, meshes))
+        imported.append(game_chest(item, meshes, chest) if chest else hinged(item, meshes))
     if item.get("postProcess"):
         # Imported meshes get no post-process graph, so wrist rolls in clips twist the forearms into a ribbon.
         post_asset = unreal.load_asset(item["postProcess"])

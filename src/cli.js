@@ -112,6 +112,7 @@ it deletes only that kept copy and leaves the catalog, the pin, the project's fi
 Use fetch, not import, to add to a game project.
 A supplydrop.json beside the .uproject with {"packsFolder": "/Game/Packs"} puts every pack under that folder
 (/Game/DarkRuins/SM_Wall arrives as /Game/Packs/DarkRuins/SM_Wall): the scratch editor moves the packages before they are copied.
+It also takes characterSkeleton, characterPostProcess and chest, all of which the page sets under In this game in its project list.
 From WSL with a running server:
   supplydrop fetch --server 4317 --project Game --path '/Game/Pack/SM_Crate.SM_Crate' --apply
 Sets lists the clips a character plays together, each with its role, such as Idle, Walk left or Open door. --project adds

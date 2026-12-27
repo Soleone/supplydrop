@@ -10,7 +10,7 @@ import { createGzip, gzip as gzipCb } from 'node:zlib';
 import { addList, addPicks, assetAt, changeTags, characters, coverage, describeFacts, embedAssets, fitting, kinds, links, mannequin, motionSets, packs, pickLists, picks, resolveAssetPaths, scene, saveMotionSet, search,
   setClipCategory, setLabels, setPick, similar, similarClips, tagCounts, usedLabels, workRevision } from './catalog.js';
 import { addFolder, folders, removeFolder } from './folders.js';
-import { addProject, fetchChoices, findProject, planFetch, planPackDownload, projects, removeProject, setInProject } from './fetch.js';
+import { addProject, fetchChoices, findProject, planFetch, planPackDownload, projects, removeProject, setInProject, setProjectSettings } from './fetch.js';
 import { groupsOfAsset, projectAssets, projectLabels, scanProject, shownScan } from './project-assets.js';
 import { planRemoval, removeAssets, restoreRemoval } from './project-removal.js';
 import { fetchJobs } from './fetch-jobs.js';
@@ -335,6 +335,7 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
   if (url.pathname === '/api/projects') {
     const change = req.method === 'POST' ? await readJson(req) : {};
     const listed = change.add ? addProject(db, change.add) : change.remove ? removeProject(db, change.remove)
+      : change.settings ? setProjectSettings(db, change.settings)
       : change.brief && briefs ? briefs.saveProject(change.brief) : projects(db);
     return sendJson(res, 200, { projects: listed, canApply: Boolean(fetching) });
   }

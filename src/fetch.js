@@ -32,14 +32,33 @@ const stalled = (phase, ms) => new Error(`Fetch stalled in ${phase} after ${ms /
 // A project's supplydrop.json, beside the .uproject. {"packsFolder": "/Game/Packs"} keeps every fetched pack under
 // one folder: /Game/DarkRuins/SM_Wall lands at /Game/Packs/DarkRuins/SM_Wall. Generated characters and motions are imported
 // on "characterSkeleton", which also learns to play the clips of fetched packs, characters with "characterPostProcess" as their post-process Anim Blueprint.
+// A chest that opens becomes a child of the Blueprint "chest", with its own body and lid.
+const importSettings = ['packsFolder', 'characterSkeleton', 'characterPostProcess', 'chest'];
+const settingsFile = project => join(dirname(project), 'supplydrop.json');
 function projectSettings(project) {
-  const settings = join(dirname(project), 'supplydrop.json');
+  const settings = settingsFile(project);
   if (!existsSync(settings)) return {};
   const values = JSON.parse(readFileSync(settings, 'utf8'));
-  for (const key of ['packsFolder', 'characterSkeleton', 'characterPostProcess']) {
+  for (const key of importSettings) {
     if (values[key] !== undefined && !/^\/Game(\/\w+)+$/.test(values[key])) throw new Error(`${settings}: ${key} must be a ${key === 'packsFolder' ? 'folder' : 'path'} under /Game, such as /Game/Packs`);
   }
   return values;
+}
+
+// Takes the paths as Unreal's Copy Reference gives them too. An empty one is taken out, and what else is in the file stays.
+export function setProjectSettings(db, { project, ...given }) {
+  const { file } = findProject(db, project);
+  if (!existsSync(file)) throw new Error(`No Unreal project at ${file}`);
+  const values = projectSettings(file);
+  for (const [key, value] of Object.entries(given)) {
+    if (!importSettings.includes(key) || typeof value !== 'string') throw new Error(`Choose ${importSettings.join(', ')} as text`);
+    const path = value.trim().match(/^(?:.*')?(\/Game(?:\/\w+)+)(?:\.\w+)?'?$/)?.[1];
+    if (value.trim() && !path) throw new Error(`${value.trim()} is not a path under /Game. In Unreal, right-click the asset and choose Copy Reference`);
+    if (path) values[key] = path;
+    else delete values[key];
+  }
+  writeFileSync(settingsFile(file), `${JSON.stringify(values, null, 2)}\n`);
+  return projects(db);
 }
 export const packsFolder = project => projectSettings(project).packsFolder;
 
@@ -53,7 +72,7 @@ const sharedMaterial = (folder = '/Game') => `${folder}/Generated/M_Generated`;
 // Generated meshes import from their FBX into a fresh folder each: re-importing over old textures keeps stale ones.
 // A motion has no FBX until it is added.
 function planGenerated(db, chosen, project, content, nanite, keepExisting) {
-  const { packsFolder: folder, characterSkeleton, characterPostProcess } = projectSettings(project);
+  const { packsFolder: folder, characterSkeleton, characterPostProcess, chest } = projectSettings(project);
   const get = db.prepare('SELECT kind, source FROM assets WHERE pack = ? AND path = ?');
   const blockers = [];
   const conflicts = [];
@@ -95,7 +114,7 @@ function planGenerated(db, chosen, project, content, nanite, keepExisting) {
       triangles: generated.delivery?.triangles, route: generated.delivery?.route,
       ...(kind === 'static-mesh' && { nanite }),
       // Where its hinge is and how far it turns.
-      ...(generated.delivery?.opens && { opens: generated.delivery.opens.hinge }),
+      ...(generated.delivery?.opens && { opens: generated.delivery.opens.hinge, chest }),
       ...(generated.clips && { clips: Object.keys(generated.clips) }),
       ...(generated.kind === 'character' && !isMetahuman && { skeleton: characterSkeleton, postProcess: characterPostProcess }),
       ...extra };
@@ -103,7 +122,7 @@ function planGenerated(db, chosen, project, content, nanite, keepExisting) {
   if (!['inherit', 'on', 'off'].includes(nanite)) throw new Error('Choose Nanite inherit, on or off');
   if (nanite !== 'inherit' && !items.some(item => item.kind === 'static-mesh')) throw new Error('Nanite overrides need a generated static mesh');
   if (items.some(item => !['static-mesh', 'sound'].includes(item.kind) && !item.clips && item.assembly !== 'metahuman-garment' && !item.skeleton)) {
-    blockers.push(`Set characterSkeleton (and characterPostProcess) in ${join(dirname(project), 'supplydrop.json')} to import generated characters and motions`);
+    blockers.push(`Set characterSkeleton (and characterPostProcess) under In this game in the page's project list, or in ${settingsFile(project)}, to import generated characters and motions`);
   }
   return { items, blockers, conflicts };
 }
@@ -119,7 +138,10 @@ export function projects(db) {
       try { engine = JSON.parse(readFileSync(file, 'utf8')).EngineAssociation ?? ''; }
       catch { engine = null; }
     }
-    return { name, file, engine,
+    let settings = {};
+    // A broken file is told by whatever needs it. It must not hide the list.
+    try { settings = Object.fromEntries(Object.entries(projectSettings(file)).filter(([key]) => importSettings.includes(key))); } catch {}
+    return { name, file, engine, settings,
       ...(revision && { brief: { revision, general, cues: JSON.parse(cues), ...(style && { style }), ...(pictures !== '[]' && { pictures: JSON.parse(pictures) }) } }) };
   });
 }
@@ -416,7 +438,7 @@ async function importGenerated(plan, { onPhase, ...options }) {
 }
 
 async function runImport(editor, generated) {
-  const items = generated.map(({ fbx, sound, material, to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, assembly, handsFbx, textures, metahuman, poses, clips, opens }) => ({
+  const items = generated.map(({ fbx, sound, material, to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, assembly, handsFbx, textures, metahuman, poses, clips, opens, chest }) => ({
     ...(fbx && { fbx: windowsPath(nativePath(fbx)) }), ...(sound && { sound: windowsPath(nativePath(sound)) }), to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, material,
     ...(assembly && { assembly }),
     ...(handsFbx && { handsFbx: windowsPath(nativePath(handsFbx)) }),
@@ -424,7 +446,7 @@ async function runImport(editor, generated) {
     ...(metahuman && { metahuman }),
     ...(poses && { poses: windowsPath(poses) }),
     ...(clips && { clips }),
-    ...(opens && { opens }),
+    ...(opens && { opens, chest }),
   }));
   const script = importScripts.map(file => readFileSync(file, 'utf8')).join('\n') + `\nrun(${JSON.stringify(items)})\n`;
   return (await editor.python(script, 30 * 60_000)).imported;

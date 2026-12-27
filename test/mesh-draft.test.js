@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { links } from '../src/catalog.js';
 import { briefStore } from '../src/briefs.js';
 import { creatureBuilds, wanted } from '../src/drafts.js';
-import { addProject, planFetch } from '../src/fetch.js';
+import { addProject, planFetch, setProjectSettings } from '../src/fetch.js';
 import { meshJobs } from '../src/mesh-generate.js';
 import { brief } from '../src/openai-images.js';
 import { fakeCodex, fixture, lid, mesh, run, seeingCodex, startJobs } from './mesh-fixture.js';
@@ -57,7 +57,7 @@ test('generate.steps: stop after the pictures and the mesh, keep every take, and
 });
 
 test('generate.opens: a chest opens where its lid was found or said to begin, and a new skin opens at the same place', async t => {
-  const { meshes, pack } = fixture(t);
+  const { db, directory, meshes, pack } = fixture(t);
   const draft = async body => { const made = await meshes.draft(body); await meshes.wait(); return meshes.drafts().drafts.find(({ id }) => id === made.id); };
   const { id } = await draft({ action: 'new', kind: 'prop', prompt: 'a chest', size: 0.8, imageModel: 'flux2', auto: true });
   const finish = async opens => {
@@ -73,6 +73,13 @@ test('generate.opens: a chest opens where its lid was found or said to begin, an
   assert.equal((await finish({}))[2].id, found.id);
 
   const { saved } = await draft({ action: 'save', id, pack: pack.title });
+  writeFileSync(join(directory, 'Breakwater.uproject'), '{}');
+  addProject(db, directory);
+  const imported = () => planFetch(db, [saved[0]], join(directory, 'Breakwater.uproject')).generated[0];
+  assert.deepEqual([Boolean(imported().opens), imported().chest], [true, undefined]);
+  setProjectSettings(db, { project: 'Breakwater', chest: '/Game/World/BP_Chest' });
+  assert.equal(imported().chest, '/Game/World/BP_Chest', "it becomes the game's own chest");
+
   const skin = await draft({ action: 'new', skinOf: saved[0], prompt: 'polished gold', auto: true });
   assert.deepEqual(skin.settings.opens, { seam: 0.62, front: 'x' });
 
