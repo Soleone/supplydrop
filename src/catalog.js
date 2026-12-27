@@ -282,7 +282,11 @@ async function convertAll(previewDir, jobs, onProgress) {
 }
 
 export async function ingest(db, file, previewDir, onProgress) {
-  const { pack, assets, packages } = JSON.parse(readFileSync(file, 'utf8'));
+  return ingestCatalog(db, file, previewDir, JSON.parse(readFileSync(file, 'utf8')), onProgress);
+}
+
+// Use the same snapshot the caller inspected, even if Unreal replaces the file during a scan.
+export async function ingestCatalog(db, file, previewDir, { pack, assets, packages }, onProgress) {
   if (!nonempty(pack) || !Array.isArray(assets)) throw new Error('Expected { pack: string, assets: array }');
   const graph = Object.entries(packages ?? {});
   for (const [name, entry] of graph) {

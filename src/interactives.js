@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { ingest } from './catalog.js';
+import { basename, dirname, join, resolve } from 'node:path';
+import { ingestCatalog } from './catalog.js';
 import { nativePath } from './windows.js';
 
 export const plugin = 'Interactives';
@@ -23,13 +23,30 @@ export const gameExport = project => join(dirname(project), 'Saved', 'Supplydrop
 export const interactiveCatalogs = project => [...pluginFolders(project).flatMap(folder =>
   globSync('*/Preview/catalog.json', { cwd: folder }).map(file => join(folder, file))), gameExport(project)].filter(file => existsSync(file));
 
+// Ingest replaces a whole pack, including its package graph. A project name can also be a library pack name.
+export function checkInteractivePack(db, pack) {
+  const conflict = db.prepare(`SELECT 1 FROM assets WHERE pack = ? AND kind != 'interactive' AND source ->> '$.plugin' IS NOT ?
+    UNION ALL SELECT 1 FROM packages WHERE pack = ?
+    UNION ALL SELECT 1 FROM rigs WHERE pack = ? LIMIT 1`).get(pack, plugin, pack, pack);
+  if (conflict) throw new Error(`${pack} is already a library pack. Reading interactives would replace its assets`);
+}
+
 // Takes in what a project and its plugins have to show. Two games can have different versions of a plugin: the newest stays.
 export async function takeInteractives(db, previewDir, project) {
   for (const file of interactiveCatalogs(project)) {
-    const { pack, assets } = JSON.parse(readFileSync(file, 'utf8'));
+    const catalog = JSON.parse(readFileSync(file, 'utf8'));
+    const { pack, assets } = catalog;
+    const game = file === gameExport(project);
+    const name = basename(project, '.uproject');
+    if (game && (pack !== name || pack === plugin)) {
+      throw new Error(`Cannot use the ${pack} export for ${name}. Read the game's interactives from Unreal again`);
+    }
+    checkInteractivePack(db, pack);
     const newest = assets.map(({ metadata }) => metadata?.exportedAt ?? '').sort().at(-1);
     const { known } = db.prepare("SELECT max(source ->> '$.exportedAt') AS known FROM assets WHERE pack = ? AND kind = 'interactive'").get(pack);
-    if (!known || newest > known) await ingest(db, file, previewDir);
+    // A game has one authoritative export. Removing its last Blueprint leaves no timestamp.
+    const changed = game && !assets.length ? known !== null : !known || newest > known;
+    if (changed) await ingestCatalog(db, file, previewDir, catalog);
   }
 }
 

@@ -8,7 +8,7 @@ import sharp from 'sharp';
 import { ingest, openCatalog, packs, scene, search } from '../src/catalog.js';
 import { addProject, projects } from '../src/fetch.js';
 import { planInteractives, usePlugin } from '../src/game-interactives.js';
-import { noteStore, takeInteractives } from '../src/interactives.js';
+import { gameExport, noteStore, takeInteractives } from '../src/interactives.js';
 
 function setup(t) {
   const root = mkdtempSync(join(tmpdir(), 'supplydrop-interactives-'));
@@ -43,6 +43,37 @@ test('a project shows the interactives of its plugins, and the newest version st
   assert.equal(await span(), 1200);
   await takeInteractives(db, root, game);
   assert.equal(await span(), 1200);
+});
+
+function exportGame(project, assets, pack = 'Game') {
+  const file = gameExport(project);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify({ pack, assets }));
+}
+
+test('reading a game after its last interactive was removed clears the old preview', async t => {
+  const { root, db, span } = setup(t);
+  const game = join(root, 'Game.uproject');
+  exportGame(game, [{ path: '/Game/BP_Bridge.BP_Bridge', name: 'BP_Bridge', kind: 'interactive',
+    metadata: { plugin: 'Interactives', exportedAt: '2026-12-27T10:00:00+00:00', interactive: { settings: [{ value: 800 }] } } }]);
+  await takeInteractives(db, root, game);
+  assert.equal(await span(), 800);
+  exportGame(game, []);
+  await takeInteractives(db, root, game);
+  assert.equal(await span(), undefined);
+});
+
+test('a game export cannot replace another pack, even when the names match', async t => {
+  const { root, db } = setup(t);
+  const game = join(root, 'Game.uproject');
+  const file = join(root, 'catalog.json');
+  writeFileSync(file, JSON.stringify({ pack: 'Game', assets: [{ path: '/Game/Rock.Rock', name: 'Rock', kind: 'static-mesh' }] }));
+  await ingest(db, file, root);
+  exportGame(game, []);
+  await assert.rejects(takeInteractives(db, root, game), /Game.*already/);
+  assert.equal(db.prepare('SELECT name FROM assets').get().name, 'Rock');
+  exportGame(game, [], 'Other');
+  await assert.rejects(takeInteractives(db, root, game), /Other.*Game/);
 });
 
 test('a mesh with its materials baked in keeps their pictures', async t => {

@@ -3,7 +3,7 @@ import { existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } 
 import { basename, dirname, join, win32 } from 'node:path';
 import { promisify } from 'node:util';
 import { applyFetch, findProject, planFetch, projectAsset, projectEditor, projects } from './fetch.js';
-import { drawInteractives, gameExport, plugin, pluginFolder, takeInteractives } from './interactives.js';
+import { checkInteractivePack, drawInteractives, gameExport, plugin, pluginFolder, takeInteractives } from './interactives.js';
 import { requireClosed } from './mesh-update.js';
 import { findUnrealEditor, windowsPath } from './ue-metahuman.js';
 
@@ -37,6 +37,8 @@ const inUnreal = path => `${path}.${basename(path)}`;
 export function planInteractives(db, { project: name, interactives: { save } }) {
   const { file: project } = findProject(db, name);
   if (!pluginFolder(project)) throw new Error(`Add the ${plugin} plugin to ${name} first, under Projects`);
+  if (name === plugin) throw new Error(`The project and the ${plugin} plugin need different names`);
+  checkInteractivePack(db, name);
   const plan = { project, packs: [], blockers: [], interactives: { name } };
   if (!save) return plan;
   const { pack, path, to, values } = save;
