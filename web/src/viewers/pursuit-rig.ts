@@ -21,6 +21,8 @@ import {
   VectorKeyframeTrack,
 } from "three";
 import {
+  attacks,
+  type Attack,
   duration,
   fps,
   joints,
@@ -59,7 +61,69 @@ function muscles(g: BufferGeometry, striking: boolean) {
   for (let i = 0; i < bands; i++) bulge("Pulse_" + i, 0.12 + (0.61 * i) / (bands - 1), 0.118, 0.55);
 }
 
-function skin(mode: Trial["mode"]) {
+// Reshape the existing last 36 rings, including their normals. No prop
+// is attached or swapped at the moment the arm changes shape.
+function edge(g: BufferGeometry, attack: "Spike" | "Axe") {
+  const positions = g.getAttribute("position");
+  const blade = positions.clone();
+  const colors = g.getAttribute("color");
+  for (let i = 108; i < joints; i++) {
+    const t = (i - 108) / 36;
+    const fade = MathUtils.smoothstep(t, 0, 0.19);
+    for (let j = 0; j < 24; j++) {
+      const k = i * 24 + j;
+      const a = (j * Math.PI) / 12;
+      const x = Math.cos(a),
+        z = Math.sin(a);
+      if (attack === "Spike") {
+        const width = 0.22 * (1 - t ** 1.6) * (0.72 + 0.28 * Math.abs(Math.cos(2 * a)));
+        blade.setXYZ(
+          k,
+          MathUtils.lerp(positions.getX(k), x * width, fade),
+          positions.getY(k),
+          MathUtils.lerp(positions.getZ(k), z * width, fade),
+        );
+      } else {
+        // Flare one side into a crescent with a concave heel and a fine bevel.
+        const arc = Math.max(0, 1 - ((t - 0.61) / 0.39) ** 2);
+        const beard = 0.98 * arc ** 0.3;
+        const back = 0.14 * Math.sin(Math.PI * t) + 0.18 * Math.exp(-(((t - 0.56) / 0.09) ** 2));
+        const f = (1 - x) / 2;
+        blade.setXYZ(
+          k,
+          positions.getX(k) + back * (1 - f) - beard * f,
+          positions.getY(k) +
+            f * f * MathUtils.smoothstep(t, 0.22, 0.48) * (t - 0.61) * (t < 0.61 ? 0.48 : 1.38),
+          z * (0.058 + 0.065 * arc) * (1 - 0.76 * f) * (1 - MathUtils.smoothstep(t, 0.9, 1)),
+        );
+      }
+      if (t > 0.19 && (attack === "Axe" ? x < -0.94 : j % 6 === 0)) colors.setXYZ(k, 1, 0.76, 0.37);
+    }
+  }
+  const shaped = new BufferGeometry();
+  shaped.setIndex(g.index);
+  shaped.setAttribute("position", blade);
+  shaped.computeVertexNormals();
+  const normals = shaped.getAttribute("normal");
+  for (const [name, attr] of [
+    ["position", blade],
+    ["normal", normals],
+  ] as const) {
+    const base = g.getAttribute(name);
+    for (let i = 0; i < attr.count; i++)
+      attr.setXYZ(
+        i,
+        attr.getX(i) - base.getX(i),
+        attr.getY(i) - base.getY(i),
+        attr.getZ(i) - base.getZ(i),
+      );
+    attr.name = attack;
+    g.morphAttributes[name] = [attr];
+  }
+  g.morphTargetsRelative = true;
+}
+
+function skin(mode: Trial["mode"], attack?: Attack) {
   const aimed = mode === "Strike" || mode === "Track";
   const vertices = [],
     colors = [],
@@ -76,7 +140,7 @@ function skin(mode: Trial["mode"]) {
       const a = (2 * Math.PI * j) / sides;
       const ridge = 0.5 + 0.5 * Math.cos(a * 6 + u * 18);
       const ribs = 0.5 + 0.5 * Math.cos(2.1 * i + 1.7 * Math.cos(a * 2));
-      const taper = aimed ? 1 - 0.45 * MathUtils.smoothstep(u, 0.55, 1) : 1;
+      const taper = aimed || attack ? 1 - 0.45 * MathUtils.smoothstep(u, 0.55, 1) : 1;
       const r = taper * thickness(u) * (0.93 + 0.055 * ridge + 0.015 * ribs);
       vertices.push(r * Math.cos(a), u * restLength, r * Math.sin(a));
       const color = ink.clone().lerp(flesh, 0.03 + 0.63 * ridge ** 2 + 0.34 * ribs ** 2);
@@ -137,18 +201,19 @@ function skin(mode: Trial["mode"]) {
   g.setAttribute("skinWeight", new Float32BufferAttribute(weights, 4));
   g.setIndex(faces);
   g.computeVertexNormals();
+  if (attack && attack !== "Grab") edge(g, attack);
   if (aimed) muscles(g, mode === "Strike");
   const mesh = new SkinnedMesh(
     g,
     new MeshStandardMaterial({ vertexColors: true, roughness: 0.29, metalness: 0.22 }),
   );
-  mesh.name = "Tendril";
+  mesh.name = attack ?? "Tendril";
   mesh.castShadow = true;
   mesh.frustumCulled = false;
   const bones: Bone[] = [];
   for (let i = 0; i < joints; i++) {
     const bone = new Bone();
-    bone.name = "Arm_0_" + i;
+    bone.name = (attack ? attack + "_" : "Arm_0_") + i;
     if (i) bone.position.y = restLength / (joints - 1);
     (bones[i - 1] ?? mesh).add(bone);
     bones.push(bone);
@@ -188,20 +253,18 @@ function payload({ shape, radius: r }: Trial) {
   return target;
 }
 
-export function makeRig(trial: Trial) {
-  const group = new Group(),
-    arm = skin(trial.mode),
-    target = payload(trial);
-  group.add(arm, target);
+function makeArm(trial: Trial, attack?: Attack) {
+  const arm = skin(trial.mode, attack);
   const bones = arm.skeleton.bones;
   const tangent = new Vector3(),
     prior = new Vector3(),
     rotation = new Quaternion(),
     inverse = new Quaternion();
   function pose(path: Vector3[], frame: number, settings = trial) {
-    const { centers, length } = solve(settings, path, frame);
+    const { centers, length, morph = 0 } = solve(settings, path, frame, attack);
     const weights = arm.morphTargetInfluences;
-    if (weights) {
+    if (weights && attack) weights[0] = morph;
+    else if (weights) {
       weights[0] = settings.bulbousTip ? 0.7 : 0;
       if (settings.mode === "Strike") {
         const { tension, impact, travel, pulse } = strikePose(frame, settings.headWeight);
@@ -211,7 +274,6 @@ export function makeRig(trial: Trial) {
         for (let i = 0; i < bands; i++) weights[i + 2] = pulse * Math.max(0, 1 - Math.abs(i - at));
       }
     }
-    target.position.copy(path[frame]);
     prior.copy(up);
     rotation.identity();
     for (let i = 0; i < joints; i++) {
@@ -220,7 +282,8 @@ export function makeRig(trial: Trial) {
       tangent
         .subVectors(centers[Math.min(i + 1, joints - 1)], centers[Math.max(i - 1, 0)])
         .normalize();
-      if (weights && i === joints - 1) tangent.subVectors(path[frame], centers[i]).normalize();
+      if (!attack && weights && i === joints - 1)
+        tangent.subVectors(path[frame], centers[i]).normalize();
       inverse.copy(rotation).invert();
       const bone = bones[i];
       if (i) bone.position.subVectors(centers[i], centers[i - 1]).applyQuaternion(inverse);
@@ -231,19 +294,37 @@ export function makeRig(trial: Trial) {
     }
     return length;
   }
-  return { group, arm, target, pose };
+  return { arm, pose };
+}
+
+export function makeRig(trial: Trial) {
+  const group = new Group(),
+    target = payload(trial);
+  const parts =
+    trial.mode === "Ambush"
+      ? (trial.arms === "All" ? attacks : [trial.arms]).map((action) => makeArm(trial, action))
+      : [makeArm(trial)];
+  const arms = parts.map((part) => part.arm);
+  group.add(...arms, target);
+  function pose(path: Vector3[], frame: number, settings = trial) {
+    target.position.copy(path[frame]);
+    return Math.max(...parts.map((part) => part.pose(path, frame, settings)));
+  }
+  return { group, arms, arm: arms[0], target, pose };
 }
 
 // Bake the same solved poses the user saw. Scenery and camera stay out of the asset.
 export async function bake(trial: Trial, path: Vector3[]) {
-  const { group, arm, target, pose } = makeRig(trial);
-  const objects = [target, ...arm.skeleton.bones];
+  const { group, arms, target, pose } = makeRig(trial);
+  const objects = [target, ...arms.flatMap((arm) => arm.skeleton.bones)];
   const tracks = objects.map(() => ({ position: [] as number[], rotation: [] as number[] }));
-  const contractions: number[] = [];
+  const contractions = arms.map(() => [] as number[]);
   const times = path.map((_, i) => i / fps);
   for (let i = 0; i < path.length; i++) {
     pose(path, i);
-    if (arm.morphTargetInfluences) contractions.push(...arm.morphTargetInfluences);
+    arms.forEach((arm, k) => {
+      if (arm.morphTargetInfluences) contractions[k].push(...arm.morphTargetInfluences);
+    });
     objects.forEach((obj, k) => {
       const { position, rotation } = tracks[k];
       obj.position.toArray(position, i * 3);
@@ -263,10 +344,12 @@ export async function bake(trial: Trial, path: Vector3[]) {
           ];
     }),
   );
-  if (contractions.length)
-    clip.tracks.push(
-      new NumberKeyframeTrack(arm.name + ".morphTargetInfluences", times, contractions),
-    );
+  arms.forEach((arm, k) => {
+    if (contractions[k].length)
+      clip.tracks.push(
+        new NumberKeyframeTrack(arm.name + ".morphTargetInfluences", times, contractions[k]),
+      );
+  });
   pose(path, 0);
   group.updateMatrixWorld(true);
   const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");

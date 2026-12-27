@@ -3,13 +3,14 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
 import { Segments } from "@/Segments";
-import { demo, duration, fps, restLength, steer, type Trial } from "./pursuit";
+import { attacks, demo, duration, fps, restLength, steer, type Trial } from "./pursuit";
 import { bake } from "./pursuit-rig";
 import { room } from "./pursuit-room";
 
 export default function TargetRoom() {
   const [trial, setTrial] = useState<Trial>({
     mode: "Wrap",
+    arms: "All",
     shape: "Orb",
     radius: 0.8,
     turns: 2,
@@ -52,14 +53,19 @@ export default function TargetRoom() {
   }, [playing]);
   useEffect(() => {
     const length = stage.current!.draw(trial, path, frame);
-    measure.current!.value = length.toFixed(1) + " m · " + (length / restLength).toFixed(1) + "×";
+    measure.current!.value =
+      (trial.mode === "Ambush" && trial.arms === "All" ? "Longest · " : "") +
+      length.toFixed(1) +
+      " m · " +
+      (length / restLength).toFixed(1) +
+      "×";
   }, [path, frame, trial]);
 
-  function restart(mode: Trial["mode"]) {
-    setTrial({ ...trial, mode });
-    setPath(demo(mode));
+  function restart(mode: Trial["mode"], manual = false) {
+    setTrial({ ...trial, mode, arms: "All", cues: manual ? {} : undefined });
+    setPath(demo(mode, manual));
     setFrame(0);
-    setPlaying(true);
+    setPlaying(!manual);
   }
   function aim(event: PointerEvent<HTMLCanvasElement>) {
     const goal = stage.current?.point(event.clientX, event.clientY, event.shiftKey);
@@ -76,7 +82,13 @@ export default function TargetRoom() {
       const href = URL.createObjectURL(await bake(trial, path));
       const link = document.createElement("a");
       link.href = href;
-      link.download = "Tendril-" + trial.mode + "-" + trial.shape + ".glb";
+      link.download =
+        "Tendril-" +
+        trial.mode +
+        (trial.mode === "Ambush" ? "-" + trial.arms : "") +
+        "-" +
+        trial.shape +
+        ".glb";
       link.click();
       setTimeout(() => URL.revokeObjectURL(href), 10000);
     } catch (problem) {
@@ -87,8 +99,8 @@ export default function TargetRoom() {
   }
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm">
-      <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-5">
-        <div className="col-span-2">
+      <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-6">
+        <div className="col-span-2 sm:col-span-3">
           <Segments
             label="Motion"
             value={trial.mode}
@@ -97,6 +109,7 @@ export default function TargetRoom() {
               { value: "Chase", label: "Chase" },
               { value: "Track", label: "Track" },
               { value: "Strike", label: "Strike" },
+              { value: "Ambush", label: "Ambush" },
             ]}
             onChange={restart}
           />
@@ -132,7 +145,7 @@ export default function TargetRoom() {
             items={["1", "2", "3"].map((value) => ({ value, label: value }))}
             onChange={(v) => setTrial({ ...trial, turns: Number(v) })}
           />
-        ) : trial.mode === "Strike" || trial.mode === "Track" ? (
+        ) : trial.mode !== "Chase" ? (
           <div>
             <span className="flex justify-between font-medium">
               Tip weight <span className="tabular-nums">{Math.round(trial.headWeight * 100)}%</span>
@@ -226,7 +239,7 @@ export default function TargetRoom() {
             onValueChange={(v) => setTrial({ ...trial, weight: [v].flat()[0] })}
           />
         </div>
-        {trial.mode === "Track" && (
+        {(trial.mode === "Track" || trial.mode === "Ambush") && (
           <div className="w-36">
             <span className="flex justify-between font-medium">
               Curiosity <span className="tabular-nums">{Math.round(trial.curiosity * 100)}%</span>
@@ -238,6 +251,21 @@ export default function TargetRoom() {
               step={0.05}
               value={[trial.curiosity]}
               onValueChange={(v) => setTrial({ ...trial, curiosity: [v].flat()[0] })}
+            />
+          </div>
+        )}
+        {trial.mode === "Ambush" && (
+          <div className="w-56">
+            <Segments
+              label="Arms"
+              value={trial.arms}
+              items={(["All", ...attacks] as const).map((value) => ({ value, label: value }))}
+              onChange={(arms) => {
+                setTrial({ ...trial, arms });
+                if (trial.cues) return;
+                setFrame({ All: 0, Grab: 36, Spike: 110, Axe: 174 }[arms]);
+                setPlaying(true);
+              }}
             />
           </div>
         )}
@@ -268,6 +296,40 @@ export default function TargetRoom() {
           </Button>
         </div>
       </div>
+      {trial.mode === "Ambush" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="outline" onClick={() => restart("Ambush", true)}>
+            {trial.cues ? "Clear cues" : "New cue take"}
+          </Button>
+          {trial.cues ? (
+            <>
+              {attacks.map((attack) => {
+                const cue = trial.cues?.[attack];
+                return (
+                  <Button
+                    key={attack}
+                    variant="outline"
+                    disabled={
+                      frame / fps + (attack === "Grab" ? 3.02 : 2.36) > duration ||
+                      (trial.arms !== "All" && trial.arms !== attack)
+                    }
+                    onClick={() => setTrial({ ...trial, cues: { ...trial.cues, [attack]: frame } })}
+                  >
+                    {attack} {cue !== undefined && (cue / fps).toFixed(2) + " s"}
+                  </Button>
+                );
+              })}
+              <span className="text-xs text-muted-foreground">
+                Set or move a cue at the playhead. Leave time for recovery.
+              </span>
+            </>
+          ) : (
+            <span className="text-xs text-muted-foreground">
+              Start with a still target and choose when each arm attacks.
+            </span>
+          )}
+        </div>
+      )}
       {error && <p role="alert">{error}</p>}
     </div>
   );

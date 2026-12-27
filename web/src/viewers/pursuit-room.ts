@@ -1,6 +1,6 @@
 import * as T from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import { posts, type Trial } from "./pursuit";
+import { mounts, posts, type Trial } from "./pursuit";
 import { makeRig } from "./pursuit-rig";
 
 function dispose(group: T.Object3D) {
@@ -14,7 +14,8 @@ function dispose(group: T.Object3D) {
   group.removeFromParent();
 }
 
-function chamber(chase: boolean) {
+function chamber(trial: Trial) {
+  const chase = trial.mode === "Chase";
   const group = new T.Group();
   const steel = new T.MeshStandardMaterial({ color: 0x304558, roughness: 0.56, metalness: 0.5 });
   const floor = new T.MeshStandardMaterial({ color: 0x182735, roughness: 0.92, metalness: 0.25 });
@@ -28,8 +29,8 @@ function chamber(chase: boolean) {
     group.add(mesh);
     return mesh;
   }
-  function hoop(r: number, y: number, x: number, mat: T.Material) {
-    const ring = part(new T.TorusGeometry(r, 0.018, 6, 64), mat, x, y, 0);
+  function hoop(r: number, y: number, x: number, mat: T.Material, z = 0) {
+    const ring = part(new T.TorusGeometry(r, 0.018, 6, 64), mat, x, y, z);
     ring.rotation.x = Math.PI / 2;
   }
   const w = chase ? 8 : 5,
@@ -65,14 +66,21 @@ function chamber(chase: boolean) {
       part(new T.CylinderGeometry(0.45, 0.45, 0.03, 24), dark, x, 3.11, 0);
       hoop(0.35, 3.13, x, light);
     }
-  const x = chase ? -6 : -3.4;
-  part(new T.CylinderGeometry(0.56, 0.72, 0.25, 16), steel, x, 0.1, 0);
-  part(new T.CylinderGeometry(0.43, 0.43, 0.02, 32), dark, x, 0.23, 0);
-  hoop(0.48, 0.235, x, amber);
-  hoop(0.88, 0.011, x, amber);
-  const glow = new T.PointLight(0xff5418, 2.6, 2);
-  glow.position.set(x, 0.55, 0);
-  group.add(glow);
+  const sockets =
+    trial.mode !== "Ambush"
+      ? [new T.Vector3(chase ? -6 : -3.4, 0, 0)]
+      : trial.arms === "All"
+        ? Object.values(mounts)
+        : [mounts[trial.arms]];
+  for (const { x, z } of sockets) {
+    part(new T.CylinderGeometry(0.56, 0.72, 0.25, 16), steel, x, 0.1, z);
+    part(new T.CylinderGeometry(0.43, 0.43, 0.02, 32), dark, x, 0.23, z);
+    hoop(0.48, 0.235, x, amber, z);
+    hoop(0.88, 0.011, x, amber, z);
+    const glow = new T.PointLight(0xff5418, 2.6, 2);
+    glow.position.set(x, 0.55, z);
+    group.add(glow);
+  }
   return group;
 }
 
@@ -117,6 +125,20 @@ export function room(canvas: HTMLCanvasElement) {
       controls.target.set(-0.45, 1.7, 0);
       camera.position.set(-3.5, 5.7, 7.25);
     }
+    if (previous?.mode === "Ambush") {
+      controls.target.set(0, 1.85, 0);
+      camera.position.set(0, 6.65, 9.85);
+      if (previous.arms === "Grab") {
+        controls.target.set(-0.9, 1.42, -0.5);
+        camera.position.set(2.7, 5.1, 5.9);
+      } else if (previous.arms === "Spike") {
+        controls.target.set(-0.82, 1.3, 0.75);
+        camera.position.set(0, 4.45, 8.45);
+      } else if (previous.arms === "Axe") {
+        controls.target.set(1.45, 2.15, 0.45);
+        camera.position.set(0.45, 4.3, 9);
+      }
+    }
     camera.position
       .sub(controls.target)
       .multiplyScalar(Math.max(1, 1.49 / camera.aspect))
@@ -152,10 +174,10 @@ export function room(canvas: HTMLCanvasElement) {
       );
     },
     draw(trial: Trial, path: T.Vector3[], frame: number) {
-      const changed = previous?.mode !== trial.mode;
+      const changed = previous?.mode !== trial.mode || previous?.arms !== trial.arms;
       if (changed) {
         if (stage) dispose(stage);
-        stage = chamber(trial.mode === "Chase");
+        stage = chamber(trial);
         scene.add(stage);
       }
       if (

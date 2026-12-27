@@ -16,6 +16,7 @@ import { makeRig } from "./pursuit-rig";
 
 const wrap: Trial = {
   mode: "Wrap",
+  arms: "All",
   shape: "Orb",
   turns: 2,
   radius: 0.8,
@@ -283,4 +284,80 @@ test("generate.target-room: a still target invites a tentative reach and a close
     expect(Math.hypot(tip.x - path[f].x, tip.z - path[f].z)).toBeGreaterThan(trial.radius + 0.1);
   }
   expect(gap(100)).toBeGreaterThan(gap(85) + 0.35);
+});
+
+test("generate.target-room: the grabbing arm snaps shut and carries the moving target while the others watch", () => {
+  const trial: Trial = { ...wrap, mode: "Ambush", curiosity: 1 };
+  const path = demo(trial.mode);
+  const { arms, pose, group } = makeRig(trial);
+  expect(arms).toHaveLength(3);
+  const names = arms.flatMap((arm) => arm.skeleton.bones.map((b) => b.name));
+  expect(new Set(names).size).toBe(3 * joints);
+  function at(frame: number) {
+    pose(path, frame);
+    group.updateMatrixWorld(true);
+    return arms.map((arm) => arm.skeleton.bones.map((b) => b.getWorldPosition(new Vector3())));
+  }
+  const start = at(54),
+    grip = at(70),
+    lifted = at(84);
+  expect(grip[0][144].distanceTo(start[0][144])).toBeGreaterThan(1);
+  expect(lifted[0][115].y - grip[0][115].y).toBeGreaterThan(0.8);
+  for (const i of [80, 103, 125, 144]) {
+    const local = grip[0][i].clone().sub(path[70]);
+    expect(local.length()).toBeCloseTo(trial.radius + 0.113, 2);
+    expect(lifted[0][i].clone().sub(path[84]).distanceTo(local)).toBeLessThan(0.001);
+  }
+  for (const k of [1, 2]) {
+    expect(grip[k][144].distanceTo(path[70])).toBeGreaterThan(trial.radius + 0.3);
+    expect(grip[k][144].distanceTo(start[k][144])).toBeGreaterThan(0.1);
+    expect(grip[k][0]).toEqual(start[k][0]);
+  }
+});
+
+test("generate.target-room: one tip pierces the far side, another grows a blade and cleaves", () => {
+  const trial: Trial = { ...wrap, mode: "Ambush", curiosity: 1 };
+  const path = demo(trial.mode);
+  const { arms, pose, group } = makeRig(trial);
+  const [, spike, axe] = arms;
+  const at = (frame: number) => {
+    pose(path, frame);
+    group.updateMatrixWorld(true);
+  };
+  const width = () =>
+    axe
+      .getVertexPosition(130 * 24, new Vector3())
+      .distanceTo(axe.getVertexPosition(130 * 24 + 12, new Vector3()));
+  at(138);
+  expect(spike.skeleton.bones[144].getWorldPosition(new Vector3()).x).toBeLessThan(-1);
+  at(146);
+  expect(spike.skeleton.bones[144].getWorldPosition(new Vector3()).x).toBeGreaterThan(
+    path[146].x + trial.radius + 1,
+  );
+  expect(spike.morphTargetInfluences).toEqual([1]);
+  expect(width()).toBeLessThan(0.2);
+  at(210);
+  const raised = axe.getVertexPosition(130 * 24 + 12, new Vector3());
+  expect(width()).toBeGreaterThan(1);
+  expect(spike.morphTargetInfluences).toEqual([0]);
+  at(220);
+  expect(raised.y - axe.getVertexPosition(130 * 24 + 12, new Vector3()).y).toBeGreaterThan(1.3);
+  at(258);
+  expect(width()).toBeLessThan(0.2);
+  const solo = makeRig({ ...trial, arms: "Axe" });
+  solo.pose(path, 210);
+  solo.group.updateMatrixWorld(true);
+  expect(solo.arms).toHaveLength(1);
+  expect(solo.arm.getVertexPosition(130 * 24 + 12, new Vector3())).toEqual(raised);
+});
+
+test("generate.target-room: overlapping cues change only their own arms and survive seeking", () => {
+  const trial: Trial = { ...wrap, mode: "Ambush", curiosity: 1, cues: { Spike: 30, Axe: 30 } };
+  const path = demo(trial.mode, true);
+  const idle = { ...trial, cues: {} };
+  expect(solve(trial, path, 54, "Spike").morph).toBe(1);
+  expect(solve(trial, path, 54, "Axe").morph).toBe(1);
+  expect(solve(trial, path, 54, "Grab")).toEqual(solve(idle, path, 54, "Grab"));
+  expect(solve(trial, path, 120, "Spike")).toEqual(solve(idle, path, 120, "Spike"));
+  expect(solve(trial, path, 29, "Axe")).toEqual(solve(idle, path, 29, "Axe"));
 });

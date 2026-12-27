@@ -1,7 +1,12 @@
 import { CatmullRomCurve3, CubicBezierCurve3, MathUtils, Vector3 } from "three";
 
+export const attacks = ["Grab", "Spike", "Axe"] as const;
+export type Attack = (typeof attacks)[number];
+
 export type Trial = {
-  mode: "Wrap" | "Chase" | "Track" | "Strike";
+  arms: "All" | Attack;
+  cues?: Partial<Record<Attack, number>>;
+  mode: "Wrap" | "Chase" | "Track" | "Strike" | "Ambush";
   shape: "Orb" | "Canister";
   radius: number;
   turns: number;
@@ -48,7 +53,7 @@ const flight = new CatmullRomCurve3(
   ].map(([x, y, z]) => new Vector3(x, y, z)),
 );
 
-export function demo(mode: Trial["mode"]) {
+export function demo(mode: Trial["mode"], manual = false) {
   return Array.from({ length: count + 1 }, (_, frame) => {
     const t = frame / fps;
     if (mode === "Chase") {
@@ -57,6 +62,16 @@ export function demo(mode: Trial["mode"]) {
       return p;
     }
     const phase = (2 * PI * t) / duration;
+    if (mode === "Ambush") {
+      if (manual) return new Vector3(0, 1.55, 0.48);
+      const lift = smoothstep(t, 2.92, 3.48) - smoothstep(t, 3.72, 4.12);
+      const dodge = smoothstep(t, 6.55, 7.35) - smoothstep(t, 10.6, 11.65);
+      return new Vector3(
+        -0.38 * lift + 0.4 * dodge,
+        1.55 + 0.86 * lift + 0.22 * dodge,
+        0.48 - 0.55 * lift,
+      );
+    }
     if (mode === "Track") {
       // Leave time for a second, closer look before the target darts away.
       const cross = smoothstep(t, 3.8, 5.1);
@@ -89,9 +104,11 @@ export function steer(
 ) {
   const chase = trial.mode === "Chase";
   const dest = new Vector3(
-    clamp(goal.x, chase ? -6.3 : -0.2, chase ? 6.3 : 2.8),
+    trial.mode === "Ambush"
+      ? clamp(goal.x, -1.1, 1.1)
+      : clamp(goal.x, chase ? -6.3 : -0.2, chase ? 6.3 : 2.8),
     goal.y,
-    clamp(goal.z, chase ? -3.5 : -1.65, chase ? 3.5 : 1.65),
+    clamp(goal.z, chase ? -3.5 : trial.mode === "Ambush" ? -0.5 : -1.65, chase ? 3.5 : 1.65),
   );
   for (let i = Math.max(1, frame); i < path.length; i++) {
     const prev = path[i - 1];
@@ -367,8 +384,15 @@ export function strikePose(frame: number, head: number) {
 
 // Replay the target's stops so dragging, seeking and baking agree. A sudden
 // movement interrupts the inspection, easing out of the current pose.
-function track(trial: Trial, path: Vector3[], frame: number) {
-  const root = new Vector3(-3.4, 0, 0);
+export const mounts = {
+  Grab: new Vector3(-2.6, 0, -2.85),
+  Spike: new Vector3(-4, 0, 2.23),
+  Axe: new Vector3(4, 0, 0.95),
+};
+
+function track(trial: Trial, path: Vector3[], frame: number, attack?: Attack) {
+  const root = attack ? mounts[attack] : new Vector3(-3.4, 0, 0);
+  const tempo = attack === "Spike" ? 0.63 : attack === "Axe" ? 1.43 : 1;
   const intent = new Vector3();
   const look = new Vector3();
   const response = 1 - Math.exp(-10 / fps);
@@ -377,7 +401,7 @@ function track(trial: Trial, path: Vector3[], frame: number) {
   for (let i = 0; i <= frame; i++) {
     const target = path[i];
     still = i && target.distanceTo(path[i - 1]) * fps <= 0.35 ? still + 1 : 0;
-    const t = (still / fps) % 5.5;
+    const t = ((still * tempo) / fps) % 5.5;
     const peek = smoothstep(t, 0.25, 1) - smoothstep(t, 1.32, 1.7);
     const lean = smoothstep(t, 1.95, 3.18) - smoothstep(t, 4, 5.35);
     const tilt = smoothstep(t, 1.45, 2.48) - smoothstep(t, 3, 4.85);
@@ -389,8 +413,14 @@ function track(trial: Trial, path: Vector3[], frame: number) {
     const side = new Vector3(-forward.z, 0, forward.x);
     const span = target.clone().sub(root).addScaledVector(forward, -trial.radius);
     const size = span.length();
-    const end = span.multiplyScalar(0.66 + look.x).addScaledVector(side, size * (0.07 + look.z));
+    const reach = attack ? 0.57 + 0.75 * look.x : 0.66 + look.x;
+    const end = span.multiplyScalar(reach).addScaledVector(side, size * (0.07 + look.z));
     end.y += size * (0.13 - 0.09 * trial.headWeight + look.y);
+    if (attack) {
+      const beat = (i * tempo) / fps;
+      end.y += (attack === "Spike" ? 0.14 : 0.85) + 0.23 * sin(beat * 2.6);
+      end.addScaledVector(side, 0.32 * sin(beat * 1.8));
+    }
     trail.push(end);
   }
   const tip = root
@@ -413,9 +443,13 @@ function track(trial: Trial, path: Vector3[], frame: number) {
     .addScaledVector(trail[frame], 0.5)
     .addScaledVector(targetLag(trail, frame, 0.55), 0.76 * trial.weight);
   arch.y += 1.75 - 0.6 * trial.weight;
-  arch.z -= 0.48;
-  const base = new Vector3(-3.4, 1.32, 0);
-  const shoulder = new Vector3(-3.4, 2.6, -0.45);
+  const bend = attack === "Grab" ? new Vector3(-1, 0, 0) : new Vector3(0, 0, -1);
+  arch.addScaledVector(bend, 0.48);
+  const base = root.clone().setY(1.32);
+  const shoulder = root
+    .clone()
+    .setY(attack === "Grab" ? 3.7 : 2.6)
+    .addScaledVector(bend, 0.45);
   const centers = Array.from({ length: joints }, (_, i) => {
     const u = i / (joints - 1),
       v = 1 - u;
@@ -457,7 +491,82 @@ function strike(trial: Trial, path: Vector3[], frame: number) {
   return sample(points, Infinity);
 }
 
-export function solve(trial: Trial, path: Vector3[], frame: number) {
+// Each arm keeps tracking through its own attack, so release blends back
+// to the current target instead of returning to a stale pose.
+function ambush(trial: Trial, path: Vector3[], frame: number, attack: Attack) {
+  const { centers } = track(trial, path, frame, attack);
+  const root = mounts[attack];
+  const target = path[frame];
+  const cue = trial.cues ?? { Grab: 54, Spike: 126, Axe: 192 };
+  const t = (frame - (cue[attack] ?? Infinity)) / fps;
+  const grab = attack === "Grab",
+    axe = attack === "Axe";
+  const finish = grab ? 2.38 : 1.72;
+  const blend = smoothstep(t, 0, grab ? 0.23 : 0.45) * (1 - smoothstep(t, finish, finish + 0.64));
+  const morph = grab ? 0 : smoothstep(t, 0.12, 0.56) * (1 - smoothstep(t, 1.56, 2.09));
+  if (blend > 0) {
+    let action;
+    if (grab) {
+      const grip = smoothstep(t, 0.22, 0.65) - smoothstep(t, 1.88, finish);
+      const coil = helix(trial, target, 1.22, -PI / 2);
+      const entry = coil(0);
+      const lead = new CubicBezierCurve3(
+        root,
+        root.clone().setY(Math.min(4.1, entry.y + 2.35)),
+        entry.clone().addScaledVector(coil(0.001).sub(entry).normalize(), -1.1),
+        entry,
+      ).getPoints(80);
+      action = wind(lead, coil, grip, 72, (length) => length);
+    } else {
+      const forward = target.clone().sub(root).setY(0).normalize();
+      const hit = axe
+        ? smoothstep(t, 0.91, 1.15) - smoothstep(t, 1.34, 1.89)
+        : smoothstep(t, 0.57, 0.78) - smoothstep(t, 1.12, 1.56);
+      const distance = target.clone().sub(root).dot(forward);
+      const pull = Math.min(distance * 0.39, 0.92 + trial.radius);
+      const end = target
+        .clone()
+        .addScaledVector(
+          forward,
+          axe ? -1.05 + 1.82 * hit : -pull + (trial.radius + 1.46 + pull) * hit,
+        );
+      end.y += axe ? trial.radius + 1.95 - 1.66 * hit : 0;
+      // A straight end gives the hardened edge a rigid spine during the swing.
+      const spine = forward
+        .clone()
+        .setY(axe ? 0.54 - 0.58 * hit : 0)
+        .normalize();
+      const run = end.clone().sub(root).dot(forward);
+      const start = end.clone().addScaledVector(spine, -Math.min(axe ? 1.44 : 1.12, run * 0.57));
+      const lead = new CubicBezierCurve3(
+        root,
+        root.clone().setY(axe ? 4.1 : Math.min(2.85, target.y + 0.52 * run)),
+        start.clone().addScaledVector(spine, -Math.min(0.85, run * 0.29)),
+        start,
+      ).getPoints(80);
+      action = sample([...lead, end], Infinity, { at: arcLength(lead), joint: 108 });
+    }
+    centers.forEach((point, i) => {
+      point.lerp(action.centers[i], blend);
+      // Swing around the left flank before feeding the tip into the coil.
+      if (grab) point.z -= 2.4 * blend * (1 - blend) * (i / (joints - 1)) ** 3;
+    });
+  }
+  return { centers, length: arcLength(centers), morph };
+}
+
+export function solve(
+  trial: Trial,
+  path: Vector3[],
+  frame: number,
+  attack?: Attack,
+): {
+  centers: Vector3[];
+  length: number;
+  morph?: number;
+} {
+  if (trial.mode === "Ambush")
+    return ambush(trial, path, frame, attack ?? (trial.arms === "All" ? "Grab" : trial.arms));
   if (trial.mode === "Track") return track(trial, path, frame);
   if (trial.mode === "Strike") return strike(trial, path, frame);
   return trial.mode === "Wrap" ? wrap(trial, path, frame) : chase(path, frame, trial);
