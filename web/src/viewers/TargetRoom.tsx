@@ -11,6 +11,8 @@ export default function TargetRoom() {
   const [trial, setTrial] = useState<Trial>({
     mode: "Wrap",
     arms: "All",
+    barbs: false,
+    flare: 0,
     shape: "Orb",
     radius: 0.8,
     turns: 2,
@@ -61,6 +63,8 @@ export default function TargetRoom() {
       "×";
   }, [path, frame, trial]);
 
+  const attackName = (name: string) => (trial.barbs && name === "Axe" ? "Barbs" : name);
+
   function restart(mode: Trial["mode"], manual = false) {
     setTrial({ ...trial, mode, arms: "All", cues: manual ? {} : undefined });
     setPath(demo(mode, manual));
@@ -85,7 +89,7 @@ export default function TargetRoom() {
       link.download =
         "Tendril-" +
         trial.mode +
-        (trial.mode === "Ambush" ? "-" + trial.arms : "") +
+        (trial.mode === "Ambush" ? "-" + attackName(trial.arms) : "") +
         "-" +
         trial.shape +
         ".glb";
@@ -255,19 +259,53 @@ export default function TargetRoom() {
           </div>
         )}
         {trial.mode === "Ambush" && (
-          <div className="w-56">
-            <Segments
-              label="Arms"
-              value={trial.arms}
-              items={(["All", ...attacks] as const).map((value) => ({ value, label: value }))}
-              onChange={(arms) => {
-                setTrial({ ...trial, arms });
-                if (trial.cues) return;
-                setFrame({ All: 0, Grab: 36, Spike: 110, Axe: 174 }[arms]);
-                setPlaying(true);
-              }}
-            />
-          </div>
+          <>
+            <div className="w-60">
+              <Segments
+                label="Arms"
+                value={trial.arms}
+                items={(["All", ...attacks] as const).map((value) => ({
+                  value,
+                  label: attackName(value),
+                }))}
+                onChange={(arms) => {
+                  setTrial({ ...trial, arms });
+                  if (trial.cues) return;
+                  setFrame({ All: 0, Grab: 36, Spike: 110, Axe: 174 }[arms]);
+                  setPlaying(true);
+                }}
+              />
+            </div>
+            <div className="w-32">
+              <Segments
+                label="Grab turns"
+                value={String(trial.turns)}
+                items={["1", "2", "3"].map((value) => ({ value, label: value }))}
+                onChange={(value) => setTrial({ ...trial, turns: Number(value) })}
+              />
+            </div>
+            <div className="w-36">
+              <span className="flex justify-between font-medium">
+                Spike flare <span className="tabular-nums">{Math.round(trial.flare * 100)}%</span>
+              </span>
+              <Slider
+                aria-label="Spike flare"
+                min={0}
+                max={1}
+                step={0.05}
+                value={[trial.flare]}
+                onValueChange={(v) => setTrial({ ...trial, flare: [v].flat()[0] })}
+              />
+            </div>
+            <div className="w-36">
+              <Segments
+                label="Right tip"
+                value={trial.barbs ? "Barbs" : "Axe"}
+                items={["Axe", "Barbs"].map((value) => ({ value, label: value }))}
+                onChange={(value) => setTrial({ ...trial, barbs: value === "Barbs" })}
+              />
+            </div>
+          </>
         )}
         {(trial.mode === "Strike" || trial.mode === "Track") && (
           <div className="w-36">
@@ -315,7 +353,7 @@ export default function TargetRoom() {
                     }
                     onClick={() => setTrial({ ...trial, cues: { ...trial.cues, [attack]: frame } })}
                   >
-                    {attack} {cue !== undefined && (cue / fps).toFixed(2) + " s"}
+                    {attackName(attack)} {cue !== undefined && (cue / fps).toFixed(2) + " s"}
                   </Button>
                 );
               })}

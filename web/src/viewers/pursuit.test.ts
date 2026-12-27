@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 import {
   demo,
   duration,
+  ensemble,
   fps,
   joints,
   posts,
@@ -17,6 +18,8 @@ import { makeRig } from "./pursuit-rig";
 const wrap: Trial = {
   mode: "Wrap",
   arms: "All",
+  barbs: false,
+  flare: 0,
   shape: "Orb",
   turns: 2,
   radius: 0.8,
@@ -334,12 +337,12 @@ test("generate.target-room: one tip pierces the far side, another grows a blade 
   expect(spike.skeleton.bones[144].getWorldPosition(new Vector3()).x).toBeGreaterThan(
     path[146].x + trial.radius + 1,
   );
-  expect(spike.morphTargetInfluences).toEqual([1]);
+  expect(spike.morphTargetInfluences).toEqual([1, 0]);
   expect(width()).toBeLessThan(0.2);
   at(210);
   const raised = axe.getVertexPosition(130 * 24 + 12, new Vector3());
   expect(width()).toBeGreaterThan(1);
-  expect(spike.morphTargetInfluences).toEqual([0]);
+  expect(spike.morphTargetInfluences).toEqual([0, 0]);
   at(220);
   expect(raised.y - axe.getVertexPosition(130 * 24 + 12, new Vector3()).y).toBeGreaterThan(1.3);
   at(258);
@@ -360,4 +363,84 @@ test("generate.target-room: overlapping cues change only their own arms and surv
   expect(solve(trial, path, 54, "Grab")).toEqual(solve(idle, path, 54, "Grab"));
   expect(solve(trial, path, 120, "Spike")).toEqual(solve(idle, path, 120, "Spike"));
   expect(solve(trial, path, 29, "Axe")).toEqual(solve(idle, path, 29, "Axe"));
+});
+
+test("generate.target-room: simultaneous arms steer clear while the grip stays pinned", () => {
+  const trial: Trial = {
+    ...wrap,
+    mode: "Ambush",
+    cues: { Grab: 36, Spike: 36, Axe: 36 },
+    curiosity: 1,
+  };
+  const path = demo("Ambush", true);
+  for (const flare of [0, 1]) {
+    trial.flare = flare;
+    if (flare) steer(trial, path, 1, new Vector3(-1.1, 1.25, 1.65));
+    steer(trial, path, 1, new Vector3(0, 1.25, 0), true);
+    let clearance = Infinity,
+      floor = Infinity;
+    for (let frame = 36; frame <= 110; frame++) {
+      const { Grab, Spike, Axe } = ensemble(trial, path, frame);
+      for (const point of Spike.centers.slice(36)) floor = Math.min(floor, point.y);
+      for (const [fixed, moving] of [
+        [Grab, Spike],
+        [Grab, Axe],
+        [Spike, Axe],
+      ]) {
+        for (let i = 0; i < joints; i += 2)
+          for (let j = 0; j < joints; j += 2) {
+            clearance = Math.min(clearance, fixed.centers[i].distanceTo(moving.centers[j]));
+          }
+      }
+    }
+    expect(clearance).toBeGreaterThan(0.25 + flare * 0.1);
+    expect(floor).toBeGreaterThan(0.2);
+    const { Grab } = ensemble(trial, path, 64);
+    expect(Grab.centers[144]).toEqual(solve({ ...trial, arms: "Grab" }, path, 64).centers[144]);
+  }
+});
+
+test("generate.target-room: grab accelerates into the requested number of turns", () => {
+  const path = demo("Ambush", true);
+  for (const turns of [1, 2, 3]) {
+    const trial: Trial = { ...wrap, mode: "Ambush", arms: "Grab", turns };
+    const tip = (frame: number) => solve(trial, path, frame).centers[144];
+    expect(tip(66).y - tip(63).y).toBeGreaterThan(2 * (tip(62).y - tip(59).y));
+    const grip = solve(trial, path, 70).centers.slice(144 - (60 + 12 * turns));
+    const angles = grip.map((p) => Math.atan2(p.x - path[70].x, p.z - path[70].z));
+    let angle = 0;
+    for (let i = 1; i < angles.length; i++)
+      angle += MathUtils.euclideanModulo(angles[i] - angles[i - 1], 2 * Math.PI);
+    expect(angle / (2 * Math.PI)).toBeCloseTo(turns, 2);
+  }
+});
+
+test("generate.target-room: spike flare blends and five separate barbs replace the blade", () => {
+  const trial: Trial = { ...wrap, mode: "Ambush" };
+  const path = demo(trial.mode);
+  const { arms, pose, group } = makeRig(trial);
+  const [, spike, axe] = arms;
+  const width = (arm: typeof spike, i: number) =>
+    arm
+      .getVertexPosition(i * 24, new Vector3())
+      .distanceTo(arm.getVertexPosition(i * 24 + 12, new Vector3()));
+  pose(path, 146);
+  group.updateMatrixWorld(true);
+  const needle = width(spike, 116);
+  pose(path, 146, { ...trial, flare: 0.5 });
+  expect(spike.morphTargetInfluences).toEqual([0.5, 0.5]);
+  const mid = width(spike, 116);
+  pose(path, 146, { ...trial, flare: 1 });
+  expect(width(spike, 116)).toBeGreaterThan(2 * needle);
+  expect(mid).toBeCloseTo((needle + width(spike, 116)) / 2);
+  pose(path, 210, { ...trial, barbs: true });
+  group.updateMatrixWorld(true);
+  expect(axe.morphTargetInfluences).toEqual([0, 1]);
+  for (let i = 112; i <= 140; i += 7)
+    expect(width(axe, i)).toBeGreaterThan(width(axe, i - 3) + 0.25);
+  const height = (frame: number, headWeight: number) =>
+    solve({ ...trial, arms: "Axe", headWeight }, path, frame).centers[144].y;
+  expect(height(216, 1)).toBeGreaterThan(height(216, 0) + 0.3);
+  expect(height(220, 1)).toBeLessThan(height(220, 0));
+  expect(height(222, 1)).toBeGreaterThan(height(220, 1));
 });

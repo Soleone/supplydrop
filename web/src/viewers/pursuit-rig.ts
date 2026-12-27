@@ -22,6 +22,7 @@ import {
 } from "three";
 import {
   attacks,
+  ensemble,
   type Attack,
   duration,
   fps,
@@ -63,7 +64,7 @@ function muscles(g: BufferGeometry, striking: boolean) {
 
 // Reshape the existing last 36 rings, including their normals. No prop
 // is attached or swapped at the moment the arm changes shape.
-function edge(g: BufferGeometry, attack: "Spike" | "Axe") {
+function edge(g: BufferGeometry, attack: "Spike" | "Flare" | "Axe" | "Barbs") {
   const positions = g.getAttribute("position");
   const blade = positions.clone();
   const colors = g.getAttribute("color");
@@ -75,8 +76,11 @@ function edge(g: BufferGeometry, attack: "Spike" | "Axe") {
       const a = (j * Math.PI) / 12;
       const x = Math.cos(a),
         z = Math.sin(a);
-      if (attack === "Spike") {
-        const width = 0.22 * (1 - t ** 1.6) * (0.72 + 0.28 * Math.abs(Math.cos(2 * a)));
+      if (attack === "Spike" || attack === "Flare") {
+        const width =
+          (attack === "Spike" ? 0.084 : 0.22) *
+          (1 - t ** 1.6) *
+          (0.72 + 0.28 * Math.abs(Math.cos(2 * a)));
         blade.setXYZ(
           k,
           MathUtils.lerp(positions.getX(k), x * width, fade),
@@ -86,18 +90,37 @@ function edge(g: BufferGeometry, attack: "Spike" | "Axe") {
       } else {
         // Flare one side into a crescent with a concave heel and a fine bevel.
         const arc = Math.max(0, 1 - ((t - 0.61) / 0.39) ** 2);
-        const beard = 0.98 * arc ** 0.3;
+        // Five teeth share a low spine. Use integer ring positions so each
+        // tooth has a single sharp summit even at the lowest resolution.
+        const tooth = Math.max(0, 1 - Math.abs(((i - 108) % 7) - 4) / 3.5);
+        const barbs = 0.11 + tooth ** 1.65 * (0.62 + 0.36 * Math.sin(t * Math.PI));
+        const beard = attack === "Barbs" ? barbs * fade : 0.98 * arc ** 0.3;
         const back = 0.14 * Math.sin(Math.PI * t) + 0.18 * Math.exp(-(((t - 0.56) / 0.09) ** 2));
         const f = (1 - x) / 2;
         blade.setXYZ(
           k,
           positions.getX(k) + back * (1 - f) - beard * f,
           positions.getY(k) +
-            f * f * MathUtils.smoothstep(t, 0.22, 0.48) * (t - 0.61) * (t < 0.61 ? 0.48 : 1.38),
+            (attack === "Barbs"
+              ? f * beard * 0.16
+              : f *
+                f *
+                MathUtils.smoothstep(t, 0.22, 0.48) *
+                (t - 0.61) *
+                (t < 0.61 ? 0.48 : 1.38)),
           z * (0.058 + 0.065 * arc) * (1 - 0.76 * f) * (1 - MathUtils.smoothstep(t, 0.9, 1)),
         );
       }
-      if (t > 0.19 && (attack === "Axe" ? x < -0.94 : j % 6 === 0)) colors.setXYZ(k, 1, 0.76, 0.37);
+      // Fade the repeating body markings into continuous bands across the
+      // bevel. The palette follows the surface in exported GLBs too.
+      if (attack === "Axe" || attack === "Spike") {
+        const rim = attack === "Axe" ? -x : Math.abs(Math.cos(2 * a));
+        const color = new Color(0x290d24)
+          .lerp(new Color(0xb7213b), 0.55 + 0.38 * z * z)
+          .lerp(new Color(0xffb766), MathUtils.smoothstep(rim, 0.84, 1));
+        const c = new Color().fromBufferAttribute(colors, k).lerp(color, fade);
+        colors.setXYZ(k, c.r, c.g, c.b);
+      }
     }
   }
   const shaped = new BufferGeometry();
@@ -118,7 +141,7 @@ function edge(g: BufferGeometry, attack: "Spike" | "Axe") {
         attr.getZ(i) - base.getZ(i),
       );
     attr.name = attack;
-    g.morphAttributes[name] = [attr];
+    (g.morphAttributes[name] ??= []).push(attr);
   }
   g.morphTargetsRelative = true;
 }
@@ -201,7 +224,10 @@ function skin(mode: Trial["mode"], attack?: Attack) {
   g.setAttribute("skinWeight", new Float32BufferAttribute(weights, 4));
   g.setIndex(faces);
   g.computeVertexNormals();
-  if (attack && attack !== "Grab") edge(g, attack);
+  if (attack && attack !== "Grab") {
+    edge(g, attack);
+    edge(g, attack === "Axe" ? "Barbs" : "Flare");
+  }
   if (aimed) muscles(g, mode === "Strike");
   const mesh = new SkinnedMesh(
     g,
@@ -260,11 +286,23 @@ function makeArm(trial: Trial, attack?: Attack) {
     prior = new Vector3(),
     rotation = new Quaternion(),
     inverse = new Quaternion();
-  function pose(path: Vector3[], frame: number, settings = trial) {
-    const { centers, length, morph = 0 } = solve(settings, path, frame, attack);
+  function pose(
+    path: Vector3[],
+    frame: number,
+    settings: Trial,
+    poses?: ReturnType<typeof ensemble>,
+  ) {
+    const {
+      centers,
+      length,
+      morph = 0,
+    } = poses && attack ? poses[attack] : solve(settings, path, frame, attack);
     const weights = arm.morphTargetInfluences;
-    if (weights && attack) weights[0] = morph;
-    else if (weights) {
+    if (weights && attack) {
+      const mix = attack === "Spike" ? settings.flare : Number(settings.barbs);
+      weights[0] = morph * (1 - mix);
+      weights[1] = morph * mix;
+    } else if (weights) {
       weights[0] = settings.bulbousTip ? 0.7 : 0;
       if (settings.mode === "Strike") {
         const { tension, impact, travel, pulse } = strikePose(frame, settings.headWeight);
@@ -308,7 +346,8 @@ export function makeRig(trial: Trial) {
   group.add(...arms, target);
   function pose(path: Vector3[], frame: number, settings = trial) {
     target.position.copy(path[frame]);
-    return Math.max(...parts.map((part) => part.pose(path, frame, settings)));
+    const poses = parts.length > 1 ? ensemble(settings, path, frame) : undefined;
+    return Math.max(...parts.map((part) => part.pose(path, frame, settings, poses)));
   }
   return { group, arms, arm: arms[0], target, pose };
 }

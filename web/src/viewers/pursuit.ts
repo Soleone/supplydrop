@@ -5,6 +5,8 @@ export type Attack = (typeof attacks)[number];
 
 export type Trial = {
   arms: "All" | Attack;
+  barbs: boolean;
+  flare: number;
   cues?: Partial<Record<Attack, number>>;
   mode: "Wrap" | "Chase" | "Track" | "Strike" | "Ambush";
   shape: "Orb" | "Canister";
@@ -305,9 +307,9 @@ function clearObstacles(centers: Vector3[], target: Vector3, trial: Trial) {
   }
 }
 
-function helix({ shape, radius }: Trial, target: Vector3, turns: number, start: number) {
+function helix({ shape, radius, mode }: Trial, target: Vector3, turns: number, start: number) {
   const orb = shape === "Orb";
-  const height = orb ? radius * 0.63 : 0.74;
+  const height = mode === "Ambush" ? Math.max(0.37, radius * 0.52) : orb ? radius * 0.63 : 0.74;
   // Wind in the object's local coordinates. During the lift every contact
   // stays on the same latitude and longitude even if the target changes course.
   return (u: number) => {
@@ -507,8 +509,10 @@ function ambush(trial: Trial, path: Vector3[], frame: number, attack: Attack) {
   if (blend > 0) {
     let action;
     if (grab) {
-      const grip = smoothstep(t, 0.22, 0.65) - smoothstep(t, 1.88, finish);
-      const coil = helix(trial, target, 1.22, -PI / 2);
+      // Bite slowly on the first flank, then accelerate through the last turn.
+      const close = clamp((t - 0.2) / 0.46, 0, 1);
+      const grip = close ** 3 * (4 - 3 * close) - smoothstep(t, 1.88, finish);
+      const coil = helix(trial, target, trial.turns, -PI / 2);
       const entry = coil(0);
       const lead = new CubicBezierCurve3(
         root,
@@ -516,11 +520,18 @@ function ambush(trial: Trial, path: Vector3[], frame: number, attack: Attack) {
         entry.clone().addScaledVector(coil(0.001).sub(entry).normalize(), -1.1),
         entry,
       ).getPoints(80);
-      action = wind(lead, coil, grip, 72, (length) => length);
+      action = wind(lead, coil, grip, 60 + 12 * trial.turns, (length) => length);
     } else {
       const forward = target.clone().sub(root).setY(0).normalize();
+      // Accelerate the edge into the cut. The shoulder follows through while
+      // the blade sticks, then the arm hauls it free against its weight.
+      const mass = trial.headWeight;
+      const load = smoothstep(t, 0.38, 0.85);
+      const drop = clamp((t - 0.78 - 0.1 * mass) / (0.35 - 0.1 * mass), 0, 1);
+      const rebound = smoothstep(t, 1.13, 1.23) - smoothstep(t, 1.23, 1.35);
+      const impact = smoothstep(t, 1.06, 1.21) - smoothstep(t, 1.24, 1.56);
       const hit = axe
-        ? smoothstep(t, 0.91, 1.15) - smoothstep(t, 1.34, 1.89)
+        ? drop ** (1.6 + mass) - smoothstep(t, 1.34 + 0.17 * mass, 2.1) - 0.065 * rebound
         : smoothstep(t, 0.57, 0.78) - smoothstep(t, 1.12, 1.56);
       const distance = target.clone().sub(root).dot(forward);
       const pull = Math.min(distance * 0.39, 0.92 + trial.radius);
@@ -528,19 +539,28 @@ function ambush(trial: Trial, path: Vector3[], frame: number, attack: Attack) {
         .clone()
         .addScaledVector(
           forward,
-          axe ? -1.05 + 1.82 * hit : -pull + (trial.radius + 1.46 + pull) * hit,
+          axe ? -0.84 - 0.44 * load + 2.04 * hit : -pull + (trial.radius + 1.46 + pull) * hit,
         );
-      end.y += axe ? trial.radius + 1.95 - 1.66 * hit : 0;
+      if (axe) {
+        end.y += trial.radius + 1.55 + 0.61 * load - 1.86 * hit - 0.18 * mass * impact;
+        end.addScaledVector(new Vector3(-forward.z, 0, forward.x), 0.55 * (load - hit));
+      }
       // A straight end gives the hardened edge a rigid spine during the swing.
       const spine = forward
         .clone()
-        .setY(axe ? 0.54 - 0.58 * hit : 0)
+        .setY(axe ? 0.27 + 0.64 * load - 1.1 * hit + 0.16 * impact : 0)
         .normalize();
       const run = end.clone().sub(root).dot(forward);
       const start = end.clone().addScaledVector(spine, -Math.min(axe ? 1.44 : 1.12, run * 0.57));
       const lead = new CubicBezierCurve3(
         root,
-        root.clone().setY(axe ? 4.1 : Math.min(2.85, target.y + 0.52 * run)),
+        root
+          .clone()
+          .setY(
+            axe
+              ? 3.8 + 0.74 * load - (0.72 + 0.95 * mass) * impact
+              : Math.min(2.85, target.y + 0.52 * run),
+          ),
         start.clone().addScaledVector(spine, -Math.min(0.85, run * 0.29)),
         start,
       ).getPoints(80);
@@ -555,6 +575,52 @@ function ambush(trial: Trial, path: Vector3[], frame: number, attack: Attack) {
   return { centers, length: arcLength(centers), morph };
 }
 
+// Keep the grip pinned. Yield with the whole front of the thrust or swing
+// instead of pushing individual rings through their neighbours. Reserve the
+// blade's full cutting depth, even where its centreline clears another arm.
+function separate(
+  moving: Vector3[],
+  fixed: Vector3[],
+  direction: number,
+  blade: number,
+  width: number,
+) {
+  let shift = 0;
+  for (let i = 36; i < joints; i += 2) {
+    const a = moving[i];
+    const edge = i >= 108 ? blade : 0;
+    const reach = width + edge * 0.58;
+    for (let j = 0; j < joints; j += 2) {
+      const b = fixed[j];
+      const d2 = (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
+      if (d2 > (reach + 0.42) ** 2) continue;
+      const need = width + edge * 1.02 - direction * (a.y - b.y);
+      if (need > 0)
+        shift = Math.max(
+          shift,
+          (need * (1 - smoothstep(Math.sqrt(d2), reach, reach + 0.42))) / smoothstep(i, 12, 76),
+        );
+    }
+  }
+  if (shift > 0)
+    moving.forEach((p, i) => {
+      if (i >= 12) p.y = Math.max(0.27, p.y + direction * shift * smoothstep(i, 12, 76));
+    });
+}
+
+export function ensemble(trial: Trial, path: Vector3[], frame: number) {
+  const grab = ambush(trial, path, frame, "Grab");
+  const spike = ambush(trial, path, frame, "Spike");
+  const axe = ambush(trial, path, frame, "Axe");
+  const width = 0.29 + trial.flare * 0.12;
+  separate(spike.centers, grab.centers, -1, 0, width);
+  separate(axe.centers, grab.centers, 1, axe.morph, 0.29);
+  separate(axe.centers, spike.centers, 1, axe.morph, width);
+  spike.length = arcLength(spike.centers);
+  axe.length = arcLength(axe.centers);
+  return { Grab: grab, Spike: spike, Axe: axe };
+}
+
 export function solve(
   trial: Trial,
   path: Vector3[],
@@ -566,7 +632,9 @@ export function solve(
   morph?: number;
 } {
   if (trial.mode === "Ambush")
-    return ambush(trial, path, frame, attack ?? (trial.arms === "All" ? "Grab" : trial.arms));
+    return trial.arms === "All"
+      ? ensemble(trial, path, frame)[attack ?? "Grab"]
+      : ambush(trial, path, frame, trial.arms);
   if (trial.mode === "Track") return track(trial, path, frame);
   if (trial.mode === "Strike") return strike(trial, path, frame);
   return trial.mode === "Wrap" ? wrap(trial, path, frame) : chase(path, frame, trial);
