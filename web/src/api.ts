@@ -239,6 +239,8 @@ export const discardGeneration = (id: string) =>
   });
 export const stopGeneration = (id: string) => api<{ stopping: true }>("/api/generate/stop", { id });
 export type MeshKind = "prop" | "character" | "creature";
+export type DraftKind = MeshKind | "image";
+export type ImageAspect = "square" | "portrait" | "landscape";
 export type MeshQuality = "draft" | "standard";
 export type HumanAssembly = "freeform" | "metahuman-garment";
 /** The one model in memory, and the jobs that wait for theirs. */
@@ -278,7 +280,7 @@ export type MeshJob = Omit<GenerationJob, "results" | keyof GenerationInput> & {
   action: string;
   /** How many takes of a motion it makes. */
   takes?: number;
-  kind: MeshKind;
+  kind: DraftKind;
   prompt: string;
   pack?: string;
   triangles?: number;
@@ -296,8 +298,11 @@ export type Glow = { strength: number; colors?: string[] };
 export const draftSteps = ["image", "cutout", "mesh", "finish"] as const;
 export type DraftStep = (typeof draftSteps)[number];
 /** A language model makes the game mesh right away. */
-export const stepsOf = ({ settings }: Pick<Draft, "settings">): readonly DraftStep[] =>
-  settings.llm ? ["finish"] : draftSteps;
+export const stepsOf = ({
+  kind,
+  settings,
+}: Pick<Draft, "kind" | "settings">): readonly DraftStep[] =>
+  kind === "image" ? ["image"] : settings.llm ? ["finish"] : draftSteps;
 export type MetahumanPreviewView =
   | "full_front"
   | "full_34"
@@ -397,6 +402,7 @@ export type Pivot = "stands" | "hangs" | "wall" | "door" | "lid";
 type DraftSettings = {
   imageModel: string;
   takes: number;
+  aspect?: ImageAspect;
   meshModel: string;
   quality: MeshQuality;
   triangles: number;
@@ -431,7 +437,7 @@ type DraftSettings = {
 type SkinOf = { master: string; name: string; prompt: string; pack: string };
 export type Draft = {
   id: string;
-  kind: MeshKind;
+  kind: DraftKind;
   /** Set on a skin. Its prompt is only the look then. */
   skinOf?: SkinOf;
   prompt: string;
@@ -493,7 +499,7 @@ export const changeModel = (action: ModelAction, id: string) =>
   api<Pick<MeshSnapshot, "models">>("/api/models", { action, id });
 type DraftChanges = Partial<DraftSettings> & Partial<Pick<Draft, "prompt" | "style" | "size">>;
 type NewDraft = DraftChanges & {
-  kind: MeshKind;
+  kind: DraftKind;
   /** A PNG to use as the picture. */
   imageData?: string;
   /** A PNG to look at while drawing the picture or writing the code. */
@@ -658,13 +664,13 @@ export type MeshSnapshot = {
   partPlaces: Record<string, string[]>;
 };
 
-// Generated meshes, motions and sounds are folder files Unreal can import.
+// Generated meshes, motions, textures and sounds are folder files Unreal can import.
 /** What an Unreal plugin has comes with the plugin, so it can't be copied by itself. */
 export const canAddToProject = (asset: Pick<Asset, "kind" | "metadata">) =>
   !asset.metadata.plugin &&
   (typeof asset.metadata.file !== "string" ||
     masterLimits(asset) !== null ||
-    (["animation", "sound"].includes(asset.kind) && Boolean(asset.metadata.generated)));
+    (["animation", "sound", "texture"].includes(asset.kind) && Boolean(asset.metadata.generated)));
 
 export function masterLimits(asset: Pick<Asset, "kind" | "metadata">) {
   const meta = asset.metadata.generated as { kind?: string } | undefined;
@@ -719,6 +725,15 @@ export function generatedSound(asset: Asset): GeneratedSound | null {
   return { prompt: meta.prompt, duration: meta.duration, seed: meta.seed };
 }
 
+export const generatedImage = (asset: Pick<Asset, "kind" | "metadata">) => {
+  const meta = asset.metadata.generated as
+    | { kind?: string; prompt?: string; imageSeed?: number; aspect?: ImageAspect }
+    | undefined;
+  return asset.kind === "texture" && meta?.kind === "image" && typeof meta.prompt === "string"
+    ? { prompt: meta.prompt, seed: meta.imageSeed, aspect: meta.aspect }
+    : null;
+};
+
 export const generatedMotion = (asset: Pick<Asset, "kind" | "metadata">) =>
   asset.kind === "animation"
     ? ((asset.metadata.generated as { prompt: string; seed: number } | undefined) ?? null)
@@ -726,7 +741,7 @@ export const generatedMotion = (asset: Pick<Asset, "kind" | "metadata">) =>
 
 /** What is saved with a generated mesh about how it was made. */
 export type GeneratedMesh = {
-  kind: MeshKind;
+  kind: DraftKind;
   prompt: string;
   skinOf?: SkinOf & { look: string };
   master?: { id: string };

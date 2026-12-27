@@ -7,14 +7,14 @@ import { pivots, validSize } from './checks.js';
 import { meshSizeCm } from './mesh-size.js';
 import { triangleLimits } from './mesh-master.js';
 import { assetRequest, llmOf } from './llm-builder.js';
-import { creatureParts, defaultStyle, isGarment } from './openai-images.js';
+import { creatureParts, defaultStyle, imageAspects, isGarment } from './openai-images.js';
 import { approvedDirection } from './direction.js';
 
 // An asset on its way to a pack is a folder: draft.json and every take of every step. Each take names the take it was
 // made from, so picking an earlier one brings back what was already made from it, and only the rest runs again.
 export const steps = ['image', 'cutout', 'mesh', 'finish'];
 // A language model that writes Blender code makes the game mesh right away.
-export const stepsFor = ({ settings }) => settings.llm ? ['finish'] : steps;
+export const stepsFor = ({ kind, settings }) => kind === 'image' ? ['image'] : settings.llm ? ['finish'] : steps;
 // These two need someone's eye. The others follow from them.
 const stops = ['image', 'mesh'];
 const referenceName = 'reference.png';
@@ -58,7 +58,8 @@ const bodyOf = ({ id, headOf }) => headOf ?? id;
 export const oneHeaded = ['spider', 'scorpion', 'crab', 'ant', 'beetle', 'wasp', 'dragonfly', 'moth', ...halfHuman];
 // The bodies whose skeleton and first animations come from the Khronos Fox, so they carry its credit.
 export const foxBodies = ['legs', 'hanging', 'heavy', 'griffin', 'pegasus', 'dragon', 'triceratops', 'stegosaurus', 'ankylosaurus', 'sauropod', 'hydra', 'centaur'];
-export const medium = { prop: 'Prop', character: 'Character', creature: 'Creature' };
+export const medium = { prop: 'Prop', character: 'Character', creature: 'Creature', image: 'Image' };
+export { imageAspects };
 
 // What an asset has to show: its description, what was changed about the picture it is built from, and what the user
 // wanted fixed in its earlier meshes.
@@ -83,6 +84,17 @@ function checked(draft) {
   oneOf('a kind', kind, Object.keys(medium));
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000) throw new Error('Enter a description of 1 to 2000 characters');
   if (typeof draft.style !== 'string' || draft.style.length > 500) throw new Error('Enter a style of up to 500 characters');
+  if (kind === 'image') {
+    if (draft.skinOf) throw new Error('Only meshes can have skins');
+    if (settings.llm) throw new Error('Images are drawn with an image model, not built with a language model');
+    oneOf('an image model', settings.imageModel, Object.keys(imageModels));
+    if (draft.reference && settings.imageModel !== 'openai') throw new Error('Only OpenAI can draw from a reference picture');
+    const { most } = imageModels[settings.imageModel];
+    if (!Number.isInteger(settings.takes) || settings.takes < 1 || settings.takes > most) throw new Error(`Choose 1 to ${most} pictures`);
+    oneOf('an aspect ratio', settings.aspect ?? 'square', imageAspects);
+    return draft;
+  }
+  if (settings.aspect !== undefined) throw new Error('Only images have an aspect ratio');
   if (size != null && !validSize(size)) throw new Error('Choose a size of up to 100 meters, or none to have it estimated');
   const [least, limit] = triangleLimits[kind];
   if (!Number.isInteger(settings.triangles) || settings.triangles < least || settings.triangles > limit) throw new Error(`Choose ${least} to ${limit} triangles`);
@@ -136,7 +148,7 @@ function redirected({ direction, prompt: before }, prompt) {
   return { ...direction, raw: prompt, effective: prompt.trim() + direction.effective.slice(old.length) };
 }
 
-function withChanges(draft, { prompt, style, size, imageModel, takes, meshModel, quality, triangles, glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm }) {
+function withChanges(draft, { prompt, style, size, imageModel, takes, aspect, meshModel, quality, triangles, glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm }) {
   if (llm && draft.takes.image.length) throw new Error('This asset is built from its picture. Make a new one to build with a language model');
   const given = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
   // Another painter starts at its own number of pictures.
@@ -146,7 +158,7 @@ function withChanges(draft, { prompt, style, size, imageModel, takes, meshModel,
   }
   if (parts && draft.takes.image.length && !sameParts(parts, draft.settings.parts)) throw new Error('Its picture was drawn with other parts. Make a new creature with these');
   return checked({ ...draft, ...given({ prompt, style: typeof style === 'string' ? style.trim() : style, size }), direction: redirected(draft, prompt),
-    settings: { ...draft.settings, ...given({ imageModel, takes, meshModel, quality, triangles, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm,
+    settings: { ...draft.settings, ...given({ imageModel, takes, aspect, meshModel, quality, triangles, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm,
       glow: glow && { strength: glow.strength, colors: glow.colors } }) } });
 }
 
@@ -261,7 +273,7 @@ export function draftStore(root) {
         else if (changed?.border) scale = (scale ?? 1) * (1 + 2 * changed.border);
       }
       // Each picture is kept as soon as it is there, so it can be looked at while the next one is drawn. The first is picked.
-      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: redone ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
+      await draw({ kind: draft.kind, style: draft.style, aspect: draft.settings.aspect, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: redone ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
         const id = randomUUID();
         writeFileSync(join(dir, 'image', `${id}.png`), bytes);
         const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed,
@@ -464,8 +476,11 @@ export function draftStore(root) {
       const { kind } = input;
       if (!uuid.test(id) || existsSync(join(root, id))) throw new Error('Choose a new id');
       const approved = supplied || skinOf ? undefined : approvedDirection(medium[kind], input.prompt, direction);
+      const settings = kind === 'image'
+        ? { imageModel: 'openai', takes: imageModels.openai.takes, aspect: 'square' }
+        : { imageModel: 'openai', takes: imageModels.openai.takes, meshModel: 'trellis2', quality: 'standard', match: true, back: kind === 'character', triangles: triangleLimits[kind]?.[0] * (input.quality === 'draft' ? 1 : 2), ...(kind === 'creature' && !input.llm && { build: 'wolf' }) };
       const draft = withChanges({ id, kind, skinOf, ...(reference && { reference: true }), ...(approved && { direction: approved }), createdAt: Date.now(), style: lastStyle(),
-        settings: { imageModel: 'openai', takes: imageModels.openai.takes, meshModel: 'trellis2', quality: 'standard', match: true, back: kind === 'character', triangles: triangleLimits[kind]?.[0] * (input.quality === 'draft' ? 1 : 2), ...(kind === 'creature' && !input.llm && { build: 'wolf' }) },
+        settings,
         takes: { image: [], cutout: [], mesh: [], finish: [] }, pick: { image: null, cutout: null, mesh: null, finish: null }, saved: [] }, input);
       const dir = join(root, draft.id);
       mkdirSync(join(dir, 'image'), { recursive: true });

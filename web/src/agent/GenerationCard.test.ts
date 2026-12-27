@@ -73,3 +73,21 @@ test("agent.generate: a creature keeps the body the agent chose", async () => {
     expect.objectContaining({ kind: "creature", build: "bear", triangles: 40000 }),
   );
 });
+
+test("agent.generate: an image proposal starts an image draft with its aspect ratio", async () => {
+  await startProposal(
+    { type: "image", prompt: "Wanted poster for a goblin", aspect: "portrait" },
+    library,
+    state,
+  );
+  expect(sent).toHaveBeenLastCalledWith(
+    "/api/drafts",
+    expect.objectContaining({
+      action: "new",
+      kind: "image",
+      prompt: "Wanted poster for a goblin",
+      aspect: "portrait",
+      imageModel: "flux3",
+    }),
+  );
+});

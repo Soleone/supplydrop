@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type Asset, type GenerationInput, type MeshKind, SHOWCASE } from "@/api";
+import { type Asset, type DraftKind, type GenerationInput, SHOWCASE } from "@/api";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DirectionBar } from "@/DirectionBar";
 import type { Brief, Layer, Library } from "@/direction";
@@ -11,7 +11,7 @@ import type { useMeshJobs } from "@/mesh-jobs";
 import type { useSoundJobs } from "@/sound-jobs";
 
 export type GeneratePlace = {
-  tab: "prop" | "character" | "creature" | "motion" | "sound";
+  tab: "prop" | "character" | "creature" | "image" | "motion" | "sound";
   /** An asset or motion in progress that is open. */
   asset?: string;
   motion?: string;
@@ -54,7 +54,7 @@ export function Generate({
 }) {
   const { tab, asset } = place;
   // Motion and Sound keep the last mesh form mounted.
-  const [kind, setKind] = useState<MeshKind>("prop");
+  const [kind, setKind] = useState<DraftKind>("prop");
   if (tab !== "motion" && tab !== "sound" && tab !== kind) setKind(tab);
   const showingAsset = Boolean(asset && tab === kind);
   return (
@@ -71,6 +71,7 @@ export function Generate({
             <TabsTrigger value="creature">Creature</TabsTrigger>
             {!SHOWCASE && (
               <>
+                <TabsTrigger value="image">Image</TabsTrigger>
                 <TabsTrigger value="motion">Motion</TabsTrigger>
                 <TabsTrigger value="sound">Sound</TabsTrigger>
               </>

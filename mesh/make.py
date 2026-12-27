@@ -358,7 +358,7 @@ def pose_of(animal, parts, out):
     return out
 
 
-def images(kind, out, prompt, model, takes, seed, skin_of, over, marked, examples, animal, parts):
+def images(kind, out, prompt, model, takes, seed, skin_of, over, marked, examples, animal, parts, width=1024, height=1024):
     name = re.sub(r"[^a-z0-9]+", "-", prompt.lower())[:40].strip("-") or "asset"
     if not over and not skin_of:
         over = pose_of(animal, parts, out / "pose.png") if kind == "creature" else POSES.get(kind)
@@ -372,7 +372,7 @@ def images(kind, out, prompt, model, takes, seed, skin_of, over, marked, example
                 drawn.add(line)
                 relay(json.dumps({"image": line.removeprefix("drawn: ").strip()}) + "\n")
 
-        draw(model, on_line=on_line, out=out, prompts={name: prompt}, seeds=list(range(seed, seed + takes)), pose=pose, examples=examples, marked=marked)
+        draw(model, on_line=on_line, out=out, prompts={name: prompt}, seeds=list(range(seed, seed + takes)), pose=pose, examples=examples, marked=marked, width=width, height=height)
 
 
 def cut_out(image, out, skin_of):
@@ -889,7 +889,7 @@ def finish(out, name, result):
 def execute(argv):
     args = parser.parse_args(argv)
     if args.step == "images":
-        images(args.kind, args.out, args.prompt, args.model, args.takes, args.seed, args.skin_of, args.over, args.marked, args.examples, args.build, args.parts)
+        images(args.kind, args.out, args.prompt, args.model, args.takes, args.seed, args.skin_of, args.over, args.marked, args.examples, args.build, args.parts, args.width, args.height)
     elif args.step == "pose":
         step("Putting its pose together")
         pose_of(args.build, args.parts, args.out)
@@ -946,12 +946,14 @@ def serve():
 parser = argparse.ArgumentParser()
 sub = parser.add_subparsers(dest="step", required=True)
 p = sub.add_parser("images")
-p.add_argument("kind", choices=KINDS)
+p.add_argument("kind", choices=(*KINDS, "image"))
 p.add_argument("out", type=Path)
 p.add_argument("prompt")
 p.add_argument("--model", choices=IMAGE_PY, default="flux2")
 p.add_argument("--takes", type=int, default=4)
 p.add_argument("--seed", type=int, default=0)
+p.add_argument("--width", type=int, default=1024)
+p.add_argument("--height", type=int, default=1024)
 p.add_argument("--skin-of", type=Path)
 p.add_argument("--marked", type=Path, help="the --over picture with the part to change tinted: only that part is drawn, up close")
 p.add_argument("--examples", type=Path, nargs="+", default=[], help="pictures that show the look")

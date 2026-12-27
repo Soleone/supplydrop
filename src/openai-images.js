@@ -63,8 +63,12 @@ function hybridPose(body, parts) {
   return `${bodyShape[body] ?? ''}all four legs apart with clear gaps between them, ${extra.join(', and ')}. A single animal with four legs, one head${has('head') ? ` with exactly two ${has('head').antlers ? 'antlers' : 'horns'}` : ''}, ${has('back') ? 'two wings and ' : ''}one tail`;
 }
 const withStyle = style => style?.trim() ? `, style: ${style.trim()}` : '';
+export const imageSizes = { square: [1024, 1024], portrait: [768, 1024], landscape: [1024, 768] };
+export const imageAspects = Object.keys(imageSizes);
+
 export const brief = {
   prop: (subject, style = defaultStyle) => `${subject}. A single object, the whole object in frame and centered, isolated on a plain light grey background, three-quarter view from slightly above, soft even neutral studio lighting, no cast shadows, no text. Game prop${withStyle(style)}. Realistic PBR materials.`,
+  image: (subject, style = defaultStyle) => `${subject}. Flat straight-on front view filling the whole frame edge to edge, even neutral lighting, no frame or border, no cast shadows. Game texture or 2D artwork${withStyle(style)}.`,
   character: (subject, style = defaultStyle) => `Turn the grey mannequin into ${subject}. ${pose}, hands empty, all five fingers of each hand straight, spread apart and separate like the mannequin's, ${background}. Game character${withStyle(style)}. Realistic PBR materials.`,
   // Only the clothes are kept: a MetaHuman lends its own head and hands.
   garment: (subject, style = defaultStyle) => `Dress the grey mannequin in the outfit of ${subject}. Draw only clothing and armor. The mannequin's head, neck and hands stay bare and plain grey: no face, hair, hood, hat, helmet, mask or gloves. The collar ends below the neck and the sleeves reach the wrists. ${pose}, ${background}. Game character outfit${withStyle(style)}. Realistic PBR materials.`,
@@ -76,6 +80,7 @@ export const skinBrief = (kind, look) => {
   return `Repaint this ${thing} as: ${look}. Change only the colors and materials. Keep the exact same ${thing}, outline, position, size, camera angle and every shape detail. Plain light grey background, flat even lighting.`;
 };
 const changeBrief = change => `Change this picture: ${change}. Keep everything else exactly as it is: the same subject, shapes, colors, materials, pose, position, size in the frame, camera angle and light. The whole subject stays in frame on its plain light grey background. No text.`;
+const imageChangeBrief = change => `Change this picture: ${change}. Keep everything else as it is: the same subject, composition, colors, style and light.`;
 const markedBrief = 'Image 1 is the picture to change. Image 2 is the same picture with the area to change tinted red. What is new fills that area and stays inside it. Never draw the red tint. ';
 // A local painter gets only the marked part to see, and draws tints and masks into the picture.
 const closeUpBrief = change => `Change this close-up of a larger picture: ${change}. What is new is in the middle and fills most of it. Keep everything else exactly as it is: the same shapes, colors, materials, camera angle and light. No text.`;
@@ -99,21 +104,22 @@ export const isGarment = ({ kind, assembly }) => kind === 'character' && assembl
 // reference is a picture to look at, for props drawn by OpenAI only and never with examples.
 export function pictureBrief({ kind, prompt, style, assembly, body, heads, parts, over, marked, closeUp, part, back, original, reference, examples = [] }) {
   if (back) return backBrief(kind);
-  if (over) return part ? partBrief(prompt) : closeUp ? closeUpBrief(prompt) : (marked ? markedBrief : '') + changeBrief(prompt);
+  if (over) return part ? partBrief(prompt) : closeUp ? closeUpBrief(prompt) : (marked ? markedBrief : '') + (!marked && kind === 'image' ? imageChangeBrief(prompt) : changeBrief(prompt));
   if (original) return skinBrief(kind, prompt);
   const asked = brief[isGarment({ kind, assembly }) ? 'garment' : kind](prompt, style, body, heads, parts);
   if (reference) return referenceBrief + asked;
   if (!examples.length) return asked;
   // FLUX.2 follows a word like realistic over the pictures.
-  return exampleBrief(examples.length, kind === 'prop' ? 1 : 2) + asked.replace(' Realistic PBR materials.', '');
+  return exampleBrief(examples.length, ['prop', 'image'].includes(kind) ? 1 : 2) + asked.replace(' Realistic PBR materials.', '');
 }
 
 // Draws with the ChatGPT plan's image model and returns PNG bytes. pose is the picture a new character or creature is
 // drawn over.
 export async function drawWithOpenAI({ takes, pose, signal, ...asked }) {
-  const { kind, over, marked, reference, examples = [] } = asked;
+  const { kind, aspect, over, marked, reference, examples = [] } = asked;
   const paint = codexPainter(signal);
-  const ask = `Use your built-in image_gen tool once to draw one square image of this brief, then stop: ${pose ? `Image 1 is a grey ${kind === 'creature' ? 'animal model' : 'mannequin'}. ` : ''}${pictureBrief(asked)}`;
+  const shape = { portrait: 'vertical portrait', landscape: 'horizontal landscape' }[aspect] ?? 'square';
+  const ask = `Use your built-in image_gen tool once to draw one ${shape} image of this brief, then stop: ${pose ? `Image 1 is a grey ${kind === 'creature' ? 'animal model' : 'mannequin'}. ` : ''}${pictureBrief(asked)}`;
   const shown = (over ? [over, marked] : [pose, reference, ...examples]).filter(Boolean);
   // One request per picture, so a slow or refused one doesn't take the others with it.
   const drawn = await Promise.allSettled(Array.from({ length: takes }, () => paint(ask, shown)));

@@ -188,6 +188,34 @@ class ImportTest(unittest.TestCase):
         self.assertIn('Save /Game/Hero', module.link_skeletons('/Game/Hero', ['/Game/Copy'])['warnings'][0])
         save.assert_not_called()
 
+    def test_texture_imports_png_as_texture2d_and_cleans_up_on_failure(self):
+        unreal = MagicMock()
+        unreal.Texture2D = type('Texture2D', (MagicMock,), {})
+        texture = unreal.Texture2D()
+        asset_path = '/Game/Generated/Images/poster_1/poster_1'
+        unreal.EditorAssetLibrary.list_assets.return_value = []
+        unreal.EditorAssetLibrary.save_directory.return_value = True
+        unreal.load_asset.side_effect = lambda path: texture if path == asset_path else None
+        with tempfile.TemporaryDirectory() as root, patch.object(self.importer, 'unreal', unreal):
+            unreal.Paths.convert_relative_path_to_full.side_effect = lambda p: str(Path(root) / str(p))
+            unreal.Paths.project_content_dir.return_value = 'Content'
+            unreal.Paths.project_saved_dir.return_value = 'Saved'
+
+            def do_import(tasks):
+                tasks[0].imported_object_paths = [asset_path]
+
+            unreal.AssetToolsHelpers.get_asset_tools.return_value.import_asset_tasks.side_effect = do_import
+            result = self.importer.import_one({'kind': 'texture', 'texture': '/tmp/poster_1.png', 'to': '/Game/Generated/Images/poster_1'})
+            self.assertEqual(result, {'to': '/Game/Generated/Images/poster_1', 'assets': [asset_path], 'warnings': []})
+
+            def fail_import(tasks):
+                tasks[0].imported_object_paths = []
+
+            unreal.AssetToolsHelpers.get_asset_tools.return_value.import_asset_tasks.side_effect = fail_import
+            with self.assertRaisesRegex(RuntimeError, 'Expected one texture'):
+                self.importer.import_one({'kind': 'texture', 'texture': '/tmp/poster_1.png', 'to': '/Game/Generated/Images/poster_1'})
+            unreal.EditorAssetLibrary.delete_directory.assert_called_with('/Game/Generated/Images/poster_1')
+
 
 if __name__ == '__main__':
     unittest.main()

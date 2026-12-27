@@ -149,14 +149,17 @@ export function AssetPage({
   const [marked, setMarked] = useState<{ take: string; marks: Mark[] } | null>(null);
   const [markSize, setMarkSize] = useState(4);
   const [spotMode, setSpotMode] = useState<SpotMode>("change");
+  const isImage = draft.kind === "image";
+  const meshKind = draft.kind === "image" ? "prop" : draft.kind;
+  const lastStep = isImage ? "image" : "finish";
   const step = chosen ?? working ?? reachedStep(draft);
   const steps = stepsOf(draft);
   const { llm } = draft.settings;
   const form = { ...draft, ...draft.settings, ...edits };
   const change = (next: Partial<typeof form>) => setEdits((previous) => ({ ...previous, ...next }));
-  const limits = state.triangleLimits[draft.kind];
+  const limits = state.triangleLimits[meshKind];
   const locked = sending || Boolean(job);
-  const saved = draft.saved.find(({ take }) => take === draft.pick.finish);
+  const saved = draft.saved.find(({ take }) => take === draft.pick[lastStep]);
   // Saving is a job of its own, so what comes after waits until the pack has the asset.
   const addNext = useRef(false);
   useEffect(() => {
@@ -493,7 +496,7 @@ export function AssetPage({
               checking ||
               current?.review ||
               current?.warnings?.length ||
-              (step === "finish" && current) ||
+              (step === lastStep && current) ||
               goesOn) && (
               <div className="flex flex-col gap-4 rounded-xl border bg-card p-4">
                 {!job && draft.error && (
@@ -531,7 +534,7 @@ export function AssetPage({
                       </p>
                     </div>
                   )}
-                {step === "finish" && current && !saved && (
+                {step === lastStep && current && !saved && (
                   <SaveToPack
                     pack={draft.skinOf?.pack}
                     disabled={locked || outdated}
@@ -541,7 +544,7 @@ export function AssetPage({
                     }}
                   />
                 )}
-                {step === "finish" && saved && (
+                {step === lastStep && saved && (
                   <div className="flex flex-col gap-2">
                     <Button size="lg" onClick={() => onAddToProject(saved, draftTitle(draft))}>
                       Add to project
@@ -551,7 +554,7 @@ export function AssetPage({
                     </Button>
                   </div>
                 )}
-                {step !== "finish" && goesOn && (
+                {step !== "finish" && step !== lastStep && goesOn && (
                   <div className="flex flex-col gap-2">
                     <Button size="lg" disabled={locked} onClick={() => run(after)}>
                       {draft.skinOf && step === "cutout" ? "Paint the mesh" : onwards[step]}
@@ -638,7 +641,7 @@ export function AssetPage({
               <PictureRequest
                 key={current.id}
                 label="Change this picture"
-                example="Make the lid flatter"
+                example={isImage ? "Make the ink darker" : "Make the lid flatter"}
                 action="Change"
                 disabled={locked}
                 onSend={(text) => void act(() => changePicture(draft.id, text))}
@@ -685,7 +688,7 @@ export function AssetPage({
                     />
                   </label>
                   <LlmField
-                    kind={draft.kind}
+                    kind={meshKind}
                     value={form.llm!}
                     drafts={state.drafts}
                     onChange={(next) => change({ llm: next })}
@@ -696,7 +699,7 @@ export function AssetPage({
                     onChange={(triangles) => change({ triangles })}
                   />
                   <SizeField
-                    kind={draft.kind}
+                    kind={meshKind}
                     value={form.size}
                     made={current?.sizeCm}
                     estimatedBy={[]}
@@ -765,20 +768,33 @@ export function AssetPage({
                           })
                         }
                       />
-                      {state.models.mesh.find(({ id }) => id === form.meshModel)?.back && (
-                        <div className="flex flex-col gap-1.5 text-sm">
-                          <label className="flex items-center justify-between gap-2">
-                            <span className="font-medium">Draw the back too</span>
-                            <Switch
-                              checked={Boolean(form.back)}
-                              onCheckedChange={(back) => change({ back })}
-                            />
-                          </label>
-                          <p className="text-xs text-muted-foreground">
-                            Otherwise the mesh model makes up the back.
-                          </p>
-                        </div>
+                      {isImage && (
+                        <Segments
+                          label="Shape"
+                          items={[
+                            { value: "square", label: "Square" },
+                            { value: "portrait", label: "Portrait" },
+                            { value: "landscape", label: "Landscape" },
+                          ]}
+                          value={form.aspect ?? "square"}
+                          onChange={(aspect) => change({ aspect })}
+                        />
                       )}
+                      {!isImage &&
+                        state.models.mesh.find(({ id }) => id === form.meshModel)?.back && (
+                          <div className="flex flex-col gap-1.5 text-sm">
+                            <label className="flex items-center justify-between gap-2">
+                              <span className="font-medium">Draw the back too</span>
+                              <Switch
+                                checked={Boolean(form.back)}
+                                onCheckedChange={(back) => change({ back })}
+                              />
+                            </label>
+                            <p className="text-xs text-muted-foreground">
+                              Otherwise the mesh model makes up the back.
+                            </p>
+                          </div>
+                        )}
                     </>
                   )}
                   <div className="flex items-center gap-2">
@@ -909,7 +925,7 @@ export function AssetPage({
                   )}
                   {(draft.kind !== "character" || form.assembly !== "metahuman-garment") && (
                     <SizeField
-                      kind={draft.kind}
+                      kind={meshKind}
                       value={form.size}
                       made={current?.sizeCm}
                       estimatedBy={state.checkedBy}

@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { agentHost } from '@soleone/agent-host';
 import { validSize } from './checks.js';
 import { addList, assetAt, assetIds, changeTags, describe, kinds, packs, picks, pickLists, search, setPick, tagCounts } from './catalog.js';
-import { checkParts, creatureBuilds, partNames, steps } from './drafts.js';
+import { checkParts, creatureBuilds, imageAspects, partNames, steps } from './drafts.js';
 import { soundRequest } from './generate.js';
 import { motionRequest } from './motion.js';
 
@@ -42,13 +42,16 @@ function linked(link) {
 const links = description => ({ type: 'array', items: { type: 'string' }, description });
 
 /** The same limits as the server's when the user starts it, so the agent hears about a mistake instead of the user. */
-function checkProposal({ type, prompt, size, quality, seconds, loop, takes, pack, build, parts } = {}, packs) {
+function checkProposal({ type, prompt, size, quality, aspect, seconds, loop, takes, pack, build, parts } = {}, packs) {
   if (typeof prompt !== 'string') throw new Error('Enter a prompt as text');
   if (type === 'sound') {
     soundRequest({ prompt, duration: Number(seconds), takes, pack });
     if (!packs.list().some(each => each.pack === pack)) throw new Error('Choose a pack id from customPacks in list_packs');
   } else if (type === 'motion') motionRequest({ prompt, duration: seconds, loop });
-  else {
+  else if (type === 'image') {
+    if (!prompt.trim() || prompt.length > 2000) throw new Error('Enter a prompt of 1 to 2000 characters');
+    if (aspect !== undefined && !imageAspects.includes(aspect)) throw new Error(`Choose an aspect ratio: ${imageAspects.join(', ')}`);
+  } else {
     if (!prompt.trim() || prompt.length > 2000) throw new Error('Enter a prompt of 1 to 2000 characters');
     if (size !== undefined && !validSize(size)) throw new Error('Choose a longest side of up to 100 meters, or none to have it estimated');
     if (quality !== undefined && !['draft', 'standard'].includes(quality)) throw new Error('Choose a quality: draft or standard');
@@ -203,8 +206,9 @@ export function catalogTools(db, previewDir, embedder, selection, making) {
       description: 'Propose new assets to generate, as a card the user starts, changes or ignores. Generates nothing by itself.',
       inputSchema: { type: 'object', additionalProperties: false, required: ['items'], properties: {
         items: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', additionalProperties: false, required: ['type', 'prompt'], properties: {
-          type: { type: 'string', enum: ['prop', 'character', 'creature', 'motion', 'sound'] },
+          type: { type: 'string', enum: ['prop', 'character', 'creature', 'image', 'motion', 'sound'] },
           prompt: { type: 'string', description: 'One asset. A motion is one sentence about what a person does.' },
+          aspect: { type: 'string', enum: imageAspects, default: 'square', description: 'Image only: square, portrait or landscape.' },
           size: { type: 'number', description: 'Prop or creature only: its longest side in meters. Leave out to have it estimated.' },
           quality: { type: 'string', enum: ['draft', 'standard'], default: 'standard', description: 'Not for a motion or sound.' },
           auto: { type: 'boolean', default: false, description: 'Not for a motion or sound: build it in one go. Otherwise it waits for the user to pick a picture. Only when they ask not to be stopped.' },
@@ -220,7 +224,7 @@ export function catalogTools(db, previewDir, embedder, selection, making) {
         if (!Array.isArray(items) || !items.length || items.length > 8) throw new Error('Propose 1 to 8 assets at a time');
         for (const item of items) {
           const { setup } = (item.type === 'sound' ? making.sounds : making.meshes).list();
-          if (setup) throw new Error(setup);
+          if (setup && item.type !== 'image') throw new Error(setup);
           checkProposal(item, making.packs);
         }
         return 'The user sees the card now. Nothing runs until they press Start on it.';

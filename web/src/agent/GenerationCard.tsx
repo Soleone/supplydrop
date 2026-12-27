@@ -3,6 +3,7 @@ import {
   Bone,
   Box,
   Check,
+  Image as ImageIcon,
   type LucideIcon,
   PawPrint,
   PersonStanding,
@@ -10,6 +11,7 @@ import {
 import { useState } from "react";
 import {
   type HumanAssembly,
+  type ImageAspect,
   type MeshSnapshot,
   createDraft,
   createMotion,
@@ -27,6 +29,7 @@ import { type Preset, qualityPreset } from "@/QualityPicker";
 export type Proposal = {
   type: GeneratePlace["tab"];
   prompt: string;
+  aspect?: ImageAspect;
   size?: number;
   quality?: Preset;
   auto?: boolean;
@@ -44,6 +47,7 @@ const types: Record<Proposal["type"], [LucideIcon, Medium]> = {
   prop: [Box, "Prop"],
   character: [Bone, "Character"],
   creature: [PawPrint, "Creature"],
+  image: [ImageIcon, "Image"],
   motion: [PersonStanding, "Motion"],
   sound: [AudioLines, "Sound"],
 };
@@ -55,6 +59,7 @@ const packName = (pack: string) => pack.split("/").at(-1);
 function details(item: Proposal) {
   const {
     type,
+    aspect,
     size,
     quality = "standard",
     auto,
@@ -73,14 +78,16 @@ function details(item: Proposal) {
           `${takes} ${takes === 1 ? "take" : "takes"}`,
           type === "sound" && `saved to ${packName(pack!)}`,
         ]
-      : [
-          build && `built like a ${build}`,
-          mixed.length > 0 &&
-            `with ${mixed.map((part) => partLabel(part).toLowerCase()).join(" and ")}`,
-          `${quality} quality`,
-          size && `${size} m`,
-          auto ? "built in one go" : "stops for you to pick a picture",
-        ];
+      : type === "image"
+        ? [aspect && aspect !== "square" && aspect]
+        : [
+            build && `built like a ${build}`,
+            mixed.length > 0 &&
+              `with ${mixed.map((part) => partLabel(part).toLowerCase()).join(" and ")}`,
+            `${quality} quality`,
+            size && `${size} m`,
+            auto ? "built in one go" : "stops for you to pick a picture",
+          ];
   return [types[type][1], ...parts].filter(Boolean).join(" · ");
 }
 
@@ -89,6 +96,7 @@ export function startProposal(item: Proposal, library: Library, state: MeshSnaps
   const {
     type,
     prompt,
+    aspect = "square",
     size,
     quality = "standard",
     auto = false,
@@ -117,6 +125,16 @@ export function startProposal(item: Proposal, library: Library, state: MeshSnaps
       direction,
     });
   const project = selected(library.Project);
+  if (type === "image")
+    return createDraft({
+      kind: "image",
+      prompt,
+      aspect,
+      imageModel: chosenModel(state.models, "image").id,
+      project: project?.id,
+      ...(!project && { style: state.style }),
+      direction,
+    });
   return createDraft({
     kind: type,
     prompt,
