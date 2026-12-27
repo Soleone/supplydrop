@@ -9,10 +9,9 @@ type Tuning = {
 };
 
 /** A plugin Blueprint can be tried in several games. Game-owned assets already carry their project in the pack. */
-export function draftKey(asset: Pick<Asset, "pack" | "path" | "metadata">, active: string) {
+export function draftKey(asset: Pick<Asset, "pack" | "path">, active: string) {
   const project = asset.pack === "Interactives" ? active : asset.pack;
-  const revision = asset.metadata.exportedAt;
-  return `interactive:\n${assetKey(asset)}\n${project}\n${typeof revision === "string" ? revision : ""}`;
+  return `interactive:\n${assetKey(asset)}\n${project}`;
 }
 
 export function startTuning(thing: Interactive, key?: string): Tuning {
@@ -20,8 +19,11 @@ export function startTuning(thing: Interactive, key?: string): Tuning {
   if (key) {
     try {
       const draft = JSON.parse(sessionStorage.getItem(key) ?? "{}");
-      for (const path of Object.keys(current)) {
-        if (Object.hasOwn(draft, path)) current[path] = draft[path];
+      // A save timestamps every Blueprint in the project. Only changes to this one invalidate its draft.
+      if (draft.base === JSON.stringify(thing)) {
+        for (const path of Object.keys(current)) {
+          if (Object.hasOwn(draft.changes, path)) current[path] = draft.changes[path];
+        }
       }
     } catch {
       // A blocked or damaged session store must not prevent opening the preview.
@@ -33,7 +35,8 @@ export function startTuning(thing: Interactive, key?: string): Tuning {
 export function keepDraft(key: string, thing: Interactive, current: Values) {
   const changes = changedValues(thing, current);
   try {
-    if (Object.keys(changes).length) sessionStorage.setItem(key, JSON.stringify(changes));
+    if (Object.keys(changes).length)
+      sessionStorage.setItem(key, JSON.stringify({ base: JSON.stringify(thing), changes }));
     else sessionStorage.removeItem(key);
   } catch {
     // The preview and undo still work when the tab has no storage space.

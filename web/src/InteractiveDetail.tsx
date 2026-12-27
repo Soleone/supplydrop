@@ -40,7 +40,7 @@ export default function InteractiveDetail({
   const draft = SHOWCASE ? undefined : draftKey(asset, targets.active);
   return thing ? (
     <Playing
-      key={draft}
+      key={draft && draft + JSON.stringify(thing)}
       draft={draft}
       asset={asset}
       thing={thing}

@@ -30,7 +30,7 @@ test("preview.interactive-undo: only an actual edit replaces redo", () => {
   expect(tune(next, "redo").current.Span).toBe(1800);
 });
 
-test("preview.interactive-draft: a tab keeps only changed settings for this project and export until reset", () => {
+test("preview.interactive-draft: a draft survives unrelated saves until reset or the Blueprint changes", () => {
   const store = new Map<string, string>();
   vi.stubGlobal("sessionStorage", {
     getItem: (key: string) => store.get(key),
@@ -44,10 +44,13 @@ test("preview.interactive-draft: a tab keeps only changed settings for this proj
     keepDraft(key, bridge, { ...original, Span: 1780 });
     expect(startTuning(bridge, key).current.Span).toBe(1780);
     expect(startTuning(bridge, draftKey(asset, "Other")).current).toEqual(original);
-    expect(
-      startTuning(bridge, draftKey({ ...asset, metadata: { exportedAt: "later" } }, "World"))
-        .current,
-    ).toEqual(original);
+    const refreshed = { ...asset, metadata: { exportedAt: "later" } };
+    expect(startTuning(bridge, draftKey(refreshed, "World")).current.Span).toBe(1780);
+    const edited = structuredClone(bridge);
+    const span = edited.settings.find((setting) => setting.name === "Span");
+    if (span?.type !== "number") throw new Error("Missing bridge span");
+    span.value = 2000;
+    expect(startTuning(edited, key).current.Span).toBe(2000);
     keepDraft(key, bridge, original);
     expect(startTuning(bridge, key).current).toEqual(original);
     expect(store.size).toBe(0);
