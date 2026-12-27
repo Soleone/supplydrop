@@ -88,7 +88,7 @@ export default function AgentDockPanel({
   );
 }
 
-/** Both agents' models in one list, by "agent/model". */
+/** Every agent's models in one list, by "agent/model". */
 function ModelPicker({
   engines,
   settings,
@@ -137,8 +137,8 @@ function ModelPicker({
       />
       <p className="text-xs text-muted-foreground">
         {engines.length
-          ? "Applies from the next message. Switching between Claude and Pi starts a new chat."
-          : "Asking Claude and Pi which models they have…"}
+          ? "Applies from the next message. Switching agents starts a new chat."
+          : "Asking the agents which models they have…"}
       </p>
     </>
   );
