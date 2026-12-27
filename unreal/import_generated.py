@@ -1,6 +1,6 @@
 """Imports generated meshes, motions and sounds into the open editor, ready to place.
 
-fetch sends this file with a call to run(items) appended; each item is {"fbx", "to", "kind"} plus "material", the
+fetch sends physics_bodies.py and this file with a call to run(items) appended; each item is {"fbx", "to", "kind"} plus "material", the
 shared material's path, for meshes, "skeleton" and "postProcess" for characters, "clips" for creatures, or "skeleton" and
 "poses" for motions. A sound has "sound", its WAV, instead of "fbx". Runs inside the project's editor through MCP and saves what it imports.
 """
@@ -213,6 +213,8 @@ def record_import(saved, folder, item, mesh_name, slot, nanite):
     packages = list(folder.iterdir())
     channels = {c for c in (*PACKED, *APART, *OPTIONAL_CHANNELS) if folder / f'T_{slot[2:]}_{c}.uasset' in packages}
     names = {mesh_name, slot, *(f'T_{slot[2:]}_{channel}' for channel in channels)}
+    if folder / f'PHYS_{mesh_name}.uasset' in packages:
+        names.add(f'PHYS_{mesh_name}')
     if (not complete(channels) or {p.name for p in packages} != {name + '.uasset' for name in names}
             or any(p.is_symlink() or not p.is_file() for p in packages)):
         raise ValueError('Unexpected generated package set')
@@ -586,6 +588,11 @@ def _import_mesh(item):
     pbr = fix_materials(item)
     if not pbr:
         warnings.append("Missing PBR textures; kept the imported material parent.")
+    if item["kind"] == "skeletal-mesh":
+        if can_add_physics_bodies():
+            imported.append(add_physics_bodies(mesh, f"{item['to']}/PHYS_{mesh.get_name()}").get_path_name())
+        else:
+            warnings.append("No physics bodies, so shots pass through it: that needs Unreal 5.9.")
     if "clips" in item:
         name_clips(item, mesh)
         imported = list(unreal.EditorAssetLibrary.list_assets(item["to"]))

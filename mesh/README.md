@@ -135,6 +135,11 @@ check the saved parent graph and linear scalar maps in a fresh project. On chara
 bone tree starts at `root`, not `pelvis`, and includes `ik_foot_root` and `ik_hand_root`. An assigned skeleton
 alone does not prove that Unreal merged the bone tree. The importer leaves assets that exist alone, so import a changed rig under a new name.
 
+In Unreal 5.9 the importer also gives characters and creatures a physics asset, `PHYS_<name>`, with a capsule or a box on up to
+24 bones, so that shots hit them and they can fall as a ragdoll (`unreal/physics_bodies.py`). Joints bend 45 degrees each way
+and body parts don't collide with each other, as in Unreal's automatic asset. Turn on Simulate Physics with the Ragdoll collision
+profile to try it. Older versions can't make it from a script, and the import says so.
+
 ## Creatures
 
 `make.py finish creature --build wolf` rigs and animates a mesh with the scripts in `creature/`, on the CPU, in about a

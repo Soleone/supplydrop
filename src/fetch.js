@@ -19,7 +19,7 @@ import { nativePath, workerCommand } from './windows.js';
 
 const exec = promisify(execFile);
 export const fabWorker = fileURLToPath(new URL('../unreal/fab-windows.mjs', import.meta.url));
-const importScript = fileURLToPath(new URL('../unreal/import_generated.py', import.meta.url));
+const importScripts = ['physics_bodies', 'import_generated'].map(name => fileURLToPath(new URL(`../unreal/${name}.py`, import.meta.url)));
 const linkScript = fileURLToPath(new URL('../unreal/link_skeletons.py', import.meta.url));
 const motionScript = fileURLToPath(new URL('../motion/fbx.py', import.meta.url));
 const version = text => text?.match(/^(?:UE_)?(\d+)\.(\d+)$/)?.slice(1).map(Number);
@@ -426,7 +426,7 @@ async function runImport(editor, generated) {
     ...(clips && { clips }),
     ...(opens && { opens }),
   }));
-  const script = readFileSync(importScript, 'utf8') + `\nrun(${JSON.stringify(items)})\n`;
+  const script = importScripts.map(file => readFileSync(file, 'utf8')).join('\n') + `\nrun(${JSON.stringify(items)})\n`;
   return (await editor.python(script, 30 * 60_000)).imported;
 }
 
