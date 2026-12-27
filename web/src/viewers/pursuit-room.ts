@@ -113,6 +113,10 @@ export function room(canvas: HTMLCanvasElement) {
     const chase = previous?.mode === "Chase";
     controls.target.set(0, chase ? 0.9 : 1.45, 0);
     camera.position.set(chase ? 0 : 0.8, chase ? 13 : 5.85, chase ? 14 : 9.7);
+    if (previous?.mode === "Strike") {
+      controls.target.set(-0.45, 1.7, 0);
+      camera.position.set(-3.5, 5.7, 7.25);
+    }
     camera.position
       .sub(controls.target)
       .multiplyScalar(Math.max(1, 1.49 / camera.aspect))

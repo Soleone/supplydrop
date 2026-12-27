@@ -14,6 +14,7 @@ export default function TargetRoom() {
     radius: 0.8,
     turns: 2,
     weight: 0.7,
+    headWeight: 0.75,
   });
   const [path, setPath] = useState(() => demo("Wrap"));
   const [frame, setFrame] = useState(fps * 4);
@@ -84,16 +85,19 @@ export default function TargetRoom() {
   }
   return (
     <div className="flex min-w-0 flex-col gap-3 text-sm">
-      <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-4">
-        <Segments
-          label="Motion"
-          value={trial.mode}
-          items={[
-            { value: "Wrap", label: "Wrap" },
-            { value: "Chase", label: "Chase" },
-          ]}
-          onChange={restart}
-        />
+      <div className="grid grid-cols-2 items-end gap-4 sm:grid-cols-5">
+        <div className="col-span-2">
+          <Segments
+            label="Motion"
+            value={trial.mode}
+            items={[
+              { value: "Wrap", label: "Wrap" },
+              { value: "Chase", label: "Chase" },
+              { value: "Strike", label: "Strike" },
+            ]}
+            onChange={restart}
+          />
+        </div>
         <Segments
           label="Target"
           value={trial.shape}
@@ -125,6 +129,23 @@ export default function TargetRoom() {
             items={["1", "2", "3"].map((value) => ({ value, label: value }))}
             onChange={(v) => setTrial({ ...trial, turns: Number(v) })}
           />
+        ) : trial.mode === "Strike" ? (
+          <div>
+            <span className="flex justify-between font-medium">
+              Head weight{" "}
+              <span className="tabular-nums">{Math.round(trial.headWeight * 100)}%</span>
+            </span>
+            <div className="flex h-9">
+              <Slider
+                aria-label="Head weight"
+                min={0}
+                max={1}
+                step={0.05}
+                value={[trial.headWeight]}
+                onValueChange={(v) => setTrial({ ...trial, headWeight: [v].flat()[0] })}
+              />
+            </div>
+          </div>
         ) : (
           <p className="text-xs text-muted-foreground">
             Lead it around the columns. It catches the target, coils and retracts.
@@ -192,7 +213,7 @@ export default function TargetRoom() {
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-36">
           <span className="flex justify-between font-medium">
-            Weight <span className="tabular-nums">{Math.round(trial.weight * 100)}%</span>
+            Body weight <span className="tabular-nums">{Math.round(trial.weight * 100)}%</span>
           </span>
           <Slider
             aria-label="Motion weight"

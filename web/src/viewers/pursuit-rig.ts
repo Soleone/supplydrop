@@ -8,6 +8,7 @@ import {
   Group,
   Mesh,
   MeshStandardMaterial,
+  NumberKeyframeTrack,
   Quaternion,
   QuaternionKeyframeTrack,
   Skeleton,
@@ -18,11 +19,43 @@ import {
   Vector3,
   VectorKeyframeTrack,
 } from "three";
-import { duration, fps, joints, restLength, solve, thickness, type Trial } from "./pursuit";
+import {
+  duration,
+  fps,
+  joints,
+  restLength,
+  solve,
+  strikePose,
+  thickness,
+  type Trial,
+} from "./pursuit";
 
 const up = new Vector3(0, 1, 0);
 
-function skin() {
+// Store radial changes as morphs. Scaling a joint in the chain would
+// scale every downstream joint and move the striking point off target.
+const bands = 10;
+function muscles(g: BufferGeometry) {
+  const positions = g.getAttribute("position");
+  const rings = g.getAttribute("skinIndex");
+  g.morphTargetsRelative = true;
+  g.morphAttributes.position = [];
+  function bulge(name: string, center: number, width: number, gain: number) {
+    const offset = new Float32BufferAttribute(new Float32Array(positions.count * 3), 3);
+    offset.name = name;
+    for (let i = 0; i < positions.count; i++) {
+      const u = rings.getX(i) / (joints - 1);
+      const amount = gain * Math.exp(-(((u - center) / width) ** 2));
+      offset.setXYZ(i, positions.getX(i) * amount, 0, positions.getZ(i) * amount);
+    }
+    g.morphAttributes.position!.push(offset);
+  }
+  bulge("Head", 0.912, 0.066, 1.5);
+  bulge("Shoulder", 0.33, 0.2, 0.46);
+  for (let i = 0; i < bands; i++) bulge("Pulse_" + i, 0.12 + (0.74 * i) / (bands - 1), 0.118, 0.55);
+}
+
+function skin(striking: boolean) {
   const vertices = [],
     colors = [],
     indices = [],
@@ -43,6 +76,7 @@ function skin() {
       const color = ink.clone().lerp(flesh, 0.03 + 0.63 * ridge ** 2 + 0.34 * ribs ** 2);
       if ((j + Math.floor(i / 8)) % 12 === 0 || (j % 6 === 1 && i % 6 === 0))
         color.lerp(gold, 0.85);
+      if (striking && u > 0.83) color.lerp(gold, u > 0.965 || i === 122 ? 0.9 : 0.3 * ridge);
       colors.push(color.r, color.g, color.b);
       indices.push(i, 0, 0, 0);
       weights.push(1, 0, 0, 0);
@@ -97,6 +131,7 @@ function skin() {
   g.setAttribute("skinWeight", new Float32BufferAttribute(weights, 4));
   g.setIndex(faces);
   g.computeVertexNormals();
+  if (striking) muscles(g);
   const mesh = new SkinnedMesh(
     g,
     new MeshStandardMaterial({ vertexColors: true, roughness: 0.29, metalness: 0.22 }),
@@ -149,7 +184,7 @@ function payload({ shape, radius: r }: Trial) {
 
 export function makeRig(trial: Trial) {
   const group = new Group(),
-    arm = skin(),
+    arm = skin(trial.mode === "Strike"),
     target = payload(trial);
   group.add(arm, target);
   const bones = arm.skeleton.bones;
@@ -159,6 +194,14 @@ export function makeRig(trial: Trial) {
     inverse = new Quaternion();
   function pose(path: Vector3[], frame: number, settings = trial) {
     const { centers, length } = solve(settings, path, frame);
+    if (arm.morphTargetInfluences) {
+      const { tension, head, travel, pulse } = strikePose(frame, settings.headWeight);
+      const weights = arm.morphTargetInfluences;
+      weights[0] = head;
+      weights[1] = tension;
+      const at = travel * (bands - 1);
+      for (let i = 0; i < bands; i++) weights[i + 2] = pulse * Math.max(0, 1 - Math.abs(i - at));
+    }
     target.position.copy(path[frame]);
     prior.copy(up);
     rotation.identity();
@@ -168,6 +211,8 @@ export function makeRig(trial: Trial) {
       tangent
         .subVectors(centers[Math.min(i + 1, joints - 1)], centers[Math.max(i - 1, 0)])
         .normalize();
+      if (settings.mode === "Strike" && i === joints - 1)
+        tangent.subVectors(path[frame], centers[i]).normalize();
       inverse.copy(rotation).invert();
       const bone = bones[i];
       if (i) bone.position.subVectors(centers[i], centers[i - 1]).applyQuaternion(inverse);
@@ -186,9 +231,11 @@ export async function bake(trial: Trial, path: Vector3[]) {
   const { group, arm, target, pose } = makeRig(trial);
   const objects = [target, ...arm.skeleton.bones];
   const tracks = objects.map(() => ({ position: [] as number[], rotation: [] as number[] }));
+  const contractions: number[] = [];
   const times = path.map((_, i) => i / fps);
   for (let i = 0; i < path.length; i++) {
     pose(path, i);
+    if (arm.morphTargetInfluences) contractions.push(...arm.morphTargetInfluences);
     objects.forEach((obj, k) => {
       const { position, rotation } = tracks[k];
       obj.position.toArray(position, i * 3);
@@ -208,6 +255,10 @@ export async function bake(trial: Trial, path: Vector3[]) {
           ];
     }),
   );
+  if (contractions.length)
+    clip.tracks.push(
+      new NumberKeyframeTrack(arm.name + ".morphTargetInfluences", times, contractions),
+    );
   pose(path, 0);
   group.updateMatrixWorld(true);
   const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");

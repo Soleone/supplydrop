@@ -14,7 +14,14 @@ import {
 } from "./pursuit";
 import { makeRig } from "./pursuit-rig";
 
-const wrap: Trial = { mode: "Wrap", shape: "Orb", turns: 2, radius: 0.8, weight: 0.7 };
+const wrap: Trial = {
+  mode: "Wrap",
+  shape: "Orb",
+  turns: 2,
+  radius: 0.8,
+  weight: 0.7,
+  headWeight: 0.75,
+};
 const chase: Trial = { ...wrap, mode: "Chase" };
 
 test("generate.target-room: contacts stay at fixed points on either moving surface through a lift", () => {
@@ -161,4 +168,70 @@ test("generate.target-room: a weighted arm trails a sideways pull, swings throug
   group.updateMatrixWorld(true);
   const middle = arm.skeleton.bones[30].getWorldPosition(new Vector3());
   expect(middle.y).toBeLessThan(solve(direct, parked, stop).centers[30].y - 0.2);
+});
+
+test("generate.target-room: the head winds up on target and lands on cue at either weight", () => {
+  const trial: Trial = { ...wrap, mode: "Strike" };
+  const path = demo("Strike");
+  steer(trial, path, 33, new Vector3(2.6, 0, -1.6));
+  steer(trial, path, 120, new Vector3(0, 3, 0), true);
+  function gap(frame: number, headWeight: number) {
+    const { centers } = solve({ ...trial, headWeight }, path, frame);
+    const tip = centers.at(-1)!;
+    const aim = path[frame].clone().sub(tip);
+    expect(tip.clone().sub(centers.at(-2)!).angleTo(aim)).toBeLessThan(0.11);
+    return aim.length() - trial.radius;
+  }
+  expect(gap(32, 1)).toBeGreaterThan(gap(12, 1) + 1);
+  expect(gap(38, 1)).toBeGreaterThan(gap(38, 0) + 0.6);
+  for (const weight of [0, 1])
+    for (const hit of [45, 141, 237]) {
+      expect(gap(hit, weight)).toBeCloseTo(0);
+      expect(gap(hit + 3, weight)).toBeCloseTo(0);
+      expect(gap(hit + 15, weight)).toBeGreaterThan(1);
+    }
+});
+
+test("generate.target-room: a contraction travels along the skin and swells the head at contact", () => {
+  const trial: Trial = { ...wrap, mode: "Strike", shape: "Canister" };
+  const path = demo("Strike");
+  const { arm, group, pose } = makeRig(trial);
+  function radius(frame: number, ring: number, headWeight = 1) {
+    pose(path, frame, { ...trial, headWeight });
+    group.updateMatrixWorld(true);
+    const center = arm.skeleton.bones[ring].getWorldPosition(new Vector3());
+    return arm.getVertexPosition(ring * 24, new Vector3()).distanceTo(center);
+  }
+  expect(radius(32, 47)).toBeGreaterThan(1.4 * radius(0, 47));
+  expect(radius(41, 95)).toBeGreaterThan(1.3 * radius(32, 95));
+  expect(radius(45, 131)).toBeGreaterThan(1.3 * radius(0, 131));
+  expect(radius(45, 131)).toBeGreaterThan(1.8 * radius(45, 131, 0));
+  for (let frame = 40; frame <= 50; frame++) {
+    pose(path, frame);
+    group.updateMatrixWorld(true);
+    let nearest = Infinity;
+    for (let i = 120 * 24; i < joints * 24; i++) {
+      const point = arm.getVertexPosition(i, new Vector3()).sub(path[frame]);
+      nearest = Math.min(nearest, Math.hypot(point.x, point.z));
+    }
+    expect(nearest).toBeGreaterThan(trial.radius - 0.001);
+    if (frame === 45) expect(nearest).toBeCloseTo(trial.radius, 3);
+  }
+});
+
+test("generate.target-room: dragging a strike close to the mount keeps a round bend", () => {
+  const trial: Trial = { ...wrap, mode: "Strike", radius: 1, weight: 1, headWeight: 1 };
+  const path = demo("Strike");
+  steer(trial, path, 1, new Vector3(-0.2, 0, 1.65));
+  steer(trial, path, 1, new Vector3(0, 3.5, 0), true);
+  let peak = 0;
+  for (let frame = 1; frame < 45; frame++) {
+    const { centers } = solve(trial, path, frame);
+    for (let i = 1; i + 1 < joints; i++) {
+      const incoming = centers[i].clone().sub(centers[i - 1]);
+      const outgoing = centers[i + 1].clone().sub(centers[i]);
+      peak = Math.max(peak, incoming.angleTo(outgoing));
+    }
+  }
+  expect(peak).toBeLessThan(Math.PI / 10);
 });

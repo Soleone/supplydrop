@@ -1,11 +1,12 @@
 import { CatmullRomCurve3, CubicBezierCurve3, MathUtils, Vector3 } from "three";
 
 export type Trial = {
-  mode: "Wrap" | "Chase";
+  mode: "Wrap" | "Chase" | "Strike";
   shape: "Orb" | "Canister";
   radius: number;
   turns: number;
   weight: number;
+  headWeight: number;
 };
 
 export const fps = 24;
@@ -54,6 +55,8 @@ export function demo(mode: Trial["mode"]) {
       return p;
     }
     const phase = (2 * PI * t) / duration;
+    if (mode === "Strike")
+      return new Vector3(1.8 + 0.42 * sin(phase), 1.65 + 0.36 * sin(phase * 2), 1.25 * cos(phase));
     return new Vector3(
       1.3 + 0.86 * sin(phase),
       1.3 + 1.46 * smoothstep(t, 4.3, 6.2) * smoothstep(-t, -8.7, -7.1),
@@ -185,8 +188,7 @@ function arcLength(points: Vector3[]) {
 
 // Sum the damped spring response to recent target steps. Replaying only
 // earlier samples makes a scrubbed or exported pose match live playback.
-function weigh(points: Vector3[], path: Vector3[], frame: number, weight: number) {
-  if (!weight) return points;
+function targetLag(path: Vector3[], frame: number) {
   const lag = new Vector3();
   const delta = new Vector3();
   for (let i = frame; i > Math.max(0, frame - 1.5 * fps); i--) {
@@ -194,7 +196,12 @@ function weigh(points: Vector3[], path: Vector3[], frame: number, weight: number
     const response = Math.exp(-5 * age) * (cos(6 * age) + (5 / 6) * sin(6 * age));
     lag.addScaledVector(delta.subVectors(path[i - 1], path[i]), response);
   }
-  lag.clampLength(0, 0.85);
+  return lag.clampLength(0, 0.85);
+}
+
+function weigh(points: Vector3[], path: Vector3[], frame: number, weight: number) {
+  if (!weight) return points;
+  const lag = targetLag(path, frame);
   const length = arcLength(points);
   const sag = Math.min(0.46, 0.064 * length);
   let remaining = 0;
@@ -324,7 +331,54 @@ function wind(
   return sample(points, Infinity, { at: length, joint: joints - 1 - links * grip });
 }
 
+// Three attacks share one continuous target track. Shoulder tension peaks
+// first. A heavy head hangs back longer but lands on the same frame.
+export function strikePose(frame: number, head: number) {
+  const t = ((frame / fps) % 4) - 0.5;
+  const load = smoothstep(t, 0, 0.85);
+  const release = smoothstep(t, 1 + 0.11 * head, 1.375);
+  const recover = smoothstep(t, 1.5, 2.22);
+  const pulse = smoothstep(t, 0.5, 0.86) * (1 - smoothstep(t, 1.38, 1.6));
+  const impact = smoothstep(t, 1.31, 1.39) * (1 - smoothstep(t, 1.42, 1.66));
+  return {
+    draw: load * (1 - release),
+    reach: release * (1 - recover),
+    brace: load * (1 - smoothstep(t, 0.88, 1.32)),
+    recoil: head * sin(PI * recover) * (1 - smoothstep(t, 2, 2.22)),
+    tension: load * (1 - smoothstep(t, 0.95, 1.35)),
+    travel: smoothstep(t, 0.75, 1.42),
+    pulse,
+    head: head * (0.7 + 0.3 * impact),
+  };
+}
+
+function strike(trial: Trial, path: Vector3[], frame: number) {
+  const head = trial.headWeight;
+  const { draw, reach, brace, recoil } = strikePose(frame, head);
+  const root = new Vector3(-3.4, 0, 0);
+  const target = path[frame];
+  const forward = target.clone().sub(root).setY(0).normalize();
+  const side = new Vector3(-forward.z, 0, forward.x);
+  const contact = target.clone().addScaledVector(forward, -trial.radius);
+  const size = root.distanceTo(contact);
+  const tip = root.clone().lerp(contact, 0.54 - (0.21 + 0.09 * head) * draw);
+  tip.y += size * (0.24 + 0.29 * draw - 0.09 * head - 0.13 * recoil);
+  tip.addScaledVector(side, size * (0.07 + 0.21 * draw + 0.12 * recoil)).lerp(contact, reach);
+  const shoulder = root.clone().addScaledVector(side, -size * (0.22 + 0.22 * brace));
+  // Pull the control point, so a fast drag cannot fold a short arm in half.
+  shoulder.addScaledVector(forward, -size * 0.31 * brace);
+  shoulder.addScaledVector(targetLag(path, frame), trial.weight);
+  shoulder.y += size * (0.62 + 0.42 * brace - 0.13 * trial.weight);
+  // The final tangent always points at the target, including during wind-up.
+  const neck = tip
+    .clone()
+    .addScaledVector(tip.clone().sub(target).normalize(), size * (0.19 + 0.13 * reach));
+  const points = new CubicBezierCurve3(root, shoulder, neck, tip).getPoints(80);
+  return sample(points, Infinity);
+}
+
 export function solve(trial: Trial, path: Vector3[], frame: number) {
+  if (trial.mode === "Strike") return strike(trial, path, frame);
   return trial.mode === "Wrap" ? wrap(trial, path, frame) : chase(path, frame, trial);
 }
 
