@@ -254,6 +254,68 @@ bool FTentacleCurveTest::RunTest(const FString&)
             Fast.Y < Settled.Y - 20 && Swing.Y > Settled.Y + 1);
         Step(3);
         TestTrue(TEXT("Residual swing decays"), Settled.Equals(Ring(96), 0.2));
+
+        // The shoulder contracts first. The heavier head pulls back farther,
+        // tracks a moving target and lands at the same time as a light tip.
+        Arm->GripRadius = 80;
+        auto Radius = [Mesh](int32 I)
+        {
+            const auto& V = Mesh->GetProcMeshSection(0)->ProcVertexBuffer;
+            return FVector::Dist(V[13*I+1].Position, V[13*I+7].Position) * 0.5;
+        };
+        double LightGap = 0;
+        for (float Head : {0.f, 1.f})
+        {
+            Goal->SetActorLocation(Root + FVector(540, 0, 170));
+            Arm->HeadWeight = Head;
+            Arm->Strike(Goal);
+            Step(2);
+            double MinDot = 1;
+            int32 PeakTick = 0, PeakRing = 0;
+            const double Shoulder = Radius(63);
+            const double ReadyGap = FVector::Dist(Ring(192), Goal->GetActorLocation());
+            TestTrue(TEXT("Ready before wind-up"), Arm->Phase == ETentaclePhase::Windup);
+            for (int32 I = 1; I <= 85; ++I)
+            {
+                Goal->AddActorWorldOffset(FVector(0, 1, 0));
+                Step(1.f/60);
+                for (int32 J = 1; J < 192; ++J)
+                {
+                    const double Dot = FVector::DotProduct((Ring(J) - Ring(J-1)).GetSafeNormal(),
+                        (Ring(J+1) - Ring(J)).GetSafeNormal());
+                    if (Dot < MinDot)
+                    {
+                        MinDot = Dot;
+                        PeakTick = I;
+                        PeakRing = J;
+                    }
+                }
+                if (I == 54)
+                {
+                    const FVector Aim = Goal->GetActorLocation() - Ring(192);
+                    TestTrue(TEXT("Tensed shoulder and aimed neck"), Radius(63) > Shoulder * 1.3 &&
+                        Aim.Size() > ReadyGap + 95 && FVector::DotProduct(Aim.GetSafeNormal(),
+                            (Ring(192) - Ring(191)).GetSafeNormal()) > 0.97);
+                }
+                if (I == 66)
+                {
+                    const double Gap = FVector::Dist(Ring(192), Goal->GetActorLocation());
+                    if (!Head) LightGap = Gap;
+                    else TestTrue(TEXT("Heavy head hangs back"), Gap > LightGap + 60);
+                }
+            }
+            AddInfo(FString::Printf(TEXT("Strike peak bend %.2f degrees at tick %d ring %d"), FMath::RadiansToDegrees(acos(MinDot)), PeakTick, PeakRing));
+            TestTrue(TEXT("Strike keeps a smooth curve"), MinDot > 0.96);
+            TestTrue(TEXT("Strike reaches the moving surface"), Arm->Phase == ETentaclePhase::Striking &&
+                FMath::IsNearlyEqual(FVector::Dist(Ring(192), Goal->GetActorLocation()), 80., 0.01));
+            if (Head) TestTrue(TEXT("Head swells on impact"), Radius(175) > Shoulder * 1.6);
+            for (int32 I = 0; I < 30; ++I) Step(1.f/60);
+            TestTrue(TEXT("Recoil releases contact"), Arm->Phase == ETentaclePhase::Recovering &&
+                FVector::Dist(Ring(192), Goal->GetActorLocation()) > 150);
+            for (int32 I = 0; I < 120; ++I) Step(1.f/60);
+            TestTrue(TEXT("One strike then withdraw"), Arm->Phase == ETentaclePhase::Hidden && !Arm->Target);
+        }
+        Arm->Pursue(Goal);
     }
     auto* Floor = World->SpawnActor<AActor>();
     auto* Box = NewObject<UBoxComponent>(Floor);

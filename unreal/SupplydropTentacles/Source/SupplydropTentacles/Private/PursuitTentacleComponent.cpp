@@ -54,13 +54,27 @@ void UPursuitTentacleComponent::SetTarget(AActor* Actor)
 void UPursuitTentacleComponent::Pursue(AActor* Actor)
 {
     ClearLane();
+    if (Actor) bStrike = false;
     Player = INDEX_NONE;
     SetTarget(IsValid(Actor) && Actor != GetOwner() ? Actor : nullptr);
+}
+
+void UPursuitTentacleComponent::Strike(AActor* Actor)
+{
+    if (bStrike && Actor == Target && IsValid(Actor)) return;
+    Pursue(Actor);
+    if (!Target) return;
+    bStrike = true;
+    StrikeTime = -1;
+    Length = 0;
+    Trail.Reset();
+    Approach = FVector::ZeroVector;
 }
 
 void UPursuitTentacleComponent::FollowPlayer(int32 PlayerIndex)
 {
     ClearLane();
+    bStrike = false;
     Player = FMath::Max(0, PlayerIndex);
 }
 
@@ -153,7 +167,13 @@ void UPursuitTentacleComponent::TickComponent(float DeltaTime, ELevelTick TickTy
     else if (!IsValid(Target)) SetTarget(nullptr);
 
     if (!Target && Phase == ETentaclePhase::Hidden) return;
+    if (bStrike && Target && StrikeTime >= 0)
+    {
+        StrikeTime += DeltaTime;
+        if (StrikeTime >= 2.55) Retract();
+    }
     ETentaclePhase Next = Advance(DeltaTime);
+    if (Next == ETentaclePhase::Hidden) bStrike = false;
     if (bGuardingLane) UpdateBarrier(Next == ETentaclePhase::Guarding);
     if (Surface) DrawArm();
     if (Next != Phase)
@@ -245,10 +265,19 @@ namespace
     };
 }
 
+FVector UPursuitTentacleComponent::FBodySpring::Follow(FVector Next, float Frequency, float DeltaTime, double Limit)
+{
+    // Aim at the midpoint of this tick's motion to limit frame-rate bias.
+    FMath::SpringDamper(Position, Velocity, (Goal + Next) * 0.5,
+        FVector::ZeroVector, DeltaTime, Frequency, 0.64f);
+    Goal = Next;
+    return (Position - Goal).GetClampedToMaxSize(Limit);
+}
+
 void UPursuitTentacleComponent::DeformBody(double Total, float DeltaTime)
 {
     Wrist = Total;
-    const double Weight = FMath::Clamp(MotionWeight, 0.f, 1.f);
+    const double Weight = bStrike ? 0 : FMath::Clamp(MotionWeight, 0.f, 1.f);
     if (Weight == 0 || Length == 0 || DeltaTime > 0.25f) Springs.Reset();
     if (Total < 0.01 || (WaveHeight <= 0 && Weight == 0)) return;
 
@@ -268,11 +297,7 @@ void UPursuitTentacleComponent::DeformBody(double Total, float DeltaTime)
             const FVector Goal = Cursor.Sample(Total * U);
             FBodySpring& Spring = Springs[I];
             if (bInitialize) Spring = {Goal, Goal, FVector::ZeroVector};
-            // Aim at the midpoint of this tick's motion to limit frame-rate bias.
-            FMath::SpringDamper(Spring.Position, Spring.Velocity, (Spring.Goal + Goal) * 0.5,
-                FVector::ZeroVector, DeltaTime, 1.65f - 0.65f * float(U), 0.64f);
-            Spring.Goal = Goal;
-            Lag[I] = (Spring.Position - Goal).GetClampedToMaxSize(FMath::Min(140., Total * 0.12));
+            Lag[I] = Spring.Follow(Goal, 1.65f - 0.65f * float(U), DeltaTime, FMath::Min(140., Total * 0.12));
         }
     }
 
@@ -310,6 +335,64 @@ void UPursuitTentacleComponent::DeformBody(double Total, float DeltaTime)
     }
 }
 
+// The neck keeps aiming at the target as the shoulder draws back. The
+// head releases after the shoulder, then compresses before the recoil.
+void UPursuitTentacleComponent::ShapeStrike(FVector Center, FVector Contact, float DeltaTime)
+{
+    const double T = FMath::Max(0., StrikeTime);
+    const double Head = FMath::Clamp(HeadWeight, 0.f, 1.f);
+    const double Load = FMath::SmoothStep(0., 0.85, T);
+    const double Release = FMath::SmoothStep(1. + 0.11 * Head, 1.375, T);
+    const double Return = FMath::SmoothStep(1.5, 2.22, T);
+    const double Draw = Load * (1 - Release);
+    const double Reach = Release * (1 - Return);
+    const double Recoil = Head * sin(UE_DOUBLE_PI * Return) * (1 - FMath::SmoothStep(2., 2.22, T));
+    const FVector Root = GetComponentLocation();
+    const FVector Up = GetUpVector();
+    const FVector Span = Contact - Root;
+    const double Size = FMath::Min(Span.Size(), 650.);
+    // Keep the wind-up on the same side when the target crosses above the socket.
+    if (StrikeTime < 0)
+        StrikeSide = FVector::CrossProduct(Up, Span.GetSafeNormal()).GetSafeNormal(UE_SMALL_NUMBER, GetRightVector());
+    const FVector Side = StrikeSide;
+    const FVector Forward = FVector::CrossProduct(Side, Up);
+    const FVector Ready = Root + Span * (0.54 - (0.21 + 0.09 * Head) * Draw)
+        + Size * (Up * (0.24 + 0.29 * Draw - 0.09 * Head - 0.13 * Recoil)
+            + Side * (0.07 + 0.21 * Draw + 0.12 * Recoil));
+    const FVector Tip = FMath::Lerp(Ready, Contact, Reach);
+    const double Brace = Load * (1 - FMath::SmoothStep(0.88, 1.32, T));
+    // Apply inertia at the shoulder. Independent springs along this short
+    // arch can fold it back on itself as the head changes direction.
+    if (Length == 0 || DeltaTime > 0.25f) StrikeSpring = {Center, Center, FVector::ZeroVector};
+    const FVector Lag = StrikeSpring.Follow(Center, 1.25f, DeltaTime, Size * 0.16);
+    const FVector A = Root + Size * (Up * (0.62 + 0.42 * Brace)
+        - Side * (0.22 + 0.22 * Brace) - Forward * (0.31 * Brace))
+        + (Lag - FVector::UpVector * (0.13 * Size)) * FMath::Clamp(MotionWeight, 0.f, 1.f);
+    const FVector B = Tip - (Center - Tip).GetSafeNormal() * (Size * (0.19 + 0.13 * Reach));
+    Path.Reset();
+    double Total = 0;
+    constexpr int32 Segments = 96;
+    for (int32 I = 0; I <= Segments; ++I)
+    {
+        const double U = double(I) / Segments, V = 1 - U;
+        Path.Add(Root * (V*V*V) + A * (3*V*V*U) + B * (3*V*U*U) + Tip * (U*U*U));
+        if (I) Total += FVector::Dist(Path[I-1], Path[I]);
+    }
+    DeformBody(Total, DeltaTime);
+}
+
+double UPursuitTentacleComponent::StrikeGirth(double U) const
+{
+    const double Head = FMath::Clamp(HeadWeight, 0.f, 1.f);
+    const double Load = FMath::SmoothStep(0., 0.85, StrikeTime) * (1 - FMath::SmoothStep(0.95, 1.35, StrikeTime));
+    const double Travel = FMath::SmoothStep(0.75, 1.42, StrikeTime);
+    const double Pulse = FMath::SmoothStep(0.5, 0.86, StrikeTime) * (1 - FMath::SmoothStep(1.38, 1.6, StrikeTime));
+    const double Impact = FMath::SmoothStep(1.31, 1.39, StrikeTime) * (1 - FMath::SmoothStep(1.42, 1.66, StrikeTime));
+    auto Bell = [U](double At, double Width) { return FMath::Exp(-FMath::Square((U - At) / Width)); };
+    return 1 + 0.46 * Load * Bell(0.33, 0.2) + 0.55 * Pulse * Bell(0.12 + 0.74 * Travel, 0.118)
+        + Head * (1.05 + 0.42 * Impact) * Bell(0.912, 0.066);
+}
+
 double UPursuitTentacleComponent::BuildRoute(double Step, double Width, float DeltaTime)
 {
     const FVector Root = GetComponentLocation();
@@ -337,6 +420,13 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width, float De
     double Radius = GripRadius > 0 ? GripRadius : 40;
     if (Sphere) Radius = Sphere->GetScaledSphereRadius();
     else if (GripRadius <= 0 && Capsule) Radius = Capsule->GetScaledCapsuleRadius();
+    if (bStrike)
+    {
+        const FVector Aim = Center - Root;
+        const FVector Direction = Capsule ? Aim.GetSafeNormal2D(UE_SMALL_NUMBER, GetForwardVector()) : Aim.GetSafeNormal();
+        ShapeStrike(Center, Center - Direction * Radius, DeltaTime);
+        return StrikeTime < 0 ? FMath::Min(Length + Step, double(MaxLength)) : FMath::Max(1.f, MaxLength);
+    }
     Radius += Width * 0.8;
     // Freeze the approach once winding starts. Turning the pawn cannot spin the coil.
     if (!bWrapTarget) Approach = FVector::ZeroVector;
@@ -458,6 +548,13 @@ ETentaclePhase UPursuitTentacleComponent::Advance(float DeltaTime)
         Approach = FVector::ZeroVector;
         return ETentaclePhase::Blocked;
     }
+    if (bStrike)
+    {
+        if (!Complete) return ETentaclePhase::Pursuing;
+        if (StrikeTime < 0) StrikeTime = 0;
+        if (StrikeTime < 1) return ETentaclePhase::Windup;
+        return StrikeTime < 1.5 ? ETentaclePhase::Striking : ETentaclePhase::Recovering;
+    }
     if (bGuardingLane) return Complete ? ETentaclePhase::Guarding : ETentaclePhase::Pursuing;
     if (!bWrapTarget) return Complete ? ETentaclePhase::Reached : ETentaclePhase::Pursuing;
     if (Distance <= Wrist) return ETentaclePhase::Pursuing;
@@ -507,7 +604,7 @@ void UPursuitTentacleComponent::DrawArm()
         const double U = double(I) / (Rings - 1);
         const double Wave = 0.5 + 0.5 * cos(38 * U - 5 * Time);
         const double Radius = FMath::Max(1.f, Thickness) * (1 - 0.46 * U) *
-            (1 - FMath::SmoothStep(0.94, 1., U)) * (0.92 + 0.08 * Wave);
+            (1 - FMath::SmoothStep(0.94, 1., U)) * (0.92 + 0.08 * Wave) * (bStrike ? StrikeGirth(U) : 1);
         for (int32 J = 0; J <= Sides; ++J)
         {
             const double V = double(J) / Sides;
@@ -520,7 +617,8 @@ void UPursuitTentacleComponent::DrawArm()
             UVs.Emplace(U, V);
             const FColor Pulse = bGuardingLane ? FColor(8, 65 + 125 * Wave, 170 + 85 * Wave, 220)
                 : FColor(85 + 155 * Wave, 9 + 36 * Wave, 20, 220);
-            Colors.Add(Ridge ? Pulse : FColor(12, 3, 18, 0));
+            const bool Accent = bStrike && (U > 0.965 || I == 163);
+            Colors.Add(Accent ? FColor(255, 139, 53, 230) : Ridge ? Pulse : FColor(12, 3, 18, 0));
         }
     }
 

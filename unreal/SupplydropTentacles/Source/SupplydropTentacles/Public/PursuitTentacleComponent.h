@@ -7,7 +7,7 @@
 UENUM(BlueprintType)
 enum class ETentaclePhase : uint8
 {
-    Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting, Guarding, Reached
+    Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting, Guarding, Reached, Windup, Striking, Recovering
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTentaclePhaseChanged, ETentaclePhase, Phase, AActor*, Target);
@@ -24,6 +24,14 @@ public:
     /** Track this actor until released or destroyed. Passing None retracts. */
     UFUNCTION(BlueprintCallable, Category="Tentacle")
     void Pursue(AActor* Actor);
+
+    /** Emerge, draw back, strike the near surface once and withdraw. Use on a standalone arm. */
+    UFUNCTION(BlueprintCallable, Category="Tentacle")
+    void Strike(AActor* Actor);
+
+    /** Weight of the striking end. Controls its girth, delayed release and rebound. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Strike", meta=(ClampMin="0", ClampMax="1"))
+    float HeadWeight = 0.75f;
 
     /** Wait for this local player and follow their current pawn through respawns. */
     UFUNCTION(BlueprintCallable, Category="Tentacle")
@@ -150,9 +158,17 @@ private:
     struct FBodySpring
     {
         FVector Goal, Position, Velocity;
+        FVector Follow(FVector Next, float Frequency, float DeltaTime, double Limit);
     };
     TArray<FBodySpring> Springs;
     double RampTime = 0;
+
+    bool bStrike = false;
+    double StrikeTime = 0;
+    FBodySpring StrikeSpring;
+    FVector StrikeSide = FVector::ZeroVector;
+    void ShapeStrike(FVector Center, FVector Contact, float DeltaTime);
+    double StrikeGirth(double U) const;
 
     void SetTarget(AActor* Actor);
     void ShapeApproach(TArray<FVector>& Knots, float DeltaTime);
