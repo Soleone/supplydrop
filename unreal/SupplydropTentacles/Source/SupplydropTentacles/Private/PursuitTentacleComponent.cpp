@@ -478,18 +478,20 @@ void UPursuitTentacleComponent::ShapeSnap(FVector Center, double Radius, bool bS
     const FVector Root = GetComponentLocation();
     const FVector Up = GetUpVector();
     const bool Grab = SnapAction == ETentacleSnap::Grab;
-    const bool Axe = SnapAction == ETentacleSnap::Axe;
+    const bool Axe = IsBlade();
     const double Finish = Grab ? 2.38 : 1.72;
     const double Blend = FMath::SmoothStep(0., Grab ? 0.23 : 0.45, SnapTime)
         * (1 - FMath::SmoothStep(Finish, Finish + 0.64, SnapTime));
-    const double Grip = FMath::SmoothStep(0.22, 0.65, SnapTime) - FMath::SmoothStep(1.88, 2.38, SnapTime);
+    const double Close = FMath::Clamp((SnapTime - 0.2) / 0.46, 0., 1.);
+    const double Grip = Close * Close * Close * (4 - 3 * Close) - FMath::SmoothStep(1.88, Finish, SnapTime);
+    const int32 Count = FMath::Clamp(SnapTurns, 1, 3);
     const FVector Side = FVector::CrossProduct(GripHeading, FVector::UpVector);
     const double Outer = Radius + FMath::Max(1.f, Thickness) * 0.85;
     auto Coil = [&](double F)
     {
-        const double Z = (2 * F - 1) * FMath::Min(74., Radius * 0.63);
+        const double Z = (2 * F - 1) * FMath::Min(Outer * 0.8, FMath::Max(37., Radius * 0.52));
         const double R = bSphere ? FMath::Sqrt(Outer * Outer - Z * Z) : Outer;
-        const double A = F * 1.22 * UE_TWO_PI;
+        const double A = F * Count * UE_TWO_PI;
         return Center + R * (Side * cos(A) + GripHeading * sin(A)) + FVector::UpVector * Z;
     };
 
@@ -505,29 +507,94 @@ void UPursuitTentacleComponent::ShapeSnap(FVector Center, double Radius, bool bS
     {
         const FVector Delta = Center - Root;
         const FVector Forward = FVector::VectorPlaneProject(Delta, Up).GetSafeNormal(UE_SMALL_NUMBER, GetForwardVector());
-        const double Hit = Axe ? FMath::SmoothStep(0.91, 1.15, SnapTime) - FMath::SmoothStep(1.34, 1.89, SnapTime)
+        const double Mass = FMath::Clamp(HeadWeight, 0.f, 1.f);
+        const double Load = FMath::SmoothStep(0.38, 0.85, SnapTime);
+        const double Drop = FMath::Clamp((SnapTime - 0.78 - 0.10 * Mass) / (0.35 - 0.10 * Mass), 0., 1.);
+        const double Rebound = FMath::SmoothStep(1.13, 1.23, SnapTime) - FMath::SmoothStep(1.23, 1.35, SnapTime);
+        const double Impact = FMath::SmoothStep(1.06, 1.21, SnapTime) - FMath::SmoothStep(1.24, 1.56, SnapTime);
+        const double Hit = Axe ? pow(Drop, 1.6 + Mass) - FMath::SmoothStep(1.34 + 0.17 * Mass, 2.1, SnapTime) - 0.065 * Rebound
             : FMath::SmoothStep(0.57, 0.78, SnapTime) - FMath::SmoothStep(1.12, 1.56, SnapTime);
         const double Pull = FMath::Min(FVector::DotProduct(Delta, Forward) * 0.39, Radius + 92);
-        End = Center + Forward * (Axe ? -105 + 182 * Hit : -Pull + (Radius + 146 + Pull) * Hit);
-        if (Axe) End += Up * (Radius + 195 - 166 * Hit);
-        const FVector Spine = (Forward + Up * (Axe ? 0.54 - 0.58 * Hit : 0)).GetSafeNormal();
+        End = Center + Forward * (Axe ? -84 - 44 * Load + 204 * Hit : -Pull + (Radius + 146 + Pull) * Hit);
+        if (Axe)
+        {
+            End += Up * (Radius + 155 + 61 * Load - 186 * Hit - 18 * Mass * Impact)
+                + FVector::CrossProduct(Up, Forward) * (55 * (Load - Hit));
+            Height = 380 + 74 * Load - (72 + 95 * Mass) * Impact;
+        }
+        const FVector Spine = (Forward + Up * (Axe ? 0.27 + 0.64 * Load - 1.10 * Hit + 0.16 * Impact : 0)).GetSafeNormal();
         const double Run = FMath::Max(1., FVector::DotProduct(End - Root, Forward));
         if (!Axe) Height = FMath::Clamp(FVector::DotProduct(Delta, Up) + 0.52 * Run, 100., 285.);
         Start = End - Spine * FMath::Min(Axe ? 144. : 112., Run * 0.57);
         Handle = Start - Spine * FMath::Min(85., Run * 0.29);
     }
     const FVector Shoulder = Root + Up * Height;
-    const double Split = Grab ? 1 - 0.5 * Grip : 0.75;
-    Wrist = 0;
-    TrackDistances.Reset();
+    const double WrapFraction = (5. + Count) / 12.;
+    const double Split = Grab ? 1 - WrapFraction * Grip : 0.75;
     for (int32 I = 0; I < Path.Num(); ++I)
     {
         const double U = double(I) / (Path.Num() - 1);
         const double A = FMath::Min(1., U / Split), B = 1 - A;
         FVector Point = Root * (B*B*B) + Shoulder * (3*B*B*A) + Handle * (3*B*A*A) + Start * (A*A*A);
-        if (U > Split) Point = Grab ? Coil(2 * (U - Split)) : FMath::Lerp(Start, End, (U - Split) * 4);
+        if (U > Split) Point = Grab ? Coil((U - Split) / WrapFraction) : FMath::Lerp(Start, End, (U - Split) * 4);
         Path[I] = FMath::Lerp(Path[I], Point, Blend);
         if (Grab) Path[I] -= GripHeading * (240 * Blend * (1 - Blend) * U*U*U);
+    }
+}
+
+double UPursuitTentacleComponent::EdgeMorph() const
+{
+    if (SnapAction == ETentacleSnap::Grab) return 0;
+    return FMath::SmoothStep(0.12, 0.56, SnapTime) - FMath::SmoothStep(1.56, 2.09, SnapTime);
+}
+
+// One-way priority avoids arms alternately pushing each other back. Preserve
+// the grip and steer the whole front of the other arms before obstacle sweeps.
+void UPursuitTentacleComponent::AvoidSiblings()
+{
+    auto Priority = [](const UPursuitTentacleComponent* Arm)
+    {
+        if (Arm->SnapTime < 0) return 3;
+        return Arm->SnapAction == ETentacleSnap::Grab ? 0 : Arm->IsBlade() ? 2 : 1;
+    };
+    const int32 Rank = Priority(this);
+    const double Sign = Rank == 1 ? -1. : 1.;
+    double Shift = 0;
+    if (bAvoidSiblingArms)
+    {
+        TInlineComponentArray<UPursuitTentacleComponent*> Arms(GetOwner());
+        for (const auto* Other : Arms)
+        {
+            if (Other == this || Other->AimMode != EAim::Track || Other->Length <= 0 || !Other->bAvoidSiblingArms) continue;
+            const int32 Peer = Priority(Other);
+            if (Peer > Rank || (Peer == Rank && Other->GetUniqueID() > GetUniqueID())) continue;
+            const double Width = FMath::Max(1.f, Thickness) + FMath::Max(1.f, Other->Thickness) + 5
+                + (Rank == 1 ? 12 * FMath::Clamp(SpikeFlare, 0.f, 1.f) : 0)
+                + (Peer == 1 ? 12 * FMath::Clamp(Other->SpikeFlare, 0.f, 1.f) : 0);
+            const double Blade = Rank == 2 ? EdgeMorph() * 102 : 0;
+            for (int32 I = Path.Num()/4; I < Path.Num(); ++I)
+            {
+                const double U = double(I) / (Path.Num()-1);
+                const double Depth = U >= 0.75 ? Blade : 0;
+                const double Reach = Width + Depth * 0.58;
+                for (const FVector& Point : Other->Path)
+                {
+                    const double D2 = FVector::DistSquared2D(Point, Path[I]);
+                    if (D2 >= FMath::Square(Reach + 42)) continue;
+                    const double Need = Width + Depth - Sign * (Path[I].Z - Point.Z);
+                    if (Need <= 0 || Need > Width + Depth + 160) continue;
+                    const double Fade = 1 - FMath::SmoothStep(Reach, Reach + 42, FMath::Sqrt(D2));
+                    Shift = FMath::Max(Shift, Need * Fade / FMath::SmoothStep(0.08, 0.53, U));
+                }
+            }
+        }
+    }
+    if (Shift == 0 && SnapTime < 0) return;
+    Wrist = 0;
+    TrackDistances.Reset();
+    for (int32 I = 0; I < Path.Num(); ++I)
+    {
+        Path[I].Z += Sign * Shift * FMath::SmoothStep(0.08, 0.53, double(I) / (Path.Num()-1));
         if (I) Wrist += FVector::Dist(Path[I-1], Path[I]);
         TrackDistances.Add(Wrist);
     }
@@ -579,6 +646,7 @@ double UPursuitTentacleComponent::BuildRoute(double Step, double Width, float De
         const FVector Direction = Capsule ? Aim.GetSafeNormal2D(UE_SMALL_NUMBER, GetForwardVector()) : Aim.GetSafeNormal();
         ShapeAim(Center, Center - Direction * Radius, DeltaTime);
         if (SnapTime >= 0) ShapeSnap(Center, Radius, Sphere != nullptr);
+        if (AimMode == EAim::Track) AvoidSiblings();
         return SnapTime < 0 && StrikeTime < 0 ? FMath::Min(Length + Step, double(MaxLength)) : FMath::Max(1.f, MaxLength);
     }
     Radius += Width * 0.8;
@@ -708,11 +776,11 @@ ETentaclePhase UPursuitTentacleComponent::Advance(float DeltaTime)
         if (SnapTime >= 0)
         {
             if (SnapAction == ETentacleSnap::Grab)
-                return SnapTime < 0.65 ? ETentaclePhase::Wrapping :
+                return SnapTime < 0.66 ? ETentaclePhase::Wrapping :
                     SnapTime < 1.88 ? ETentaclePhase::Holding : ETentaclePhase::Recovering;
-            const bool Axe = SnapAction == ETentacleSnap::Axe;
-            if (SnapTime < (Axe ? 0.91 : 0.57)) return ETentaclePhase::Windup;
-            return SnapTime < (Axe ? 1.34 : 1.12) ? ETentaclePhase::Striking : ETentaclePhase::Recovering;
+            const bool Axe = IsBlade();
+            if (SnapTime < (Axe ? 0.78 + 0.10 * FMath::Clamp(HeadWeight, 0.f, 1.f) : 0.57)) return ETentaclePhase::Windup;
+            return SnapTime < (Axe ? 1.34 + 0.17 * FMath::Clamp(HeadWeight, 0.f, 1.f) : 1.12) ? ETentaclePhase::Striking : ETentaclePhase::Recovering;
         }
         if (AimMode == EAim::Track) return ETentaclePhase::Tracking;
         if (StrikeTime < 0) StrikeTime = 0;
@@ -762,8 +830,7 @@ void UPursuitTentacleComponent::DrawArm()
     Tangents.Reserve(Rings * Stride);
     Colors.Reserve(Rings * Stride);
     UVs.Reserve(Rings * Stride);
-    const double Morph = SnapAction == ETentacleSnap::Grab ? 0 :
-        FMath::SmoothStep(0.12, 0.56, SnapTime) - FMath::SmoothStep(1.56, 2.09, SnapTime);
+    const double Morph = EdgeMorph();
     FVector Axis = FVector::UpVector, Right = FVector::RightVector;
     const double Time = GetWorld()->GetTimeSeconds();
     for (int32 I = 0; I < Rings; ++I)
@@ -784,25 +851,30 @@ void UPursuitTentacleComponent::DrawArm()
             const FVector Normal = Right * cos(Angle) + Up * sin(Angle);
             const bool Ridge = J % 4 == 0;
             FVector Offset = Normal * Radius * (Ridge ? 1.08 : 1.);
-            bool Edge = false;
+            double Rim = 0;
             if (Morph > 0 && U > 0.75)
             {
                 const double T = (U - 0.75) * 4;
                 const FVector Down = FVector::VectorPlaneProject(-FVector::UpVector, Axis).GetSafeNormal();
                 const double Face = (1 + FVector::DotProduct(Normal, Down)) * 0.5;
-                if (SnapAction == ETentacleSnap::Axe)
+                if (IsBlade())
                 {
                     const double Arc = FMath::Max(0., 1 - FMath::Square((T - 0.61) / 0.39));
                     const double Back = 14 * sin(UE_DOUBLE_PI * T) + 18 * exp(-FMath::Square((T - 0.56) / 0.09));
-                    Offset += Morph * (Down * (98 * pow(Arc, 0.3) * Face - Back * (1 - Face))
-                        + Axis * (Face * Face * (T - 0.61) * FMath::SmoothStep(0.22, 0.48, T) * (T < 0.61 ? 48 : 138)));
-                    Edge = Face > 0.92;
+                    const bool Barbs = SnapAction == ETentacleSnap::Barbs;
+                    const double Tooth = FMath::Max(0., 1 - FMath::Abs((I - 144) % 10 - 5) / 4.5);
+                    const double Beard = Barbs ? (11 + pow(Tooth, 1.65) * (62 + 36 * sin(UE_DOUBLE_PI * T)))
+                        * FMath::SmoothStep(0., 0.19, T) : 98 * pow(Arc, 0.3);
+                    const double Sweep = Barbs ? Beard * 0.16 : Face * (T - 0.61)
+                        * FMath::SmoothStep(0.22, 0.48, T) * (T < 0.61 ? 48 : 138);
+                    Offset += Morph * (Down * (Beard * Face - Back * (1 - Face)) + Axis * Face * Sweep);
+                    Rim = FMath::SmoothStep(0.90, 1., Face);
                 }
                 else
                 {
-                    const double Width = 22 * (1 - pow(T, 1.6)) * (0.72 + 0.28 * FMath::Abs(cos(2 * Angle)));
+                    const double Width = (8.4 + 13.6 * FMath::Clamp(SpikeFlare, 0.f, 1.f)) * (1 - pow(T, 1.6)) * (0.72 + 0.28 * FMath::Abs(cos(2 * Angle)));
                     Offset = FMath::Lerp(Offset, Normal * Width, Morph * FMath::SmoothStep(0., 0.19, T));
-                    Edge = J % 3 == 0;
+                    Rim = FMath::SmoothStep(0.84, 1., FMath::Abs(cos(2 * Angle)));
                 }
             }
             Vertices.Add(Centers[I] + Offset);
@@ -812,7 +884,16 @@ void UPursuitTentacleComponent::DrawArm()
             const FColor Pulse = bGuardingLane ? FColor(8, 65 + 125 * Wave, 170 + 85 * Wave, 220)
                 : FColor(85 + 155 * Wave, 9 + 36 * Wave, 20, 220);
             const bool Accent = AimMode != EAim::None && bBulbousTip && (U > 0.965 || I == 163);
-            Colors.Add(Edge || Accent ? FColor(255, 139, 53, 230) : Ridge ? Pulse : FColor(12, 3, 18, 0));
+            FColor Tint = Accent ? FColor(255, 139, 53, 230) : Ridge ? Pulse : FColor(12, 3, 18, 0);
+            if (Morph > 0 && U > 0.75)
+            {
+                const double Fade = Morph * FMath::SmoothStep(0.75, 0.80, U);
+                Tint = FColor(FMath::Lerp(double(Tint.R), 122 + 133 * Rim, Fade),
+                    FMath::Lerp(double(Tint.G), 9 + 130 * Rim, Fade),
+                    FMath::Lerp(double(Tint.B), 26 + 27 * Rim, Fade),
+                    FMath::Lerp(double(Tint.A), 35 + 195 * Rim, Fade));
+            }
+            Colors.Add(Tint);
         }
     }
 

@@ -56,15 +56,18 @@ For both Track and Strike, **Tip Weight** controls the motion of the leading end
 
 Put three **Pursuit Tentacle** components on an Actor facing out of the ground, about four metres from the target. On BeginPlay call **Track** on each with a target Actor. Each component can watch a different Actor. For an uneven rhythm try **Inspection Rate** values of 1, 0.63 and 1.43. Rate changes inspection speed only. Set **Grip Radius** in centimetres if the target lacks a sphere or capsule.
 
-When a component reaches **Tracking**, call **Snap** on that component with one of the three actions. The node returns false if the arm is busy or has no valid tracked actor. Each arm runs its own clock. After recovery it resumes tracking. Use a timer or a one-shot event to trigger the next action. Calling Snap every time Tracking begins makes a loop.
+When a component reaches **Tracking**, call **Snap** on that component with one of the four actions. The node returns false if the arm is busy or has no valid tracked actor. Each arm runs its own clock. After recovery it resumes tracking. Use a timer or a one-shot event to trigger the next action. Calling Snap every time Tracking begins makes a loop.
 
 | Action | Motion after the cue |
 | --- | --- |
-| Grab | Reaches the flank in 0.23 s, closes in 0.65 s and holds to 1.88 s. The coil follows the actor during the hold. Recovery ends at 3.02 s. |
-| Spike | Forms a point, thrusts from 0.57 to 0.78 s and extends 146 cm beyond the far side. |
-| Axe | Grows a blade, swings down from 0.91 to 1.15 s and rebounds. Both weapon shapes return to tracking at 2.36 s. |
+| Grab | Reaches the flank in 0.23 s, accelerates into **Snap Turns** (1 to 3, default 2) by 0.66 s and holds on the moving actor to 1.88 s. Recovery ends at 3.02 s. |
+| Spike | **Spike Flare** varies the point from needle (0) to broad lance (1). It thrusts from 0.57 to 0.78 s and extends 146 cm beyond the far side. |
+| Axe | Raises a crescent, drops at 0.78 to 0.88 s depending on **Tip Weight**, hits at 1.13 s, rebounds and pulls free. |
+| Barbs | Grows five teeth along the same swinging edge. Spike, Axe and Barbs all return to tracking at 2.36 s. |
 
-To mimic the Target room, start a shared timer after the arms reach Tracking. Cue the rear arm with Grab at 2.25 s, the left with Spike at 5.25 s and the right with Axe at 8 s. The browser demo animates the target lift. In Unreal the game controls the actor. Snap animates the arm only. The centreline sweep respects the length budget and blocking scenery, ignores the tracked actor and does not sweep the full blade. Arms have no mutual collision or damage logic. The sample map continues to run coordinated pursuit.
+To mimic the Target room, start a shared timer after the arms reach Tracking. Cue the rear arm with Grab at 2.25 s, the left with Spike at 5.25 s and the right with Axe at 8 s. The browser demo animates the target lift. In Unreal the game controls the actor. Snap animates the arm only. The centreline sweep respects the length budget and blocking scenery, ignores the tracked actor and does not sweep the full blade. The sample map continues to run coordinated pursuit.
+
+**Avoid Sibling Arms** is on by default. Track components on one actor compare world-space paths, including during Snap. A grip has priority, a spike goes below it and a swing reserves space overhead. Place the sockets apart with room above and below the target. The adjustment uses world Z even on rotated hosts. Disable the option on a component to exclude it. This is visual steering. It can miss fast crossings, shared roots or wide edges. It does not apply contact forces, restrain a pawn or deal damage. Pursue and the coordinated hunt use separate routing.
 
 ## Wind up and strike
 

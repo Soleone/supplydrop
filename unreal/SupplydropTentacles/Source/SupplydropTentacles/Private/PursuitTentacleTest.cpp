@@ -367,10 +367,21 @@ bool FTentacleCurveTest::RunTest(const FString&)
         TestFalse(TEXT("A busy arm rejects a second cue"), Arm->Snap(ETentacleSnap::Spike));
         Observe(42);
         TestTrue(TEXT("Grab closes in under a second"), Arm->Phase == ETentaclePhase::Holding);
+        TestTrue(TEXT("Two turns pass the same side at rising heights"),
+            FVector::Dist2D(Ring(80), Ring(136)) < 2 && FVector::Dist2D(Ring(136), Ring(192)) < 2 &&
+            Ring(192).Z > Ring(136).Z + 30 && Ring(136).Z > Ring(80).Z + 30);
         TestTrue(TEXT("Another arm stays ready to attack independently"), Other->Snap(ETentacleSnap::Axe));
         for (int32 I = 0; I < 62; ++I) TickOther(1.f/60);
         TestTrue(TEXT("Axe and grab use separate attack clocks"),
             Other->Phase == ETentaclePhase::Striking && Arm->Phase == ETentaclePhase::Holding);
+        TickOther(2);
+        TestTrue(TEXT("Thrust across a held grip"), Other->Snap(ETentacleSnap::Spike));
+        TickOther(0.9f);
+        const double Below = Other->GetTipLocation().Z;
+        Other->bAvoidSiblingArms = false;
+        TickOther(0.01f);
+        TestTrue(TEXT("Sibling avoidance routes the thrust under the grip"),
+            Below + 30 < Other->GetTipLocation().Z && Arm->Phase == ETentaclePhase::Holding);
         Other->Retract();
         TickOther(2);
         TestTrue(TEXT("Releasing one arm leaves the other holding"),
@@ -385,16 +396,20 @@ bool FTentacleCurveTest::RunTest(const FString&)
         Observe(54);
         const FVector Through = Ring(192) - Goal->GetActorLocation();
         TestTrue(TEXT("Spike extends beyond the far side of the target"), Through.X > 150 &&
-            Arm->Phase == ETentaclePhase::Striking && Radius(155) > 11);
+            Arm->Phase == ETentaclePhase::Striking && Radius(155) < 9 && Radius(155) > 4);
+        const double Needle = Radius(155);
+        Arm->SpikeFlare = 1;
+        Observe(1);
+        TestTrue(TEXT("Flare broadens the active spike"), Radius(155) > 2 * Needle);
         Observe(96);
         TestTrue(TEXT("Axe after spike"), Arm->Snap(ETentacleSnap::Axe));
         Observe(48);
         const double Raised = Ring(192).Z;
-        auto BladeHeight = [Mesh]()
+        auto BladeHeight = [Mesh](int32 Index = 173)
         {
             FBox Bounds(ForceInit);
             for (int32 J = 0; J < 12; ++J)
-                Bounds += Mesh->GetProcMeshSection(0)->ProcVertexBuffer[173*13+J].Position;
+                Bounds += Mesh->GetProcMeshSection(0)->ProcVertexBuffer[Index*13+J].Position;
             return Bounds.GetSize().Z;
         };
         const double Blade = BladeHeight();
@@ -404,6 +419,11 @@ bool FTentacleCurveTest::RunTest(const FString&)
         Observe(90);
         TestTrue(TEXT("Arm returns to a taper and stays on target"), BladeHeight() < 20 &&
             Arm->Phase == ETentaclePhase::Tracking && Arm->Target == Goal);
+        TestTrue(TEXT("Cluster instead of axe"), Arm->Snap(ETentacleSnap::Barbs));
+        Observe(70);
+        for (int32 Peak = 149; Peak < 192; Peak += 10)
+            TestTrue(TEXT("Separate barbs"), BladeHeight(Peak) > BladeHeight(Peak - 4) + 20);
+        Observe(90);
         Step(3);
         Observe(210);
         const FVector Tracked = Ring(192);

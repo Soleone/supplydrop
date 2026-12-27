@@ -11,7 +11,7 @@ enum class ETentaclePhase : uint8
 };
 
 UENUM(BlueprintType)
-enum class ETentacleSnap : uint8 { Grab, Spike, Axe };
+enum class ETentacleSnap : uint8 { Grab, Spike, Axe, Barbs };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTentaclePhaseChanged, ETentaclePhase, Phase, AActor*, Target);
 
@@ -55,6 +55,18 @@ public:
     /** Weight of the leading end. Controls lag, delayed release and rebound. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Aim", DisplayName="Tip Weight", meta=(ClampMin="0", ClampMax="1"))
     float HeadWeight = 0.75f;
+
+    /** Wind this many times during a snap grab. Independent of the pursuit grip. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Snap", meta=(ClampMin="1", ClampMax="3"))
+    int32 SnapTurns = 2;
+
+    /** From needle to broad lance. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Snap", meta=(ClampMin="0", ClampMax="1"))
+    float SpikeFlare = 0;
+
+    /** Let sibling Track components on this actor steer around each other. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Snap")
+    bool bAvoidSiblingArms = true;
 
     /** Wait for this local player and follow their current pawn through respawns. */
     UFUNCTION(BlueprintCallable, Category="Tentacle")
@@ -201,6 +213,9 @@ private:
     ETentacleSnap SnapAction = ETentacleSnap::Grab;
     double SnapTime = -1;
     FVector GripHeading = FVector::ZeroVector;
+    void AvoidSiblings();
+    bool IsBlade() const { return SnapAction == ETentacleSnap::Axe || SnapAction == ETentacleSnap::Barbs; }
+    double EdgeMorph() const;
     void ShapeSnap(FVector Center, double Radius, bool bSphere);
     double AimGirth(double U) const;
 
