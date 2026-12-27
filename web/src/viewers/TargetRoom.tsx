@@ -15,6 +15,7 @@ export default function TargetRoom() {
     turns: 2,
     weight: 0.7,
     headWeight: 0.75,
+    bulbousTip: false,
   });
   const [path, setPath] = useState(() => demo("Wrap"));
   const [frame, setFrame] = useState(fps * 4);
@@ -93,6 +94,7 @@ export default function TargetRoom() {
             items={[
               { value: "Wrap", label: "Wrap" },
               { value: "Chase", label: "Chase" },
+              { value: "Track", label: "Track" },
               { value: "Strike", label: "Strike" },
             ]}
             onChange={restart}
@@ -129,15 +131,14 @@ export default function TargetRoom() {
             items={["1", "2", "3"].map((value) => ({ value, label: value }))}
             onChange={(v) => setTrial({ ...trial, turns: Number(v) })}
           />
-        ) : trial.mode === "Strike" ? (
+        ) : trial.mode === "Strike" || trial.mode === "Track" ? (
           <div>
             <span className="flex justify-between font-medium">
-              Head weight{" "}
-              <span className="tabular-nums">{Math.round(trial.headWeight * 100)}%</span>
+              Tip weight <span className="tabular-nums">{Math.round(trial.headWeight * 100)}%</span>
             </span>
             <div className="flex h-9">
               <Slider
-                aria-label="Head weight"
+                aria-label="Tip weight"
                 min={0}
                 max={1}
                 step={0.05}
@@ -224,6 +225,19 @@ export default function TargetRoom() {
             onValueChange={(v) => setTrial({ ...trial, weight: [v].flat()[0] })}
           />
         </div>
+        {(trial.mode === "Strike" || trial.mode === "Track") && (
+          <div className="w-36">
+            <Segments
+              label="Tip shape"
+              value={trial.bulbousTip ? "Bulb" : "Taper"}
+              items={[
+                { value: "Taper", label: "Taper" },
+                { value: "Bulb", label: "Bulb" },
+              ]}
+              onChange={(shape) => setTrial({ ...trial, bulbousTip: shape === "Bulb" })}
+            />
+          </div>
+        )}
         <p className="min-w-48 flex-1 text-xs text-muted-foreground">
           Drag to steer. Shift-drag to change height. Right-drag to orbit. Scroll to zoom.
         </p>

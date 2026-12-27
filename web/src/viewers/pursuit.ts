@@ -1,12 +1,13 @@
 import { CatmullRomCurve3, CubicBezierCurve3, MathUtils, Vector3 } from "three";
 
 export type Trial = {
-  mode: "Wrap" | "Chase" | "Strike";
+  mode: "Wrap" | "Chase" | "Track" | "Strike";
   shape: "Orb" | "Canister";
   radius: number;
   turns: number;
   weight: number;
   headWeight: number;
+  bulbousTip: boolean;
 };
 
 export const fps = 24;
@@ -55,6 +56,20 @@ export function demo(mode: Trial["mode"]) {
       return p;
     }
     const phase = (2 * PI * t) / duration;
+    if (mode === "Track") {
+      // Short pauses give the body time to settle after the tip turns.
+      const turn =
+        smoothstep(t, 0.45, 1.95) -
+        smoothstep(t, 3, 4.45) +
+        smoothstep(t, 5.6, 7.5) -
+        smoothstep(t, 8.4, 10.8);
+      const lift =
+        smoothstep(t, 0.7, 1.85) -
+        smoothstep(t, 2.7, 4.1) +
+        smoothstep(t, 4.8, 6.1) -
+        smoothstep(t, 7, 8.6);
+      return new Vector3(1.75 + 0.85 * sin(phase * 2), 1.35 + 1.6 * lift, 3.1 * turn - 1.55);
+    }
     if (mode === "Strike")
       return new Vector3(1.8 + 0.42 * sin(phase), 1.65 + 0.36 * sin(phase * 2), 1.25 * cos(phase));
     return new Vector3(
@@ -348,27 +363,34 @@ export function strikePose(frame: number, head: number) {
     tension: load * (1 - smoothstep(t, 0.95, 1.35)),
     travel: smoothstep(t, 0.75, 1.42),
     pulse,
-    head: head * (0.7 + 0.3 * impact),
+    impact,
   };
 }
 
-function strike(trial: Trial, path: Vector3[], frame: number) {
+function aim(trial: Trial, path: Vector3[], frame: number) {
   const head = trial.headWeight;
-  const { draw, reach, brace, recoil } = strikePose(frame, head);
+  const tracking = trial.mode === "Track";
+  const { draw, reach, brace, recoil } = strikePose(tracking ? 0 : frame, head);
   const root = new Vector3(-3.4, 0, 0);
   const target = path[frame];
   const forward = target.clone().sub(root).setY(0).normalize();
   const side = new Vector3(-forward.z, 0, forward.x);
   const contact = target.clone().addScaledVector(forward, -trial.radius);
   const size = root.distanceTo(contact);
-  const tip = root.clone().lerp(contact, 0.54 - (0.21 + 0.09 * head) * draw);
+  const lag = targetLag(path, frame);
+  const tip = root.clone().lerp(contact, tracking ? 0.76 : 0.54 - (0.21 + 0.09 * head) * draw);
   tip.y += size * (0.24 + 0.29 * draw - 0.09 * head - 0.13 * recoil);
   tip.addScaledVector(side, size * (0.07 + 0.21 * draw + 0.12 * recoil)).lerp(contact, reach);
+  if (tracking) {
+    // The end turns immediately, then the mass of the arm catches up.
+    tip.addScaledVector(lag, 0.36 * head);
+    tip.y -= size * 0.11;
+  }
   const shoulder = root.clone().addScaledVector(side, -size * (0.22 + 0.22 * brace));
   // Pull the control point, so a fast drag cannot fold a short arm in half.
   shoulder.addScaledVector(forward, -size * 0.31 * brace);
-  shoulder.addScaledVector(targetLag(path, frame), trial.weight);
-  shoulder.y += size * (0.62 + 0.42 * brace - 0.13 * trial.weight);
+  shoulder.addScaledVector(lag, trial.weight * (tracking ? 1.7 : 1));
+  shoulder.y += size * ((tracking ? 0.92 : 0.62) + 0.42 * brace - 0.13 * trial.weight);
   // The final tangent always points at the target, including during wind-up.
   const neck = tip
     .clone()
@@ -378,7 +400,7 @@ function strike(trial: Trial, path: Vector3[], frame: number) {
 }
 
 export function solve(trial: Trial, path: Vector3[], frame: number) {
-  if (trial.mode === "Strike") return strike(trial, path, frame);
+  if (trial.mode === "Strike" || trial.mode === "Track") return aim(trial, path, frame);
   return trial.mode === "Wrap" ? wrap(trial, path, frame) : chase(path, frame, trial);
 }
 

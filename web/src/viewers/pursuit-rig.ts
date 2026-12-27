@@ -6,6 +6,7 @@ import {
   CylinderGeometry,
   Float32BufferAttribute,
   Group,
+  MathUtils,
   Mesh,
   MeshStandardMaterial,
   NumberKeyframeTrack,
@@ -35,7 +36,7 @@ const up = new Vector3(0, 1, 0);
 // Store radial changes as morphs. Scaling a joint in the chain would
 // scale every downstream joint and move the striking point off target.
 const bands = 10;
-function muscles(g: BufferGeometry) {
+function muscles(g: BufferGeometry, striking: boolean) {
   const positions = g.getAttribute("position");
   const rings = g.getAttribute("skinIndex");
   g.morphTargetsRelative = true;
@@ -45,17 +46,21 @@ function muscles(g: BufferGeometry) {
     offset.name = name;
     for (let i = 0; i < positions.count; i++) {
       const u = rings.getX(i) / (joints - 1);
-      const amount = gain * Math.exp(-(((u - center) / width) ** 2));
+      // Let the contraction dissipate before it reaches the tapered end.
+      const fade = name === "Head" ? 1 : 1 - MathUtils.smoothstep(u, 0.6, 0.82);
+      const amount = fade * gain * Math.exp(-(((u - center) / width) ** 2));
       offset.setXYZ(i, positions.getX(i) * amount, 0, positions.getZ(i) * amount);
     }
     g.morphAttributes.position!.push(offset);
   }
-  bulge("Head", 0.912, 0.066, 1.5);
+  bulge("Head", 0.912, 0.066, 2.6);
+  if (!striking) return;
   bulge("Shoulder", 0.33, 0.2, 0.46);
-  for (let i = 0; i < bands; i++) bulge("Pulse_" + i, 0.12 + (0.74 * i) / (bands - 1), 0.118, 0.55);
+  for (let i = 0; i < bands; i++) bulge("Pulse_" + i, 0.12 + (0.61 * i) / (bands - 1), 0.118, 0.55);
 }
 
-function skin(striking: boolean) {
+function skin(mode: Trial["mode"]) {
+  const aimed = mode === "Strike" || mode === "Track";
   const vertices = [],
     colors = [],
     indices = [],
@@ -71,12 +76,13 @@ function skin(striking: boolean) {
       const a = (2 * Math.PI * j) / sides;
       const ridge = 0.5 + 0.5 * Math.cos(a * 6 + u * 18);
       const ribs = 0.5 + 0.5 * Math.cos(2.1 * i + 1.7 * Math.cos(a * 2));
-      const r = thickness(u) * (0.93 + 0.055 * ridge + 0.015 * ribs);
+      const taper = aimed ? 1 - 0.45 * MathUtils.smoothstep(u, 0.55, 1) : 1;
+      const r = taper * thickness(u) * (0.93 + 0.055 * ridge + 0.015 * ribs);
       vertices.push(r * Math.cos(a), u * restLength, r * Math.sin(a));
       const color = ink.clone().lerp(flesh, 0.03 + 0.63 * ridge ** 2 + 0.34 * ribs ** 2);
       if ((j + Math.floor(i / 8)) % 12 === 0 || (j % 6 === 1 && i % 6 === 0))
         color.lerp(gold, 0.85);
-      if (striking && u > 0.83) color.lerp(gold, u > 0.965 || i === 122 ? 0.9 : 0.3 * ridge);
+
       colors.push(color.r, color.g, color.b);
       indices.push(i, 0, 0, 0);
       weights.push(1, 0, 0, 0);
@@ -131,7 +137,7 @@ function skin(striking: boolean) {
   g.setAttribute("skinWeight", new Float32BufferAttribute(weights, 4));
   g.setIndex(faces);
   g.computeVertexNormals();
-  if (striking) muscles(g);
+  if (aimed) muscles(g, mode === "Strike");
   const mesh = new SkinnedMesh(
     g,
     new MeshStandardMaterial({ vertexColors: true, roughness: 0.29, metalness: 0.22 }),
@@ -184,7 +190,7 @@ function payload({ shape, radius: r }: Trial) {
 
 export function makeRig(trial: Trial) {
   const group = new Group(),
-    arm = skin(trial.mode === "Strike"),
+    arm = skin(trial.mode),
     target = payload(trial);
   group.add(arm, target);
   const bones = arm.skeleton.bones;
@@ -194,13 +200,16 @@ export function makeRig(trial: Trial) {
     inverse = new Quaternion();
   function pose(path: Vector3[], frame: number, settings = trial) {
     const { centers, length } = solve(settings, path, frame);
-    if (arm.morphTargetInfluences) {
-      const { tension, head, travel, pulse } = strikePose(frame, settings.headWeight);
-      const weights = arm.morphTargetInfluences;
-      weights[0] = head;
-      weights[1] = tension;
-      const at = travel * (bands - 1);
-      for (let i = 0; i < bands; i++) weights[i + 2] = pulse * Math.max(0, 1 - Math.abs(i - at));
+    const weights = arm.morphTargetInfluences;
+    if (weights) {
+      weights[0] = settings.bulbousTip ? 0.7 : 0;
+      if (settings.mode === "Strike") {
+        const { tension, impact, travel, pulse } = strikePose(frame, settings.headWeight);
+        if (settings.bulbousTip) weights[0] += 0.3 * impact;
+        weights[1] = tension;
+        const at = travel * (bands - 1);
+        for (let i = 0; i < bands; i++) weights[i + 2] = pulse * Math.max(0, 1 - Math.abs(i - at));
+      }
     }
     target.position.copy(path[frame]);
     prior.copy(up);
@@ -211,8 +220,7 @@ export function makeRig(trial: Trial) {
       tangent
         .subVectors(centers[Math.min(i + 1, joints - 1)], centers[Math.max(i - 1, 0)])
         .normalize();
-      if (settings.mode === "Strike" && i === joints - 1)
-        tangent.subVectors(path[frame], centers[i]).normalize();
+      if (weights && i === joints - 1) tangent.subVectors(path[frame], centers[i]).normalize();
       inverse.copy(rotation).invert();
       const bone = bones[i];
       if (i) bone.position.subVectors(centers[i], centers[i - 1]).applyQuaternion(inverse);

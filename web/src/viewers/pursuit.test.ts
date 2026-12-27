@@ -21,6 +21,7 @@ const wrap: Trial = {
   radius: 0.8,
   weight: 0.7,
   headWeight: 0.75,
+  bulbousTip: false,
 };
 const chase: Trial = { ...wrap, mode: "Chase" };
 
@@ -192,20 +193,21 @@ test("generate.target-room: the head winds up on target and lands on cue at eith
     }
 });
 
-test("generate.target-room: a contraction travels along the skin and swells the head at contact", () => {
+test("generate.target-room: a contraction travels down the arm while the tip keeps its taper", () => {
   const trial: Trial = { ...wrap, mode: "Strike", shape: "Canister" };
   const path = demo("Strike");
   const { arm, group, pose } = makeRig(trial);
-  function radius(frame: number, ring: number, headWeight = 1) {
-    pose(path, frame, { ...trial, headWeight });
+  function radius(frame: number, ring: number, headWeight = 1, bulbousTip = false) {
+    pose(path, frame, { ...trial, headWeight, bulbousTip });
     group.updateMatrixWorld(true);
     const center = arm.skeleton.bones[ring].getWorldPosition(new Vector3());
     return arm.getVertexPosition(ring * 24, new Vector3()).distanceTo(center);
   }
   expect(radius(32, 47)).toBeGreaterThan(1.4 * radius(0, 47));
-  expect(radius(41, 95)).toBeGreaterThan(1.3 * radius(32, 95));
-  expect(radius(45, 131)).toBeGreaterThan(1.3 * radius(0, 131));
-  expect(radius(45, 131)).toBeGreaterThan(1.8 * radius(45, 131, 0));
+  expect(radius(41, 80)).toBeGreaterThan(1.3 * radius(32, 80));
+  expect(radius(45, 131)).toBeLessThan(radius(45, 115));
+  expect(radius(45, 131)).toBeCloseTo(radius(45, 131, 0), 5);
+  expect(radius(45, 131, 0, true)).toBeGreaterThan(2 * radius(45, 131));
   for (let frame = 40; frame <= 50; frame++) {
     pose(path, frame);
     group.updateMatrixWorld(true);
@@ -234,4 +236,26 @@ test("generate.target-room: dragging a strike close to the mount keeps a round b
     }
   }
   expect(peak).toBeLessThan(Math.PI / 10);
+});
+
+test("generate.target-room: an ordinary tip turns first, then the suspended body catches up", () => {
+  const trial: Trial = { ...wrap, mode: "Track" };
+  const path = demo("Track").map(() => new Vector3(2, 1.8, 0));
+  steer(trial, path, 10, new Vector3(2, 1.8, 1.55));
+  const before = solve(trial, path, 0).centers;
+  const turning = solve(trial, path, 17).centers;
+  const settled = solve(trial, path, 60).centers;
+  const tip = turning.at(-1)!;
+  expect(tip.z - before.at(-1)!.z).toBeGreaterThan(0.6);
+  expect(turning[72].z).toBeLessThan(before[72].z);
+  expect(settled[72].z).toBeGreaterThan(before[72].z + 0.2);
+  expect(tip.z).toBeLessThan(solve({ ...trial, headWeight: 0 }, path, 17).centers.at(-1)!.z);
+  expect(solve({ ...trial, bulbousTip: true }, path, 17).centers).toEqual(turning);
+  for (const f of [0, 12, 17, 22, 60]) {
+    const pose = solve(trial, path, f).centers;
+    const aim = path[f].clone().sub(pose.at(-1)!);
+    expect(pose[0]).toEqual(before[0]);
+    expect(aim.length()).toBeGreaterThan(trial.radius);
+    expect(pose.at(-1)!.clone().sub(pose.at(-2)!).angleTo(aim)).toBeLessThan(0.1);
+  }
 });
