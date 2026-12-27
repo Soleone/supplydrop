@@ -1,5 +1,6 @@
 """Writes the FBX of a creature for Unreal, with its skeleton, its clips and the maps in the way the importer looks for them."""
 import bpy, numpy as np
+from mathutils import Matrix
 from glass import SUFFIX
 
 def maps(material, folder):
@@ -31,8 +32,24 @@ def maps(material, folder):
         if image.packed_file:
             image.unpack(method='REMOVE')
 
+def in_centimeters(body):
+    """In meters, Unreal gives the skeleton a first bone scaled by 100. A ragdoll then sinks to its hips and anything
+    held by a bone is 100 times too big."""
+    rig = body.find_armature()
+    bpy.context.scene.unit_settings.scale_length = .01
+    rig.name = 'Armature'  # Unreal drops a wrapper with this name.
+    for data in (rig.data, body.data):
+        data.transform(Matrix.Scale(100, 4))
+    for action in bpy.data.actions:
+        for curve in action.layers[0].strips[0].channelbags[0].fcurves:
+            if curve.data_path.endswith('.location'):
+                for key in curve.keyframe_points:
+                    key.co_ui.y *= 100
+                curve.update()
+    rig.update_tag()  # Without it the export plays the bones at their old size.
+
 def save(file, body):
-    """The clips have to lie on tracks that aren't muted. Changes the material."""
+    """The clips have to lie on tracks that aren't muted. Changes the material and the size of everything."""
     for material in body.data.materials:
         if material.name.endswith(SUFFIX):
             # The importer makes its own see-through material. FBX would add the picture a second time.
@@ -40,6 +57,7 @@ def save(file, body):
                 if link.to_socket.name == 'Alpha':
                     material.node_tree.links.remove(link)
     maps(body.data.materials[0], file.parent)
+    in_centimeters(body)
     bpy.ops.export_scene.fbx(filepath=str(file), object_types={'ARMATURE', 'MESH'},
-        apply_scale_options='FBX_SCALE_UNITS', axis_forward='-Y', axis_up='Z', mesh_smooth_type='FACE', path_mode='COPY',
+        axis_forward='-Y', axis_up='Z', mesh_smooth_type='FACE', path_mode='COPY',
         embed_textures=True, add_leaf_bones=False, bake_anim_use_all_actions=False, bake_anim_simplify_factor=0)

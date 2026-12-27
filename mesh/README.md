@@ -149,7 +149,7 @@ and badgers, or one of its own for everything that isn't an ordinary animal on f
 | `rig.py` | Finds the joints from the surface (`fit.py`) and weights the skin (`weights.py`). |
 | `plant.py` | Idle, Walk, Trot (`walk.py`) and Run, with feet locked to the ground at one speed. Hooves gallop and keep their front knees straight under load. |
 | `clips.py` | The other clips, keyed by hand in degrees and hip heights in `CLIPS`. Hooves kick instead of swiping and pouncing. |
-| `bake.py` | Back to the asked size; writes GLB, FBX, the preview and `rigged.json` with each clip's length and speed. |
+| `bake.py` | Back to the asked size; writes GLB, FBX in centimeters down to the bones, because a ragdoll of scaled bones sinks into the floor, the preview and `rigged.json` with each clip's length and speed. |
 
 Lizards and snakes share only `mouth.py` and `bake.py` with those. `straighten.py` finds the line through the middle of the
 body and lays it out straight, whatever curve it was drawn in; `reptile.py` puts a chain of joints along it, finds a
