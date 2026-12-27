@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -212,4 +213,26 @@ test('mesh.request: rejects impossible sizes and unknown kinds; reports pipeline
   const job = await run(meshes, { kind: 'prop', prompt: 'fail' });
   assert.equal(job.state, 'failed');
   assert.match(job.error, /Fake model failure/);
+});
+
+test('mesh.follow: notifies SSE followers when jobs or loaded models change and stops on close', async t => {
+  const { meshes, pack } = fixture(t);
+  const events = [];
+  const res = Object.assign(new EventEmitter(), {
+    writeHead() {},
+    write(chunk) { events.push(chunk); return true; },
+  });
+  meshes.follow(res);
+  await run(meshes, { kind: 'prop', prompt: 'Lantern', pack: pack.title });
+  assert.ok(events.length >= 2);
+  assert.ok(events.every(chunk => chunk === 'event: changed\ndata: {}\n\n'));
+
+  const beforeLoad = events.length;
+  await meshes.changeLoaded({ load: 'trellis2' });
+  assert.ok(events.length > beforeLoad);
+
+  res.emit('close');
+  const afterClose = events.length;
+  await meshes.changeLoaded({ unload: true });
+  assert.equal(events.length, afterClose);
 });

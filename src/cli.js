@@ -457,7 +457,7 @@ async function main([command, ...args]) {
     console.log(JSON.stringify(result, null, 2));
     return;
   }
-  if ((['fetch', 'labels', 'sets', 'generate', 'generated', 'master'].includes(command) || packAction) && values.server === undefined && values.db === undefined) {
+  if ((['fetch', 'labels', 'sets', 'generate', 'generated', 'master'].includes(command) || packAction || packDownload) && values.server === undefined && values.db === undefined) {
     const port = integer(String(config.port ?? 4317), null, 'server', 1, 65535);
     if (await fetchServerAvailable(port)) values.server = String(port);
     else console.error(`No Supplydrop server on port ${port}; using the local catalog.`);

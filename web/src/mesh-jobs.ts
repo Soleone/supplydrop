@@ -10,29 +10,42 @@ import {
   SHOWCASE,
   loadMeshJobs,
 } from "@/api";
+import { subscribeMeshChanges } from "@/server-events";
 
 export const activeMesh = (job: MeshJob) => (!job.action || job.action === "draft") && !job.endedAt;
 
-/** Assets in progress and mesh jobs, also those of the CLI. Steps take a while, so the page asks instead of listening. */
+/** Assets in progress and mesh jobs, also those of the CLI. Wakes up on server events and polls while busy. */
 export function useMeshJobs(soundsRunning: boolean) {
   const [state, setState] = useState<MeshSnapshot | null>(null);
   const [error, setError] = useState("");
   const lastJson = useRef("");
-  const refresh = useCallback(
-    () =>
-      loadMeshJobs().then(
-        (next) => {
+  const inFlight = useRef(false);
+  const queued = useRef(false);
+  const refresh = useCallback(async () => {
+    if (inFlight.current) {
+      queued.current = true;
+      return;
+    }
+    inFlight.current = true;
+    try {
+      do {
+        queued.current = false;
+        try {
+          const next = await loadMeshJobs();
           const serialized = JSON.stringify(next);
           if (serialized !== lastJson.current) {
             lastJson.current = serialized;
             setState(next);
           }
           setError((prev) => (prev ? "" : prev));
-        },
-        (problem: Error) => setError(problem.message),
-      ),
-    [],
-  );
+        } catch (problem) {
+          setError((problem as Error).message);
+        }
+      } while (queued.current);
+    } finally {
+      inFlight.current = false;
+    }
+  }, []);
   const busy =
     soundsRunning ||
     state?.jobs.some((job) => !job.endedAt) ||
@@ -46,15 +59,19 @@ export function useMeshJobs(soundsRunning: boolean) {
     };
     tick();
     const timer = setInterval(tick, busy ? (SHOWCASE ? 250 : 2000) : 15_000);
-    const onVisible = () => {
-      if (!document.hidden) void refresh();
-    };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
+    return () => clearInterval(timer);
   }, [busy, refresh]);
+  useEffect(() => {
+    const onActive = () => {
+      if (typeof document === "undefined" || !document.hidden) void refresh();
+    };
+    const unsubscribe = subscribeMeshChanges(onActive);
+    document.addEventListener("visibilitychange", onActive);
+    return () => {
+      unsubscribe();
+      document.removeEventListener("visibilitychange", onActive);
+    };
+  }, [refresh]);
   return { state, error, refresh };
 }
 

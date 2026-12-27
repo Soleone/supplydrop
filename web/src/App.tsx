@@ -300,7 +300,7 @@ export function App() {
   const listing = browsing && !character;
   const [soundOpened, setSoundOpened] = useState(false);
   if (generatePlace?.tab === "sound" && !soundOpened) setSoundOpened(true);
-  const sounds = useSoundJobs(soundOpened);
+  const sounds = useSoundJobs(!SHOWCASE);
   const meshes = useMeshJobs(sounds.state?.jobs.some(({ endedAt }) => !endedAt) ?? false);
   const refreshMeshes = meshes.refresh;
   const [tagging, setTagging] = useState(false);
@@ -1725,9 +1725,7 @@ export function App() {
       library={library}
       meshes={meshes.state}
       onGenerating={({ type }) => {
-        // Activity only follows sounds once there are any.
-        if (type === "sound") setSoundOpened(true);
-        else void meshes.refresh();
+        if (type !== "sound") void meshes.refresh();
       }}
       onShowGenerated={({ type, pack }) => {
         setOpen(null);

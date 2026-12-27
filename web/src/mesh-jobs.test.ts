@@ -1,4 +1,4 @@
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import {
   type Draft,
   type DraftTake,
@@ -18,6 +18,7 @@ import {
   takeBefore,
   usualSeconds,
 } from "@/mesh-jobs";
+import { subscribeMeshChanges } from "@/server-events";
 
 const draft = (change: Partial<Draft> = {}): Draft => ({
   id: "a",
@@ -189,4 +190,33 @@ test("generate.next: goes on to the next asset of the kind that waits, round to 
   const jobs = [{ draft: "busy", state: "running" } as MeshJob];
   expect(nextWaiting(drafts[1], { drafts, jobs })?.id).toBe("first");
   expect(nextWaiting(drafts[3], { drafts, jobs })).toBeUndefined();
+});
+
+test("generate.activity: mesh:changed server events notify subscribers immediately", () => {
+  const listeners = new Map<string, Set<() => void>>();
+  const close = vi.fn();
+  class FakeEventSource {
+    static CLOSED = 2;
+    readyState = 1;
+    onopen: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    addEventListener(type: string, fn: () => void) {
+      let set = listeners.get(type);
+      if (!set) listeners.set(type, (set = new Set()));
+      set.add(fn);
+    }
+    close = close;
+  }
+  const previous = globalThis.EventSource;
+  globalThis.EventSource = FakeEventSource as unknown as typeof EventSource;
+  try {
+    const heard = vi.fn();
+    const unsubscribe = subscribeMeshChanges(heard);
+    for (const fn of listeners.get("mesh:changed") ?? []) fn();
+    expect(heard).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    expect(close).toHaveBeenCalledTimes(1);
+  } finally {
+    globalThis.EventSource = previous;
+  }
 });

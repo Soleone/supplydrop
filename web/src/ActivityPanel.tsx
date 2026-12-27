@@ -81,7 +81,6 @@ export function ActivityPanel({
   const change = (next: boolean) => {
     setOpen(next);
     setError("");
-    // Jobs of the CLI take a while to show up otherwise.
     if (next) return void refresh();
     // Results stay marked as new while the panel shows them.
     localStorage.setItem("activitySeenAt", String(Date.now()));

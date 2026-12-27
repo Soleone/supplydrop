@@ -47,6 +47,7 @@ const importListeners = new Set<() => void>();
 const importJobListeners = new Set<() => void>();
 const importSummaryListeners = new Set<() => void>();
 const soundListeners = new Set<() => void>();
+const meshListeners = new Set<() => void>();
 
 let stream: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -157,6 +158,9 @@ function connect() {
     };
     notify(soundListeners);
   });
+  events.addEventListener("mesh:changed", () => {
+    notify(meshListeners);
+  });
   events.onerror = () => {
     if (importFeed.connected) updateImport({ ...importFeed, connected: false });
     if (soundFeed.connected) {
@@ -230,6 +234,10 @@ export function useImportSummary(enabled = true) {
     ),
     () => (enabled ? importSummary : EMPTY_IMPORT_SUMMARY),
   );
+}
+
+export function subscribeMeshChanges(listener: () => void) {
+  return subscribeChannel(meshListeners, true)(listener);
 }
 
 export function useSoundJobs(enabled: boolean) {

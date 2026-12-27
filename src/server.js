@@ -182,6 +182,7 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
     adds.follow(channel('fetch'));
     importing?.follow(channel('import'));
     generation?.follow(channel('sound'));
+    meshes?.follow(channel('mesh'));
     const heartbeat = setInterval(() => {
       if (res.destroyed || res.writableEnded) return;
       res.write(': heartbeat\n\n');

@@ -119,6 +119,13 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   const saving = new Set();
   // Drafts a vision model is looking at while nothing runs for them.
   const checking = new Set();
+  const pages = new Set();
+  const notify = () => {
+    for (const page of pages) {
+      if (page.destroyed || page.writableEnded) { pages.delete(page); continue; }
+      try { page.write('event: changed\ndata: {}\n\n'); } catch { pages.delete(page); }
+    }
+  };
   const closing = new AbortController();
   const queue = sounds?.queue ?? generationQueue(db);
   // Pictures are drawn online for one asset while the GPU builds another.
@@ -251,6 +258,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     job.startedAt ??= Date.now();
     job.state = 'running';
     if (progress) job.progress = progress;
+    notify();
   };
   // One GPU job at a time: the sound model leaves the card before a mesh job starts. needs is the model it loads.
   function useGpu(job, work, needs) {
@@ -643,6 +651,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       job.endedAt = Date.now();
       saving.delete(job);
       controls.delete(job.id);
+      notify();
       if (['draft', 'motion', 'tentacles'].includes(job.action) && job.state !== 'stopped') ended.push(job);
       if (!hasJobs() && ended.length) {
         tell(finishedNote(ended));
@@ -677,6 +686,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   function halt(job) {
     job.state = 'stopping';
     job.progress = 'Stopping';
+    notify();
     controls.get(job.id).abort(new Error('Stopped'));
   }
 
@@ -741,6 +751,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     recent.set(job.id, job);
     if (recent.size > 50) recent.delete([...recent.values()].find(old => old.endedAt)?.id);
     controls.set(job.id, new AbortController());
+    notify();
     const done = run(job).finally(() => running.delete(done));
     running.add(done);
     return job;
@@ -964,7 +975,9 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
         if (loading || hasJobs()) throw new Error('Wait until no asset is being generated');
         await unload();
       }
-      return models.change(action, id);
+      const result = await models.change(action, id);
+      notify();
+      return result;
     },
     // What was running or waiting when the server was last stopped goes on. Only a server does this, not a command.
     resume() {
@@ -1002,12 +1015,18 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     /** Loads or unloads a model, or changes how long one stays and whether jobs are grouped by it. */
     async changeLoaded({ load, unload: ends, ...changes }) {
       queue.change(changes);
-      if (load === undefined && !ends) return;
+      if (load === undefined && !ends) { notify(); return; }
       if (loading || hasJobs() || sounds?.busy()) throw new Error('Wait until nothing is loading or being generated');
-      if (ends) return queue.loaded()?.unload();
+      if (ends) {
+        const result = await queue.loaded()?.unload();
+        notify();
+        return result;
+      }
       if (load === soundModel) {
         if (!sounds) throw new Error('Sound generation is not set up');
-        return sounds.warm();
+        const result = await sounds.warm();
+        notify();
+        return result;
       }
       const missing = setup();
       if (missing) throw new Error(missing);
@@ -1018,8 +1037,14 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       loading = queue.add(undefined, async () => {
         await sounds?.release();
         await make({}, ['load', load]);
-      }).finally(() => { loading = undefined; });
+      }).finally(() => { loading = undefined; notify(); });
+      notify();
       await loading;
+    },
+    follow(res) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+      pages.add(res);
+      res.on('close', () => pages.delete(res));
     },
     async unload() {
       if (hasJobs()) throw new Error('Stop mesh generation before unloading its model');
