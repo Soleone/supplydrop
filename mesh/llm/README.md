@@ -47,6 +47,8 @@ Opus took 15 to 60 minutes each, Sonnet 4 to 24, with up to seven at a time on a
 - The smallest models are fast and careless: GPT-6 Luna medium put a chest's lid beside its hinge, Haiku 5.5 low made a stool with blotchy
   wood ($0.02).
 - Changing a finished asset is cheap: Sonnet low made a lantern taller and hung it on a chain for $0.21.
+- Adding animations: Opus medium gave the marsh toad a death and a hit reaction in 25 minutes ($1.68). Mesh, weights and its three
+  older clips came out identical.
 - A picture to go by helps a lot: Sonnet low rebuilt a covered well from one in 5 minutes ($0.51), with the green roof the description asked
   for instead and a crank that turns.
 - Haiku low made a good folding chair ($0.08), but needs more tries: a chest took 13 minutes ($0.37).
