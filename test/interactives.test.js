@@ -38,6 +38,16 @@ test('a project shows the interactives of its plugins, and the newest version st
   assert.equal(await span(), 1200);
 });
 
+test('a demo finds its shared Interactives plugin beside the project', async t => {
+  const { root, db, project, span } = setup(t);
+  project('Shared', 'Plugins/Interactives', '2026-12-27T10:00:00+00:00', 950);
+  const file = join(root, 'Shared', 'Project', 'Demo.uproject');
+  mkdirSync(dirname(file));
+  writeFileSync(file, JSON.stringify({ AdditionalPluginDirectories: ['../Plugins'] }));
+  await takeInteractives(db, root, file);
+  assert.equal(await span(), 950);
+});
+
 test('a note keeps its settings and picture until it is done', async t => {
   const { root, db, project } = setup(t);
   await takeInteractives(db, root, project('Game', 'Plugins/Interactives', '2026-12-27T10:00:00+00:00', 1000));

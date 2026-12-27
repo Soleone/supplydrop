@@ -1,14 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { nativePath } from './windows.js';
 import { ingest } from './catalog.js';
 
 // The Interactives plugin of a project writes down its interactives, with their settings and meshes, each time one changes
 // (Tools/export_preview.py in its repo). A game has the plugin's repo as a submodule, one folder deeper.
 export function interactiveCatalogs(project) {
   const root = dirname(project);
-  return ['Plugins/*/Preview/catalog.json', 'Plugins/*/Plugins/*/Preview/catalog.json'].flatMap(pattern => globSync(pattern, { cwd: root }))
-    .map(file => join(root, file));
+  const shared = existsSync(project) ? JSON.parse(readFileSync(project, 'utf8')).AdditionalPluginDirectories ?? [] : [];
+  const folders = [join(root, 'Plugins'), ...shared.map(folder => resolve(root, nativePath(folder)))];
+  return folders.flatMap(cwd => globSync(['*/Preview/catalog.json', '*/Plugins/*/Preview/catalog.json'], { cwd })
+    .map(file => join(cwd, file)));
 }
 
 // Takes in what a project's plugins have to show. Two games can have different versions of a plugin: the newest stays.
