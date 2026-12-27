@@ -1,7 +1,7 @@
 """Puts the grey picture a hybrid is painted over together from a body and its parts.
 blender -b -P pose.py -- out.png wolf scorpion-tail goat-horns"""
 import bpy, math, sys
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 RAISED = ((0, .40, .76, .035), (0, .55, .80, .03), (0, .70, .83, .026), (0, .86, .88, .018))
 HANGING = ((0, .39, .77, .04), (0, .52, .72, .045), (0, .63, .56, .05), (0, .70, .38, .045), (0, .76, .22, .02))
@@ -30,7 +30,7 @@ def egg(at, radii):
     ball.size_x, ball.size_y, ball.size_z = (r / max(radii) for r in radii)
 
 
-# Each returns where a tail starts, where horns do, and where the left wing does.
+# Each returns where a tail starts, where horns do, where the left wing does, and its mouth for gape.
 def slim():
     tube((0, -.34, .70, .12), (0, -.2, .68, .135), (0, .1, .71, .115), (0, .32, .72, .115))
     tube((0, -.36, .74, .095), (0, -.50, .86, .085), (0, -.56, .90, .085))
@@ -39,7 +39,7 @@ def slim():
     both((.14, -.31, .035, .038), (.14, -.37, .03, .036))
     both((.09, .33, .70, .085), (.135, .26, .46, .055), (.14, .42, .27, .033), (.14, .39, .08, .030))
     both((.14, .385, .035, .036), (.14, .325, .03, .034))
-    return (.42, .76), (.045, -.57, .985), (.08, -.24, .80)
+    return (.42, .76), (.045, -.57, .985), (.08, -.24, .80), ((-.605, .888), (-.81, .866), (.042, .036, .026))
 
 
 def heavy():
@@ -50,7 +50,53 @@ def heavy():
     both((.16, -.31, .05, .055), (.16, -.38, .045, .05))
     both((.11, .30, .54, .115), (.155, .24, .36, .080), (.16, .36, .21, .056), (.16, .34, .08, .050))
     both((.16, .33, .05, .052), (.16, .27, .045, .048))
-    return (.44, .70), (.065, -.55, .77), (.12, -.22, .74)
+    return (.44, .70), (.065, -.55, .77), (.12, -.22, .74), ((-.64, .612), (-.855, .566), (.050, .044, .032))
+
+
+def gape(hinge, tip, hollow, angle=30):
+    """Opens the mouth between those two (y, z): what lies below that line turns down around the hinge, and a throat is
+    hollowed out as wide, deep behind the hinge and high as that. Over a closed one FLUX draws no teeth or tongue."""
+    scene = bpy.context.scene
+    soft = bpy.data.objects['Soft']
+    bpy.context.view_layer.update()
+    seen = bpy.context.evaluated_depsgraph_get()
+    skull = bpy.data.objects.new('Skin', bpy.data.meshes.new_from_object(soft.evaluated_get(seen)))
+    scene.collection.objects.link(skull)
+    bpy.data.objects.remove(soft)
+
+    def change(thing, kind, **options):
+        bpy.context.view_layer.objects.active = thing
+        change = thing.modifiers.new('Change', kind)
+        for name, value in options.items():
+            setattr(change, name, value)
+        bpy.ops.object.modifier_apply(modifier='Change')
+
+    def solid(add, at, scale, turn):
+        add(location=at, rotation=(turn, 0, 0))
+        bpy.context.object.scale = scale
+        return bpy.context.object
+    hinge, tip = Vector((0, *hinge)), Vector((0, *tip))
+    ahead, long = (tip - hinge).normalized(), (tip - hinge).length
+    slope, half = math.atan2(ahead.z, -ahead.y), math.radians(angle / 2)
+    down = Vector((0, -ahead.z, ahead.y))
+    change(skull, 'REMESH', mode='VOXEL', voxel_size=.005)
+    below = solid(bpy.ops.mesh.primitive_cube_add, hinge + ahead * .5 + down * .125, (.5, .5, .125), -slope)
+    jaw = skull.copy()
+    jaw.data = skull.data.copy()
+    scene.collection.objects.link(jaw)
+    change(jaw, 'BOOLEAN', object=below, operation='INTERSECT', solver='MANIFOLD')
+    change(skull, 'BOOLEAN', object=below, operation='DIFFERENCE', solver='MANIFOLD')
+    jaw.data.transform(Matrix.Translation(hinge) @ Matrix.Rotation(2 * half, 4, 'X') @ Matrix.Translation(-hinge))
+    change(skull, 'BOOLEAN', object=jaw, operation='UNION', solver='MANIFOLD')
+    wide, deep, high = hollow
+    throat = solid(bpy.ops.mesh.primitive_uv_sphere_add, hinge + (ahead * math.cos(half) + down * math.sin(half)) * long * .42,
+        (wide, long * .42 + deep, high), half - slope)
+    change(skull, 'BOOLEAN', object=throat, operation='DIFFERENCE', solver='MANIFOLD')
+    for tool in (below, jaw, throat):
+        bpy.data.objects.remove(tool)
+    change(skull, 'REMESH', mode='VOXEL', voxel_size=.005)
+    change(skull, 'SMOOTH', iterations=6, factor=.5)
+    skull.data.shade_smooth()
 
 
 def ears(crown):
@@ -181,7 +227,7 @@ def main(out, build, *parts):
     SOFT.threshold = .1
     SOFT.materials.append(clay)
     bpy.context.scene.collection.objects.link(bpy.data.objects.new('Soft', SOFT))
-    rump, crown, shoulder = heavy() if build in HEAVY else slim()
+    rump, crown, shoulder, mouth = heavy() if build in HEAVY else slim()
     own = {'scorpion-tail': scorpion_tail, 'snake-tail': snake_tail}
     grow = next((own[part] for part in parts if part in own), None)
     if grow:
@@ -190,10 +236,10 @@ def main(out, build, *parts):
         tail(rump, RAISED if build in RAISES else HANGING)
     own = {'goat-horns': goat_horns, 'bull-horns': bull_horns, 'antlers': antlers}
     next((own[part] for part in parts if part in own), ears)(crown)
-    for part, look in (('feathered-wings', FEATHERED), ('bat-wings', BAT)):
-        if part in parts:
-            for outline in wings(shoulder, look):
-                sheet(outline, clay)
+    outlines = [outline for part, look in (('feathered-wings', FEATHERED), ('bat-wings', BAT)) if part in parts for outline in wings(shoulder, look)]
+    gape(*mouth)
+    for outline in outlines:
+        sheet(outline, clay)
     render(out)
 
 

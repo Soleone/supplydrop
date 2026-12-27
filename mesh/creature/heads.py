@@ -35,7 +35,7 @@ class Hydra:
         self.bind = d['bind'].astype(float)
         self.share = d['skin_w'][:, self.chain].sum(1)
         at = self.bind[self.chain, :3, 3]
-        skull = d['skin_v'][d['skin_w'][:, head] > 0.9].mean(0)
+        skull = d['skin_v'][d['skin_w'][:, head] > 0.9 * d['skin_w'][:, head].max()].mean(0)
         # leaning around this axis, a neck moves to its left
         self.aside = unit(np.cross(skull - at[0], [1.0, 0, 0]))
         self.fan = self.spread(fan, skull, at[0])

@@ -9,7 +9,7 @@ from fit import surface_points, clusters
 from gate import torn
 LENGTH = 1.5
 # where the skull may end, as shares of the length
-NECK = {'snake': (0.05, 0.13), 'naga': (0.02, 0.05), 'lizard': (0.13, 0.27)}
+NECK = {'snake': (0.09, 0.14), 'naga': (0.02, 0.05), 'lizard': (0.13, 0.27)}
 unit = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
 
 def flood(cells, start):
@@ -237,6 +237,9 @@ def main(src, out, kind):
                 bend = np.stack([np.polyval(np.polyfit(t, c, 5, w=trust), t) for c in line.T], 1)
                 trust = 1 / (1 + (np.linalg.norm((line - bend)[:, :2], axis=1) / (0.01 * whole)) ** 2)
             line = resample(bend, len(line))
+    # the skull is one bone, so it keeps its shape
+    lo, hi = (int(k * 120) for k in NECK[kind])
+    n = (lo + hi) // 2
     for _ in range(0 if flat else 3):
         # move each point to the middle of the slice across it; legs reach out of the slice on both sides
         s, x, z, whole = along(p, line, False, left)
@@ -249,7 +252,8 @@ def main(src, out, kind):
         up = np.cross(side, w)
         for i, k in enumerate(near):
             k = k & (np.hypot(x, z) < 2.2 * r[i])
-            if k.sum() > 8:
+            # the middle of a slice through an open mouth can be in either jaw
+            if i > n and k.sum() > 8:
                 line[i] += 0.7 * (np.percentile(x[k], [3, 97]).mean() * side[i] + np.percentile(z[k], [3, 97]).mean() * up[i])
         # The train of a skirt pulls the middle aside, a little more each time.
         line = resample(smooth(line, 3 if left is None else 16), len(line))
@@ -258,13 +262,10 @@ def main(src, out, kind):
         waist = human['at']
         below = line[np.linalg.norm(line - waist, axis=1) > 0.14]
         line = resample(smooth(np.r_[waist + np.outer(np.linspace(0, 0.1, 9), [0, 0, -1.0]), resample(below, 111)], 2), len(line))
-    # the skull is one bone, so it keeps its shape
-    lo, hi = (int(k * 120) for k in NECK[kind])
-    n = (lo + hi) // 2
     c = line[1:n + 1].mean(0)
     w = np.linalg.svd(line[1:n + 1] - c)[2][0]
     line[:n + 1] = c + ((line[:n + 1] - c) @ w)[:, None] * w
-    line = resample(line, len(line))
+    line = resample(smooth(line, 1 if flat else 4), len(line))
     raised = (line[0, 2] - line[:, 2].min()) / np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
     s, x, z, whole = along(v, line, flat, left)
     k = LENGTH / np.ptp(s)
@@ -281,6 +282,7 @@ def main(src, out, kind):
         # a snake lies on its belly all the way
         floor = fill(np.array([np.percentile(q[:, 2], 0.5) if len(q) > 8 else np.nan for q in near]))
         floor = smooth(floor[:, None], 2)[:, 0]
+        floor[:n // 2] = floor[n // 2]
         v[:, 2] -= np.interp(v[:, 1], u, floor)
         v[:, 2] -= min(np.percentile(v[:, 2], 0.05), 0)
     p = surface_points(v, f, 60000)
