@@ -336,16 +336,49 @@ export async function ingestCatalog(db, file, previewDir, { pack, assets, packag
   }
   await convertAll(previewDir, jobs, onProgress);
   onProgress?.('writing catalog', `${records.length} assets`);
-  const removed = saveAssets(db, pack, records, { packages: graph });
+  const removed = saveAssets(db, pack, records, { packages: graph, previewDir });
   return { pack, indexed: records.length, removed, withPreviews: records.filter(row => row.previewKey).length, packages: graph.length,
     mediaBytes: jobs.reduce((sum, job) => sum + job.entry.bytes, 0) };
+}
+
+// Unreal timestamps the whole export even when only one Blueprint changed. Carry a completed drawing forward
+// only if the Blueprint and all its pack's supporting meshes stayed the same. Their stored files are content hashes.
+function reuseInteractiveRenders(db, pack, records, previewDir) {
+  const old = new Map(db.prepare('SELECT id, path, kind, source, previews, previewKey, media FROM assets WHERE pack = ?')
+    .all(pack).map(row => [row.path, row]));
+  const support = records.filter(row => row.kind !== 'interactive');
+  if (support.length !== [...old.values()].filter(row => row.kind !== 'interactive').length || support.some(row => {
+    const prior = old.get(row.path);
+    return prior?.kind !== row.kind || prior.source !== row.source || JSON.stringify(beforeRender(prior).media) !== JSON.stringify(row.media);
+  })) {
+    // Game Blueprints can also draw meshes directly from the shared plugin.
+    if (pack === 'Interactives') db.prepare(`DELETE FROM asset_steps WHERE step = 'render' AND asset IN
+      (SELECT id FROM assets WHERE kind = 'interactive' AND pack != ? AND instr(source, '/Interactives/'))`).run(pack);
+    return;
+  }
+
+  const reuse = db.prepare(`UPDATE asset_steps SET input = digest(?1)
+    WHERE asset = ?2 AND step = 'render' AND producer = ?3 AND error IS NULL AND input = digest(?4)
+      AND json_remove(?1, '$.exportedAt') = json_remove(?4, '$.exportedAt')`);
+  for (const row of records) {
+    if (row.kind !== 'interactive' || row.previewKey || row.media.length) continue;
+    const prior = old.get(row.path);
+    if (prior?.kind !== 'interactive' || !prior.previewKey) continue;
+    const media = JSON.parse(prior.media);
+    if (media.length !== 1 || media[0].role !== 'render' || media[0].file !== prior.previewKey
+      || !existsSync(join(previewDir, prior.previewKey))) continue;
+    if (reuse.run(row.source, prior.id, steps.render.version, prior.source).changes) {
+      Object.assign(row, { media, previews: prior.previews, previewKey: prior.previewKey });
+    }
+  }
 }
 
 // Saves a pack's assets, each { path, name, kind, source, previews, previewKey, media } with source and previews as JSON.
 // packages, as [name, { uses, bytes }] pairs, replaces the pack's. prune removes the pack's other assets, and returns
 // how many it removed.
-export function saveAssets(db, pack, records, { packages = [], prune = true } = {}) {
+export function saveAssets(db, pack, records, { packages = [], prune = true, previewDir } = {}) {
   return transaction(db, () => {
+    if (previewDir && records.some(row => row.kind === 'interactive')) reuseInteractiveRenders(db, pack, records, previewDir);
     if (prune) db.prepare('INSERT OR REPLACE INTO pack_revisions VALUES (?, ?)').run(pack, randomUUID());
     db.prepare('DELETE FROM packages WHERE pack = ?').run(pack);
     db.prepare('DELETE FROM rigs WHERE pack = ?').run(pack);
@@ -459,8 +492,8 @@ export function saveRenders(db, asset, entries, shown) {
   const previewKey = poses && asset.kind === 'animation' ? poses.file : previews.join(':');
   return transaction(db, () => {
     const row = db.prepare(`UPDATE assets SET media = ?, previews = ?, previewKey = ?
-      WHERE id = ? AND media = ? RETURNING *`)
-      .get(JSON.stringify([...media, ...entries]), JSON.stringify(previews), previewKey, asset.id, asset.media);
+      WHERE id = ? AND media = ? AND (kind != 'interactive' OR digest(source) = ?) RETURNING *`)
+      .get(JSON.stringify([...media, ...entries]), JSON.stringify(previews), previewKey, asset.id, asset.media, asset.input);
     if (row) refreshSearch(db, row);
     return Boolean(row);
   });

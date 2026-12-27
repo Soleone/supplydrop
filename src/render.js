@@ -118,11 +118,10 @@ export async function renderAssets(db, previewDir, { pack, limit, ids, executabl
           ? await colorfulness(join(previewDir, thumbnail)).catch(() => null)
           : null;
         const shown = Boolean(ids) || asset.kind === 'animation' || oldColor === null || missesMaterial(oldColor, await colorfulness(shot.still.bytes));
-        if (saveRenders(db, asset, entries, shown)) {
-          done.rendered++;
-          onRendered?.();
-        }
+        if (!saveRenders(db, asset, entries, shown)) continue;
+        done.rendered++;
         record(db, 'render', asset, version);
+        onRendered?.();
         if (shown) done.shown++;
         if (done.rendered % 50 === 0) log?.(`rendered ${done.rendered}`);
       } catch (error) {

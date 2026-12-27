@@ -5,7 +5,8 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { Document, NodeIO } from '@gltf-transform/core';
 import sharp from 'sharp';
-import { ingest, openCatalog, packs, scene, search } from '../src/catalog.js';
+import { ingest, openCatalog, packs, renderTargets, saveRenders, scene, search } from '../src/catalog.js';
+import { record, steps } from '../src/steps.js';
 import { addProject, projects } from '../src/fetch.js';
 import { fetchJobs } from '../src/fetch-jobs.js';
 import { planInteractives, usePlugin } from '../src/game-interactives.js';
@@ -51,6 +52,42 @@ function exportGame(project, assets, pack = 'Game') {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify({ pack, assets }));
 }
+
+test('a fresh game export redraws just the changed Blueprint unless its supporting meshes changed', async t => {
+  const { root, db } = setup(t);
+  const game = join(root, 'Game.uproject');
+  const scan = async (hour, span, size = 10) => {
+    const assets = ['A', 'B'].map(name => ({ path: '/Game/' + name, name, kind: 'interactive',
+      metadata: { exportedAt: `2026-12-27T${hour}:00:00Z`, interactive: { slots: [{ mesh: '/Interactives/Bar.Bar' }], settings: [{ name: 'Span', value: name === 'A' ? span : 800 }] } } }));
+    exportGame(game, [...assets, { path: '/Game/Plank', name: 'Plank', kind: 'static-mesh', metadata: { plugin: 'Interactives', sizeCm: [size, 10, 10] } }]);
+    await takeInteractives(db, root, game);
+  };
+  await scan(10, 800);
+  const [first, second] = renderTargets(db);
+  const render = [{ role: 'render', file: 'bridge.webp', bytes: 6 }];
+  writeFileSync(join(root, 'bridge.webp'), 'sample');
+  for (const target of [first, second]) {
+    assert.ok(saveRenders(db, target, render, true));
+    record(db, 'render', target, steps.render.version);
+  }
+  await scan(11, 900);
+  assert.deepEqual(renderTargets(db).map(row => row.path), ['/Game/A']);
+  assert.equal(saveRenders(db, first, render, true), false, 'a late render must not replace the new settings');
+  const retained = db.prepare('SELECT previewKey, source FROM assets WHERE id = ?').get(second.id);
+  assert.equal(retained.previewKey, 'bridge.webp');
+  assert.equal(JSON.parse(retained.source).exportedAt, '2026-12-27T11:00:00Z');
+  await scan(12, 900, 20);
+  assert.deepEqual(renderTargets(db).map(row => row.path), ['/Game/A', '/Game/B']);
+  const target = renderTargets(db)[1];
+  assert.ok(saveRenders(db, target, render, true));
+  record(db, 'render', target, steps.render.version);
+  exportGame(game, [
+    { path: '/Interactives/Bar.Bar', name: 'Bar', kind: 'static-mesh' },
+    { path: '/Interactives/Door.Door', name: 'Door', kind: 'interactive' },
+  ], 'Interactives');
+  await ingest(db, gameExport(game), root);
+  assert.deepEqual(renderTargets(db, { pack: 'Game' }).map(row => row.path), ['/Game/A', '/Game/B']);
+});
 
 test('reading a game after its last interactive was removed clears the old preview', async t => {
   const { root, db, span } = setup(t);
