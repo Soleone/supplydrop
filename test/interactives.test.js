@@ -110,6 +110,57 @@ test('a note keeps its settings and picture until it is done', async t => {
   assert.deepEqual(notes.list(), []);
 });
 
+function closedEditor(t, root) {
+  writeFileSync(join(root, 'powershell.exe'), '#!/bin/sh\necho "[]"\n', { mode: 0o755 });
+  writeFileSync(join(root, 'wslpath'), '#!/bin/sh\necho "D:$2"\n', { mode: 0o755 });
+  const path = process.env.PATH;
+  t.after(() => { process.env.PATH = path; });
+  process.env.PATH = root + ':' + path;
+}
+
+test('enabling the plugin chooses a matching Unreal version and keeps other plugin directories', { skip: process.platform === 'win32' }, async t => {
+  const { root, db } = setup(t);
+  closedEditor(t, root);
+  const add = (name, engine) => {
+    const file = join(root, name, name + '.uproject');
+    mkdirSync(join(root, name, 'Plugins/Interactives'), { recursive: true });
+    if (name !== 'Target') writeFileSync(join(root, name, 'Plugins/Interactives/Interactives.uplugin'), '{}');
+    writeFileSync(file, JSON.stringify({ EngineAssociation: engine, AdditionalPluginDirectories: ['../Existing'] }) + '\r\n');
+    addProject(db, file);
+    return file;
+  };
+  const file = add('Target', '5.9');
+  add('Earlier', '5.8');
+  const before = readFileSync(file, 'utf8');
+  await assert.rejects(usePlugin(db, 'Target'), /Unreal 5.9/);
+  assert.equal(readFileSync(file, 'utf8'), before);
+  add('Matching', '5.9');
+  await usePlugin(db, 'Target');
+  const text = readFileSync(file, 'utf8');
+  assert.ok(text.endsWith('\r\n'));
+  assert.deepEqual(JSON.parse(text).AdditionalPluginDirectories, ['../Existing', '../Matching/Plugins']);
+  assert.equal(projects(db).find(p => p.name === 'Target').interactives, true);
+});
+
+test('an explicitly disabled plugin stays out of scans and saves until re-enabled', async t => {
+  const { root, db, project, span } = setup(t);
+  const file = project('Game', 'Plugins/Interactives', '2026-12-27T10:00:00+00:00', 1000);
+  writeFileSync(join(root, 'Game/Plugins/Interactives/Interactives.uplugin'), '{}');
+  writeFileSync(file, JSON.stringify({ EngineAssociation: '5.9', Plugins: [{ Name: 'Interactives', Enabled: false, Optional: true }] }));
+  assert.equal(addProject(db, file)[0].interactives, false);
+  await takeInteractives(db, root, file);
+  assert.equal(await span(), undefined);
+  assert.throws(() => planInteractives(db, { project: 'Game', interactives: {} }), /Add the Interactives plugin/);
+  if (process.platform === 'win32') return;
+  closedEditor(t, root);
+  assert.equal((await usePlugin(db, 'Game'))[0].interactives, true);
+  const game = JSON.parse(readFileSync(file, 'utf8'));
+  assert.deepEqual(game.Plugins, [{ Name: 'Interactives', Enabled: true, Optional: true }]);
+  assert.equal(game.AdditionalPluginDirectories, undefined);
+  await takeInteractives(db, root, file);
+  assert.equal(await span(), 1000);
+});
+
 test('what was tried is saved in a game that uses the plugin, with a name of its own', async t => {
   const { root, db, project } = setup(t);
   const listed = (name, settings) => {

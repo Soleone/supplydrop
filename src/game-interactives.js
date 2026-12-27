@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
-import { existsSync, globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, globSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, win32 } from 'node:path';
 import { promisify } from 'node:util';
 import { applyFetch, findProject, planFetch, projectAsset, projectEditor, projects } from './fetch.js';
@@ -13,20 +14,29 @@ const exec = promisify(execFile);
 export async function usePlugin(db, name) {
   const { file } = findProject(db, name);
   if (pluginFolder(file)) throw new Error(`${name} has the ${plugin} plugin already`);
-  const listed = projects(db);
-  const from = listed.find(project => project.engine !== null && pluginFolder(project.file));
-  if (!from) throw new Error(`Add a project that uses the ${plugin} plugin first, such as its own InteractivesDemo.uproject, so Supplydrop knows where it is`);
-  const { engine } = listed.find(project => project.name === name);
-  if (engine !== from.engine) throw new Error(`The ${plugin} plugin is built for Unreal ${from.engine}, and ${name} uses ${engine}`);
-  await requireClosed(file);
   const text = readFileSync(file, 'utf8');
   const game = JSON.parse(text);
-  // Relative, so it also works for a copy of both. Another drive has no relative path.
-  const folder = win32.relative(windowsPath(dirname(file)), windowsPath(pluginFolder(from.file))).replaceAll('\\', '/');
-  game.AdditionalPluginDirectories = [...game.AdditionalPluginDirectories ?? [], folder];
-  game.Plugins = [...(game.Plugins ?? []).filter(({ Name }) => Name !== plugin), { Name: plugin, Enabled: true }];
+  const entry = game.Plugins?.find(({ Name }) => Name === plugin);
+  if (entry) entry.Enabled = true;
+  else (game.Plugins ??= []).push({ Name: plugin, Enabled: true });
+  if (!pluginFolder(file, game)) {
+    const sources = projects(db).filter(project => project.interactives);
+    if (!sources.length) throw new Error(`Add a project that uses the ${plugin} plugin first, such as its own InteractivesDemo.uproject, so Supplydrop knows where it is`);
+    const engine = game.EngineAssociation ?? '';
+    const from = sources.find(project => project.engine === engine);
+    if (!from) throw new Error(`No project with the ${plugin} plugin uses Unreal ${engine}. Add one that matches ${name}`);
+    // Relative, so it also works for a copy of both. Another drive has no relative path.
+    const folder = win32.relative(windowsPath(dirname(file)), windowsPath(pluginFolder(from.file))).replaceAll('\\', '/');
+    (game.AdditionalPluginDirectories ??= []).push(folder);
+  }
+  await requireClosed(file);
+  if (readFileSync(file, 'utf8') !== text) throw new Error(`${name} changed while checking Unreal. Try again`);
   const written = `${JSON.stringify(game, null, '\t')}\n`;
-  writeFileSync(file, text.includes('\r\n') ? written.replaceAll('\n', '\r\n') : written);
+  const part = `${file}.${randomUUID()}.part`;
+  try {
+    writeFileSync(part, text.includes('\r\n') ? written.replaceAll('\n', '\r\n') : written);
+    renameSync(part, file);
+  } finally { rmSync(part, { force: true }); }
   return projects(db);
 }
 

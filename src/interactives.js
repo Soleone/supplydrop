@@ -7,21 +7,32 @@ import { nativePath } from './windows.js';
 export const plugin = 'Interactives';
 
 // Where Unreal looks for a project's plugins. A game names the plugin's own folder instead of having a copy of it.
-function pluginFolders(project) {
+function pluginFolders(project, game) {
   const root = dirname(project);
-  const elsewhere = existsSync(project) ? JSON.parse(readFileSync(project, 'utf8')).AdditionalPluginDirectories ?? [] : [];
-  return [join(root, 'Plugins'), ...elsewhere.map(folder => resolve(root, nativePath(folder)))];
+  const elsewhere = game.AdditionalPluginDirectories ?? [];
+  return [join(root, 'Plugins'), ...elsewhere.map(folder => resolve(root, nativePath(folder.replaceAll('\\', '/'))))];
 }
 
-export const pluginFolder = project => pluginFolders(project).find(folder => existsSync(join(folder, plugin, `${plugin}.uplugin`)));
+const descriptor = project => existsSync(project) ? JSON.parse(readFileSync(project, 'utf8')) : {};
+const disabled = game => game.Plugins?.some(entry => entry.Name === plugin && entry.Enabled === false);
+
+export function pluginFolder(project, game = descriptor(project)) {
+  if (disabled(game)) return;
+  return pluginFolders(project, game).find(folder => existsSync(join(folder, plugin, `${plugin}.uplugin`)));
+}
 
 // Where Supplydrop has Unreal write down a game's own interactives (game-interactives.js).
 export const gameExport = project => join(dirname(project), 'Saved', 'Supplydrop', plugin, 'catalog.json');
 
 // A plugin writes down its interactives, with their settings and meshes, each time one changes (Tools/export_preview.py in
 // its repo).
-export const interactiveCatalogs = project => [...pluginFolders(project).flatMap(folder =>
-  globSync('*/Preview/catalog.json', { cwd: folder }).map(file => join(folder, file))), gameExport(project)].filter(file => existsSync(file));
+function interactiveCatalogs(project) {
+  const game = descriptor(project);
+  if (disabled(game)) return [];
+  const catalogs = pluginFolders(project, game).flatMap(folder =>
+    globSync('*/Preview/catalog.json', { cwd: folder }).map(file => join(folder, file)));
+  return [...catalogs, gameExport(project)].filter(file => existsSync(file));
+}
 
 // Ingest replaces a whole pack, including its package graph. A project name can also be a library pack name.
 export function checkInteractivePack(db, pack) {
