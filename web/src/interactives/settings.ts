@@ -137,3 +137,10 @@ export const changedValues = (thing: Interactive, values: Values) => {
     ),
   );
 };
+
+/** Never silently redirect a save to another project when the selected one is unavailable. */
+export function saveDestination(games: string[], active: string, choice: string) {
+  const game = choice || active;
+  if (game) return games.includes(game) ? game : "";
+  return games.length === 1 ? games[0] : "";
+}

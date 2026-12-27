@@ -17,6 +17,7 @@ const ModelView = lazy(() => import("@/viewers/ModelView"));
 
 export function AssetDetail({
   asset,
+  games,
   from,
   packTitle,
   prev,
@@ -26,6 +27,7 @@ export function AssetDetail({
   ...handlers
 }: AssetHandlers & {
   asset: Asset;
+  games: string[];
   /** Where the card that opened the asset sits on screen, so the popup grows out of it. */
   from: DOMRect | null;
   packTitle: (pack: string) => string;
@@ -113,7 +115,12 @@ export function AssetDetail({
         </div>
         {asset.kind === "interactive" ? (
           <Suspense fallback={null}>
-            <InteractiveDetail key={assetKey(asset)} asset={asset} about={about} />
+            <InteractiveDetail
+              key={assetKey(asset)}
+              asset={asset}
+              about={about}
+              targets={{ games, active: handlers.project }}
+            />
           </Suspense>
         ) : (
           <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_18rem]">

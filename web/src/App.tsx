@@ -1647,6 +1647,7 @@ export function App() {
       {open && (
         <Suspense fallback={null}>
           <AssetDetail
+            games={projects.projects.filter((p) => p.interactives).map((p) => p.name)}
             asset={open}
             from={openedFrom}
             packTitle={packTitle}

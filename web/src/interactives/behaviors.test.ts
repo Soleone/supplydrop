@@ -10,6 +10,7 @@ import {
   inUse,
   placedSettings,
   presetEdits,
+  saveDestination,
   type Value,
 } from "@/interactives/settings";
 import { CUBE } from "@/interactives/unreal";
@@ -136,4 +137,14 @@ test("preview.interactive-save: preset changes disclose which game kit is affect
   ]);
   expect(presetEdits(game, changed, false)).toEqual(copy);
   expect(presetEdits(game, { Seed: 7 }, true)).toEqual([]);
+});
+
+test("preview.interactive-target: choose a game deliberately when the active project cannot receive the variant", () => {
+  const games = ["Demo", "World"];
+  expect(saveDestination(games, "World", "")).toBe("World");
+  expect(saveDestination(games, "World", "Demo")).toBe("Demo");
+  expect(saveDestination(games, "", "")).toBe("");
+  expect(saveDestination(["Demo"], "World", "")).toBe("");
+  expect(saveDestination(["Demo"], "Demo", "World")).toBe("");
+  expect(saveDestination(["World"], "", "")).toBe("World");
 });

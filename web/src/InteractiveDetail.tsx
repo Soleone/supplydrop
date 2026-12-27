@@ -4,7 +4,7 @@ import { Canvas } from "@react-three/fiber";
 import { type ReactNode, Suspense, useMemo, useReducer, useRef, useState } from "react";
 import type { WebGLRenderer } from "three";
 import { type Asset, SHOWCASE } from "@/api";
-import { InteractiveSave } from "@/InteractiveSave";
+import { InteractiveSave, type GameTargets } from "@/InteractiveSave";
 import { InteractiveNotes } from "@/InteractiveNotes";
 import { InteractiveSettings } from "@/InteractiveSettings";
 import snareExample from "@/interactives/snare.json";
@@ -27,9 +27,17 @@ import { Fit, Studio } from "@/viewers/ModelView";
 import { ViewerErrorBoundary, WebGLContextGuard } from "@/viewers/ViewerErrorBoundary";
 
 /** An interactive to play with: at work in 3D on the left, all its settings on the right. */
-export default function InteractiveDetail({ asset, about }: { asset: Asset; about: ReactNode }) {
+export default function InteractiveDetail({
+  asset,
+  about,
+  targets,
+}: {
+  asset: Asset;
+  about: ReactNode;
+  targets: GameTargets;
+}) {
   const thing = interactiveOf(asset);
-  return thing ? <Playing asset={asset} thing={thing} about={about} /> : about;
+  return thing ? <Playing asset={asset} thing={thing} about={about} targets={targets} /> : about;
 }
 
 export function SnareExample() {
@@ -40,7 +48,9 @@ function Playing({
   asset,
   thing,
   about,
+  targets,
 }: {
+  targets?: GameTargets;
   asset?: Asset;
   thing: Interactive;
   about?: ReactNode;
@@ -228,7 +238,9 @@ function Playing({
         />
         {asset && (
           <>
-            {!SHOWCASE && <InteractiveSave asset={asset} thing={thing} changed={changed} />}
+            {!SHOWCASE && targets && (
+              <InteractiveSave targets={targets} asset={asset} thing={thing} changed={changed} />
+            )}
             <InteractiveNotes
               asset={asset}
               changed={changed}
