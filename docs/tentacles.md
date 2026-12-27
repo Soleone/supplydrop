@@ -40,13 +40,21 @@ The **Spike** arm has two morph targets, Spike and Flare. The **Axe** arm keeps 
 
 The target follows an authored lift. The spring response affects the arm only. The room does not simulate object mass, friction or contact forces. Tight reversals can fold the skin, cross the arm over itself or clip a barb through a nearby surface. The GLB stores poses. The browser solver is in [pursuit.ts](../web/src/viewers/pursuit.ts).
 
+## Try a live snare
+
+Scan **InteractivesDemo.uproject** or a project using the shared Interactives plugin. Open **Generate → Creature → Tentacles → Live snare** or find **BP_TentacleSnare** under **Kinds → Interactive**. Use **Target room** for choreographing multiple arms and baking GLBs.
+
+The snare starts deployed. Try **Move target**, then **Attack now**. Stop the target for an inspection. Choose Grab for one to three turns, Spike for a needle or flared lance, Axe for a weighted swing or Barbs for five teeth. **Delay** counts seconds of tracking between attacks. Set it to zero to cue every attack yourself. The browser uses the Target room skin and a player-sized capsule, without level collision or restraint.
+
+In UE 5.9 place **BP_TentacleSnare** from Interactives with local Z pointing out of a clear floor or ceiling. It watches the first player by default. Set **Watch Player** off for a custom trigger, call **Watch** with the target and **Attack Now** while tracking. **Watch** with None withdraws. Use a child Blueprint for game-specific changes. The shared repository's `Plugins/SupplydropTentacles` contains the component source, samples and Blueprint guide. Keep both plugins together and remove older per-game plugin copies from the search path.
+
 ## Live pursuit in Unreal
 
-For a moving player, install the [Supplydrop Tentacles plugin](../unreal/SupplydropTentacles/README.md) into a UE 5.9 project. Place **BP_PlayerSnare** for a trap or parent **Pursuit Tentacle** to a socket on an existing creature. Pass an actor to **Pursue** or call **Follow Player**. Use Target Point actors to bend the route around scenery. **On Phase Changed** tells the game when a wrap finishes or the arm is blocked.
+The shared Interactives project enables the Supplydrop Tentacles plugin. Its component guide is in `Plugins/SupplydropTentacles/README.md` in that repository. Place **BP_PlayerSnare** for a trap or parent **Pursuit Tentacle** to a socket on an existing creature. Pass an actor to **Pursue** or call **Follow Player**. Use Target Point actors to bend the route around scenery. **On Phase Changed** tells the game when a wrap finishes or the arm is blocked.
 
-To direct several arms individually, call **Track** on each standalone component and then [cue Snap](../unreal/SupplydropTentacles/README.md#snap-from-tracking) on the desired arm. Each has its own timing and target.
+To direct several arms individually, call **Track** on each standalone component and then cue **Snap** on the desired arm. Each has its own timing and target.
 
-For a coordinated attack, place **BP_EscapeNet** or add **Tentacle Coordinator** to a creature. One arm can pursue the player while the rest cover predicted escape paths or designated doorways. **Block Pawns** makes fully deployed guards physically stop a pawn crossing their span. The [group setup guide](../unreal/SupplydropTentacles/README.md#coordinate-a-group) covers separate hosts, multiple victims and manual lane control.
+For a coordinated attack, place **BP_EscapeNet** or add **Tentacle Coordinator** to a creature. One arm can pursue the player while the rest cover predicted escape paths or designated doorways. **Block Pawns** makes fully deployed guards physically stop a pawn crossing their span. The component guide covers separate hosts, multiple victims and manual lane control.
 
 The plugin builds its own deforming arm at runtime. It runs independently of the exported takes and does not replace bones on a generated octopus. Supplydrop’s pack import leaves game code untouched.
 

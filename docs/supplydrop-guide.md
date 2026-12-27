@@ -379,6 +379,8 @@ An agent can run `supplydrop selection` to read the latest selection as JSON (`p
 
 ### Try interactives
 
+**BP_TentacleSnare** watches a player-sized target. Try **Move target** and **Attack now**, then change **Attack** from Grab to Spike, Axe or Barbs. Set **Delay** to zero for manual cues. The [tentacle guide](tentacles.md#try-a-live-snare) covers placement, targeting and Blueprint control.
+
 Doors, chests, trapdoors, chains, hanging bridges and vines of the Interactives plugin show under **Kinds → Interactive**. Open one to move it, change every setting its Unreal class has, put other meshes of your library on it, walk through it and drop balls on it. None of this needs Unreal, and nothing you change here changes the game.
 
 They come from projects that have the plugin, and are read when you choose the project in the sidebar. The plugin's `Preview` folder holds what the preview needs; its export script writes it anew after a change.
