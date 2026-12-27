@@ -301,6 +301,10 @@ def lay(rig, joints, roll, jaw, head, rests):
         ends = np.stack([np.r_[up[:1], up], np.r_[up, up[-1:]]])
         up = np.where(np.r_[rests[:1], rests] & np.r_[rests, rests[-1:]], ends.mean(0), ends.max(0))
         joints = joints + np.c_[0 * up, 0 * up, up]
+    # skin that two segments share sags a little between them
+    sunk = max(-P[:, 2].min(), 0)
+    A[:, 2, 3] += sunk
+    P[:, 2] += sunk
     return (A, P)
 
 # The snake lies in curves of this many degrees, this share of its length long.
