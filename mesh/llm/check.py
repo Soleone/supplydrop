@@ -121,14 +121,14 @@ def play(action):
 
 def lay_out_clips():
     """The exporter leaves out clips of plain objects, such as a lid, unless they lie on a track. Viewers
-    play the first one."""
+    play the first one. A clip that started later than 0 would stand still until then, in every round of a loop."""
     for action in sorted(actions, key=lambda a: a.name != "Idle"):
         play(action)
         for o in [o for o in scene.objects if o.animation_data and o.animation_data.action]:
             slot, o.animation_data.action = o.animation_data.action_slot, None
             track = o.animation_data.nla_tracks.new()
             track.name = action.name
-            strip = track.strips.new(action.name, int(action.frame_range[0]), action)
+            strip = track.strips.new(action.name, 0, action)
             strip.action_slot = slot
             track.mute = True
 
