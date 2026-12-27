@@ -101,10 +101,13 @@ def smooth_back(v, parts):
     p, on = parts['p'], parts['LeftWing'] | parts['RightWing']
     trunk = tree_of(p[~on])
     # only around the cut: spikes and a crooked back stay as they are
-    seam = tree_of(np.array([x for x in p[on] if trunk.find(x)[2] < 0.015]))
+    roots = np.array([x for x in p[on] if trunk.find(x)[2] < 0.015])
+    seam = tree_of(roots)
     near = step(2 - np.array([seam.find(x)[2] for x in v]) / 0.08)[:, None]
     p = p[~on] @ level.T
-    front, root = (neck @ level.T)[1] - 0.14, (hip @ level.T)[1]
+    # not the throat below a bent head
+    front = max((neck @ level.T)[1] - 0.14, (roots @ level.T)[:, 1].min() - 0.02)
+    root = (hip @ level.T)[1]
     return v + near * (shave(v @ level.T, rounds(p, front, 0), root) @ level - v)
 
 if __name__ == '__main__':
