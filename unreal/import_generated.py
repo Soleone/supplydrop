@@ -372,27 +372,50 @@ def name_clips(item, mesh):
 
 
 def hinged(item, meshes):
-    """A Blueprint of a chest with its lid on the hinge: rolling the Lid component opens it. opens is where the hinge is."""
+    """A Blueprint of a chest with its lid on a hinge. Rolling the Lid component opens it, or it swings by itself once it
+    simulates physics. opens is where the hinge is and how far it turns."""
     name = item["to"].rsplit("/", 1)[-1]
     factory = unreal.BlueprintFactory()
     factory.set_editor_property("parent_class", unreal.Actor)
     blueprint = unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"BP_{name}", item["to"], unreal.Blueprint, factory)
     subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
     parent = subsystem.k2_gather_subobject_data_for_blueprint(blueprint)[0]
-    x, y, z = item["opens"]
-    # The lid is second by name: body, lid.
-    for label, mesh, at in zip(("Body", "Lid"), sorted(meshes, key=lambda mesh: mesh.get_name()), ((0, 0, 0), (x * 100, -y * 100, z * 100))):
+    x, y, z = item["opens"]["point"]
+    hinge = unreal.Vector(x * 100, -y * 100, z * 100)
+
+    def add(label, kind, parent):
         handle, failed = subsystem.add_new_subobject(unreal.AddNewSubobjectParams(
-            parent_handle=parent, new_class=unreal.StaticMeshComponent, blueprint_context=blueprint))
+            parent_handle=parent, new_class=kind, blueprint_context=blueprint))
         if not failed.is_empty():
             raise RuntimeError(f"Could not add the {label} of {name}: {failed}")
         subsystem.rename_subobject(handle, label)
         library = unreal.SubobjectDataBlueprintFunctionLibrary
-        component = library.get_object(library.get_data(handle))
+        return handle, library.get_object(library.get_data(handle))
+
+    # The lid is second by name: body, lid.
+    body, lid = sorted(meshes, key=lambda mesh: mesh.get_name())
+    base, component = add("Body", unreal.StaticMeshComponent, parent)
+    for mesh in (body, lid):
         component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
         component.set_editor_property("static_mesh", mesh)
-        component.set_editor_property("relative_location", unreal.Vector(*at))
-        parent = handle
+        if mesh is body:
+            _, component = add("Lid", unreal.StaticMeshComponent, base)
+            component.set_editor_property("relative_location", hinge)
+    _, joint = add("Hinge", unreal.PhysicsConstraintComponent, base)
+    joint.set_editor_property("relative_location", hinge)
+    for number, part in ((1, "Body"), (2, "Lid")):
+        named = unreal.ConstrainComponentPropName()
+        named.set_editor_property("component_name", part)
+        joint.set_editor_property(f"component_name{number}", named)
+    for swing in (joint.set_angular_swing1_limit, joint.set_angular_swing2_limit):
+        swing(unreal.AngularConstraintMotion.ACM_LOCKED, 0)
+    # A limit reaches equally far both ways, so its middle is a half open lid.
+    half = item["opens"]["limits"][1] / 2
+    joint.set_angular_twist_limit(unreal.AngularConstraintMotion.ACM_LIMITED, half)
+    settings = joint.get_editor_property("constraint_instance")
+    settings.set_editor_property("angular_rotation_offset", unreal.Rotator(roll=half, pitch=0, yaw=0))
+    joint.set_editor_property("constraint_instance", settings)
+    joint.set_disable_collision(True)
     unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
     return blueprint.get_path_name()
 

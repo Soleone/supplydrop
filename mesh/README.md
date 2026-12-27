@@ -124,7 +124,8 @@ skin. It finds the seam and the side with the lock itself (`--seam .6` and `--fr
 rim and an inside in the chest's own wood, and puts the lid's origin on the hinge. The GLB has a clip that opens it. The JSON
 beside it has the hinge and its limits, the inside, where hands lift the lid and hulls for physics. `crossing` is how deep
 the lid cuts into the body on its way: up to 1 cm where the lid sticks out at the back is normal. `make.py finish --opens` runs it
-on the baked mesh, for the Lid opens switch. In Unreal the importer adds a Blueprint, `BP_<name>`, with the lid on its hinge. Test
+on the baked mesh, for the Lid opens switch. In Unreal the importer adds a Blueprint, `BP_<name>`, with the lid on its hinge: roll the
+`Lid` component, or let it simulate physics and it swings between the hinge's limits by itself. Test
 it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_open_lid_test.py`.
 
 Use Browse or `fetch` to import into Unreal. Dragging the FBX directly into Interchange treats roughness as

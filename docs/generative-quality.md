@@ -89,9 +89,18 @@ The current [collection planner](../src/asset-plan.js) can describe related part
 | [SimArt](https://github.com/ByteDance-Seed/SimArt) on a finished mesh | Part and joint proposals for assets already in the library | Are hidden interiors present, and do the cut surfaces actually close? |
 | [PAct](https://github.com/Mobiuslqm/PAct) from a picture | Joint and part generation together | Do axes, gaps and appearance survive conversion to Unreal? |
 
-The research tools can describe links and joints in URDF. Supplydrop would still have to convert coordinates, units, limits and collision into Unreal assets. A gameplay-controlled opening can use a deterministic transform with a hinge limit. Add a simulated constraint when the object must respond to forces.
+The research tools can describe links and joints in URDF. Supplydrop would still have to convert coordinates, units, limits and collision into Unreal assets. A gameplay-controlled opening can use a deterministic transform with a hinge limit. The importer's Blueprint of an opening chest has both: roll the lid, or let it simulate physics.
 
 **Test behavior in a disposable Unreal level.** Sweep a player capsule through an arch, a hand-sized probe through a handle, and the lid through its whole arc. Verify that a closed lid blocks and an open one clears. Drop a crate on each face and check settling, jitter and penetration. Start with editable mass, center of mass, friction and restitution presets. A picture cannot establish whether a crate is full. Use primitives for simple shapes and local decomposition around important openings.
+
+**A character opens a chest.** Tried in Unreal 5.9 with three characters and four chests: a motion made for one chest, played on a Character as a montage with root motion. Hands, feet and hips stay where the motion has them, and any character on Manny's skeleton can use it. The game has to do four things.
+
+1. Start him where the motion starts from that chest. A motion made for one chest does not fit another.
+2. Let his capsule ignore the chest (**Ignore Actor when Moving**). He leans in closer than his capsule allows, and is pushed off by up to 6 cm otherwise.
+3. Roll the Blueprint's `Lid` along with his hands, by the angle saved for each frame.
+4. When he lets go, turn on **Simulate Physics** for the `Lid`, whose hinge is already set up. Give it its turning speed and the matching speed of its middle: with the turning speed alone it falls shut again.
+
+The motions were made with research scripts. The app does not make them yet.
 
 **For living assets**, the importer fits a small [Physics Asset](https://dev.epicgames.com/documentation/en-us/unreal-engine/physics-asset-editor-in-unreal-engine) to the bones. A man, a cobra, a scorpion and a griffin fall and settle on the floor with it. Joint limits per joint and collisions between body parts are still to do. Test a localized [hit reaction](https://dev.epicgames.com/documentation/en-us/unreal-engine/physics-driven-animation-in-unreal-engine), recovery and a ragdoll drop before adding tail or gear motion. Use a separate low-resolution [Chaos Cloth simulation mesh](https://dev.epicgames.com/documentation/en-us/unreal-engine/panel-cloth-editor-overview) for a cape only after it is distinct from the legs. Keep an animation-only fallback. Profile a crowd alongside a single hero.
 
