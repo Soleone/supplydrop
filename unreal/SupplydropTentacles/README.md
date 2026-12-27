@@ -48,6 +48,8 @@ For several arms, use a separate component per socket. Give them distinct guides
 
 On a standalone **Pursuit Tentacle**, call **Track** once with the target Actor. Try a moving marker about five metres away. Move it sideways, lift it and stop. The tip points at the marker from a distance as the body swings into line. **Tracking** means the arm has extended into this pose. While **Tracking**, call **Strike** with that same Actor to draw back from the current pose. Call **Retract** to withdraw. Track uses a direct arc and ignores guides, trail and wrap settings.
 
+**Curiosity** defaults to 1. Once the arm is tracking, hold the target still for four seconds. The front reaches out, hesitates and leans closer from above while the base stays planted. Moving the target faster than 35 cm/s interrupts the gesture. Set Curiosity to 0 for a steady watch. The gesture repeats every 5.5 seconds while the target stays still. Set **Wave Height** to zero to isolate the tip motion.
+
 For both Track and Strike, **Tip Weight** controls the motion of the leading end. **Motion Weight** controls how far the body trails it. The arm keeps its normal taper at any weight. Enable **Bulbous Tip** for a wider end on the same path.
 
 ## Wind up and strike

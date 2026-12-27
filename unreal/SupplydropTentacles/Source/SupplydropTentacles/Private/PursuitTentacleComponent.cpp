@@ -286,7 +286,7 @@ FVector UPursuitTentacleComponent::FBodySpring::Follow(FVector Next, float Frequ
     return (Position - Goal).GetClampedToMaxSize(Limit);
 }
 
-void UPursuitTentacleComponent::DeformBody(double Total, float DeltaTime)
+void UPursuitTentacleComponent::DeformBody(double Total, float DeltaTime, double Tracking)
 {
     Wrist = Total;
     const double Weight = AimMode != EAim::None ? 0 : FMath::Clamp(MotionWeight, 0.f, 1.f);
@@ -339,8 +339,10 @@ void UPursuitTentacleComponent::DeformBody(double Total, float DeltaTime)
             }
             if (WaveHeight > 0)
             {
-                const double A = Along / 135 - 3 * Time + Offset;
-                Path[I] += FVector(Spread * cos(A), Spread * sin(Along / 185 - 2.2 * Time + Offset), sin(A)) * (WaveHeight * Fade);
+                // Let the small travelling wave follow the tip back toward the body.
+                const double D = FMath::Lerp(Along, Total - Along, Tracking);
+                const double A = D / 135 - 3 * Time + Offset;
+                Path[I] += FVector(Spread * cos(A), Spread * sin(D / 185 - 2.2 * Time + Offset), sin(A)) * (WaveHeight * Fade);
             }
         }
         Wrist += FVector::Dist(Path[I-1], Path[I]);
@@ -368,32 +370,86 @@ void UPursuitTentacleComponent::ShapeAim(FVector Center, FVector Contact, float 
         AimSide = FVector::CrossProduct(Up, Span.GetSafeNormal()).GetSafeNormal(UE_SMALL_NUMBER, GetRightVector());
     const FVector Side = AimSide;
     const FVector Forward = FVector::CrossProduct(Side, Up);
-    // Fade the tracking pose into the wind-up without recalling the arm.
-    const double Tracking = (AimMode == EAim::Track || bStrikeFromTrack) ? 1 - Load : 0;
-    const FVector Ready = Root + Span * (0.54 + 0.22 * Tracking - (0.21 + 0.09 * Head) * Draw)
+    const FVector Ready = Root + Span * (0.54 - (0.21 + 0.09 * Head) * Draw)
         + Size * (Up * (0.24 + 0.29 * Draw - 0.09 * Head - 0.13 * Recoil)
             + Side * (0.07 + 0.21 * Draw + 0.12 * Recoil));
     const double Brace = Load * (1 - FMath::SmoothStep(0.88, 1.32, T));
-    // Apply inertia at the shoulder. Independent springs along this short
-    // arch can fold it back on itself as the head changes direction.
-    if (Length == 0 || DeltaTime > 0.25f) AimSpring = {Center, Center, FVector::ZeroVector};
+    const double Weight = FMath::Clamp(MotionWeight, 0.f, 1.f);
+    const bool Reset = Length == 0 || DeltaTime > 0.25f;
+    if (Reset) AimSpring = {Center, Center, FVector::ZeroVector};
+    const bool Still = FVector::Dist(AimSpring.Goal, Center) <= 35 * DeltaTime;
     const FVector Lag = AimSpring.Follow(Center, 1.25f, DeltaTime, Size * 0.16);
-    const FVector Tip = FMath::Lerp(Ready, Contact, Reach)
-        + Tracking * (Lag * (0.36 * Head) - Up * (Size * 0.11));
-    const FVector A = Root + Size * (Up * (0.62 + 0.30 * Tracking + 0.42 * Brace)
+    const FVector Tip = FMath::Lerp(Ready, Contact, Reach);
+    const FVector A = Root + Size * (Up * (0.62 + 0.42 * Brace)
         - Side * (0.22 + 0.22 * Brace) - Forward * (0.31 * Brace))
-        + (Lag * (1 + 0.7 * Tracking) - FVector::UpVector * (0.13 * Size)) * FMath::Clamp(MotionWeight, 0.f, 1.f);
+        + (Lag - FVector::UpVector * (0.13 * Size)) * Weight;
     const FVector B = Tip - (Center - Tip).GetSafeNormal() * (Size * (0.19 + 0.13 * Reach));
+
+    const double Tracking = (AimMode == EAim::Track || bStrikeFromTrack) ? 1 - Load : 0;
+    const FVector Base = Root + Up * 132;
+    const FVector Shoulder = Root + Up * 260 - GetRightVector() * 45;
+    FVector Arch, Neck, End;
+    if (Tracking > 0)
+    {
+        if (Reset) LookGoal = Look = FVector::ZeroVector;
+        if (AimMode == EAim::Track)
+        {
+            // A moving target interrupts the inspection. Hold the last look
+            // during a handoff to Strike so the wind-up starts in place.
+            StillTime = Still && !Reset && Phase == ETentaclePhase::Tracking ? StillTime + DeltaTime : 0;
+            const double Time = FMath::Fmod(StillTime, 5.5);
+            const double Peek = FMath::SmoothStep(0.25, 1., Time) - FMath::SmoothStep(1.32, 1.7, Time);
+            const double Lean = FMath::SmoothStep(1.95, 3.18, Time) - FMath::SmoothStep(4., 5.35, Time);
+            const double Tilt = FMath::SmoothStep(1.45, 2.48, Time) - FMath::SmoothStep(3., 4.85, Time);
+            const FVector Gesture(0.2 * Peek + 0.29 * Lean, 0.12 * Tilt - 0.08 * Peek, -0.17 * Tilt);
+            const double Response = 1. - exp(-10. * DeltaTime);
+            LookGoal = FMath::Lerp(LookGoal, Gesture * FMath::Clamp(Curiosity, 0.f, 1.f), Response);
+            Look = FMath::Lerp(Look, LookGoal, Response);
+        }
+        const FVector Intent = Span * (0.66 + Look.X) +
+            Size * (Up * (0.13 - 0.09 * Head + Look.Y) + Side * (0.07 + Look.Z));
+        End = Root + Intent + Lag * (0.36 * Head);
+        const FVector Normal = (Center - Contact).GetSafeNormal();
+        const double Gap = FVector::DotProduct(Contact - End, Normal);
+        End += Normal * FMath::Min(0., Gap - Thickness);
+        Neck = End - (Center - End).GetSafeNormal() * (FVector::Dist(End, Root) * 0.19);
+        if (Reset) ArchSpring = {Intent, Intent, FVector::ZeroVector};
+        const FVector Drift = ArchSpring.Follow(Intent, 0.69f, DeltaTime, 85.);
+        Arch = Root + Intent * 0.5 + Drift * (0.76 * Weight)
+            + Up * (175 - 60 * Weight) - GetRightVector() * 48;
+    }
     Path.Reset();
     double Total = 0;
     constexpr int32 Segments = 96;
     for (int32 I = 0; I <= Segments; ++I)
     {
         const double U = double(I) / Segments, V = 1 - U;
-        Path.Add(Root * (V*V*V) + A * (3*V*V*U) + B * (3*V*U*U) + Tip * (U*U*U));
+        FVector Point = Root * (V*V*V) + A * (3*V*V*U) + B * (3*V*U*U) + Tip * (U*U*U);
+        if (Tracking > 0)
+        {
+            // A quintic keeps both controls nearest the socket planted.
+            const FVector Watch = Root * (V*V*V*V*V) + Base * (5*U*V*V*V*V)
+                + Shoulder * (10*U*U*V*V*V) + Arch * (10*U*U*U*V*V)
+                + Neck * (5*U*U*U*U*V) + End * (U*U*U*U*U);
+            Point = FMath::Lerp(Point, Watch, Tracking);
+        }
+        Path.Add(Point);
         if (I) Total += FVector::Dist(Path[I-1], Path[I]);
     }
-    DeformBody(Total, DeltaTime);
+    DeformBody(Total, DeltaTime, Tracking);
+
+    // Preserve material coordinates as the tip stretches. Map onto the
+    // clipped length so a partial reach still ends exactly at the obstacle.
+    TrackDistances.Reset();
+    if (Tracking > 0 && Wrist > 0)
+    {
+        double Along = 0;
+        for (int32 I = 0; I <= Segments; ++I)
+        {
+            if (I) Along += FVector::Dist(Path[I-1], Path[I]);
+            TrackDistances.Add(FMath::Lerp(double(I) / Segments, Along / Wrist, Tracking));
+        }
+    }
 }
 
 double UPursuitTentacleComponent::AimGirth(double U) const
@@ -595,7 +651,13 @@ void UPursuitTentacleComponent::DrawArm()
     const FTransform Frame = GetComponentTransform();
     for (int32 I = 0; I < Rings; ++I)
     {
-        const double At = I <= Split ? Lead * I / Split : Lead + Coil * (I - Split) / (Rings - 1 - Split);
+        double At = I <= Split ? Lead * I / Split : Lead + Coil * (I - Split) / (Rings - 1 - Split);
+        if (AimMode != EAim::None && !TrackDistances.IsEmpty())
+        {
+            const double X = double(I) * (TrackDistances.Num() - 1) / (Rings - 1);
+            const int32 J = FMath::Min(int32(X), TrackDistances.Num() - 2);
+            At = Length * FMath::Lerp(TrackDistances[J], TrackDistances[J+1], X - J);
+        }
         Centers[I] = Frame.InverseTransformPosition(Cursor.Sample(At));
     }
 

@@ -37,6 +37,10 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Aim")
     bool bBulbousTip = false;
 
+    /** How far Track probes and hesitates when the target slows down. Zero keeps a steady watch. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Aim", meta=(ClampMin="0", ClampMax="1"))
+    float Curiosity = 1;
+
     /** Weight of the leading end. Controls lag, delayed release and rebound. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Aim", DisplayName="Tip Weight", meta=(ClampMin="0", ClampMax="1"))
     float HeadWeight = 0.75f;
@@ -176,14 +180,18 @@ private:
     void StartAim(AActor* Actor, EAim Mode);
     bool bStrikeFromTrack = false;
     double StrikeTime = 0;
-    FBodySpring AimSpring;
+    FBodySpring AimSpring, ArchSpring;
+    double StillTime = 0;
+    FVector LookGoal = FVector::ZeroVector;
+    FVector Look = FVector::ZeroVector;
+    TArray<double> TrackDistances;
     FVector AimSide = FVector::ZeroVector;
     void ShapeAim(FVector Center, FVector Contact, float DeltaTime);
     double AimGirth(double U) const;
 
     void SetTarget(AActor* Actor);
     void ShapeApproach(TArray<FVector>& Knots, float DeltaTime);
-    void DeformBody(double Total, float DeltaTime);
+    void DeformBody(double Total, float DeltaTime, double Tracking = 0);
     double BuildRoute(double Step, double Width, float DeltaTime);
     ETentaclePhase Advance(float DeltaTime);
     void DrawArm();

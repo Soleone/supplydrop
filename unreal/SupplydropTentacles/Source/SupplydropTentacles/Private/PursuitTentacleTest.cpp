@@ -326,12 +326,33 @@ bool FTentacleCurveTest::RunTest(const FString&)
             Aim.Size() > Arm->GripRadius && Ring(192).Y - Before.Y > Ring(64).Y - ShoulderBefore.Y + 20 &&
             FVector::DotProduct(Aim.GetSafeNormal(), (Ring(192) - Ring(191)).GetSafeNormal()) > 0.97);
         Step(3);
-        const FVector Tracked = Ring(192);
+        const FVector Resting = Ring(192);
         const double Narrow = Radius(175);
         Arm->bBulbousTip = true;
         Step(3);
         TestTrue(TEXT("Optional bulb changes only the skin"), Radius(175) > Narrow * 1.9 &&
-            Ring(192).Equals(Tracked, 0.01) && Arm->Phase == ETentaclePhase::Tracking);
+            Ring(192).Equals(Resting, 0.01) && Arm->Phase == ETentaclePhase::Tracking);
+        Arm->bBulbousTip = false;
+        const FVector Base = Ring(32);
+        auto Observe = [&](int32 Frames)
+        {
+            for (int32 I = 0; I < Frames; ++I) Step(1.f/60);
+            return FVector::Dist(Ring(192), Goal->GetActorLocation());
+        };
+        Arm->Curiosity = 0;
+        Observe(75);
+        TestTrue(TEXT("Zero curiosity holds steady"), Ring(192).Equals(Resting, 0.01));
+        Step(3);
+        Arm->Curiosity = 1;
+        const double Peek = Observe(75);
+        TestTrue(TEXT("The front extends while the base stays planted"),
+            FVector::Dist(Resting, Ring(192)) > 70 && Ring(32).Equals(Base, 3));
+        const double Pause = Observe(40);
+        const double Lean = Observe(100);
+        AddInfo(FString::Printf(TEXT("Inspection centre distances %.1f, %.1f, %.1f cm"), Peek, Pause, Lean));
+        TestTrue(TEXT("Hesitate then look closer without contact"),
+            Pause > Peek + 50 && Lean < Peek && Lean > Arm->GripRadius);
+        const FVector Tracked = Ring(192);
         Arm->Strike(Goal);
         Step(1.f/60);
         TestTrue(TEXT("Wind-up starts from the tracked pose without withdrawing"),
