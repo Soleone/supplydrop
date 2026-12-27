@@ -72,22 +72,26 @@ def centreline(p, legs):
         detour = d + flood(cells, tip)[inv] * cell
         body &= detour < 1.12 * detour.min()
     p, d = (p[body], d[body])
-    line, wide = ([], [])
+    line, wide, slices = ([], [], [])
     for a in np.arange(0, d.max(), 1.5 * cell):
         q = p[(d >= a) & (d < a + 1.5 * cell)]
         if len(q) < 6:
             continue
+        slices.append(q)
         # legs are clusters of their own; the body goes on from where it was
         l, n = clusters(q[:, :2], 1.5 * cell)
         near = min(range(n), key=lambda i: np.linalg.norm(q[l == i].mean(0) - line[-1]) if line else -(l == i).sum())
         q = q[l == near]
         line.append(q.mean(0))
-        wide.append(np.linalg.norm(q - q.mean(0), axis=1).mean())
+        # as much skin as it has: the two tips of a forked tail are far apart, but thin
+        wide.append(len(q))
     line, wide = (np.array(line), np.array(wide))
     n = len(line)
     # the head is thicker than the tip of the tail
     if not legs and wide[n // 50 + 1:n // 7].mean() < wide[-n // 7:-n // 50 - 1].mean():
-        line = line[::-1]
+        line, slices = line[::-1], slices[::-1]
+    if not legs and sum(any(clusters(q[:, k], 1.5 * cell)[1] > 1 for k in ([0, 1], [0, 2], [1, 2])) for q in slices[-n // 5:]) > 0.05 * n:
+        raise Reject('The tail of this mesh is forked')
     return resample(smooth(line, 3), 121)
 
 def carried(ways):
