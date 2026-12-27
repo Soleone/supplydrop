@@ -145,10 +145,13 @@ def jaws(v, f, head):
         jaw[tongue] = share * step(0.3 + ahead[tongue] / (0.4 * long))
     # turned up, the lower jaw may reach past the upper lip, which is where the snout is as low as the mouth
     # one that gapes wider than skin can fold stays a little open
-    up = turned(v, jaw, hinge, min(2 * open_, 60))
+    # teeth can hide much of a small opening, and little of a wide one
+    gape = 2 * open_
+    shut_by = np.clip(lips(v, f, jaw, hinge, way, down, long, wide, turn), gape, gape + 15 * step((45 - gape) / 25))
+    up = turned(v, jaw, hinge, min(shut_by, 60))
     upper, lower = (up[k & (abs((up[:, 1:] - hinge[1:]) @ [np.sin(over), -np.cos(over)]) < 0.08 * long), 1] for k in (jaw < 0.01, jaw > 0.99))
     back = np.clip(upper.min() - lower.min() + 0.03 * long, 0, 0.25 * long) if len(upper) and len(lower) else 0
-    print('mouth open', round(2 * open_, 1), 'deg, long', round(long / L, 2), 'pulled back', round(back / long, 2), 'hinge', hinge.round(3))
+    print('mouth open', round(2 * open_, 1), 'deg, lips', round(shut_by, 1), 'deg, long', round(long / L, 2), 'pulled back', round(back / long, 2), 'hinge', hinge.round(3))
     shut = up + jaw[:, None] * [0, back, 0]
     if tongue.any():
         # and stays behind the lips
@@ -175,6 +178,26 @@ def underside(v, f, hinge, way, down, long, drop, wide, turn):
             places.append(at)
             chins.append(chin)
     return np.array(places), np.array(chins)
+
+def lips(v, f, jaw, hinge, way, down, long, wide, turn):
+    """How many degrees the lips are apart. Teeth stand behind them, so there the head is narrower than a little further from the mouth."""
+    sides = [BVHTree.FromPolygons(v.tolist(), f[part[f].all(1)].tolist()) for part in (jaw < 0.01, jaw > 0.99)]
+    degrees = np.arange(0, 60)
+    apart = []
+    for at in np.linspace(0.4, 0.95, 24) * long:
+        edges = []
+        for skin, sign in zip(sides, (-1, 1)):
+            reach = []
+            for a in np.radians(sign * degrees):
+                y, z = hinge[1:] + at * (np.cos(a) * way + np.sin(a) * down)
+                hits = [skin.ray_cast(Vector((np.polyval(turn, y) + k * 3 * wide, y, z)), Vector((-k, 0, 0)), 3 * wide)[0] for k in (-1, 1)]
+                reach.append(np.mean([abs(h[0] - np.polyval(turn, y)) for h in hits]) if all(hits) else 0)
+            reach = np.array(reach)
+            further = np.minimum(degrees + round(np.degrees(0.12 * long / at)), degrees[-1])
+            lip = np.flatnonzero((reach > 0) & (reach > 0.85 * reach[further]) & (reach[further] > 0))
+            edges.append(lip[0] if len(lip) else np.nan)
+        apart.append(sum(edges))
+    return np.nanpercentile(apart, 35) if np.isfinite(apart).sum() > 5 else 0
 
 def turned(v, jaw, hinge, degrees):
     """The skin with the lower jaw turned up."""
