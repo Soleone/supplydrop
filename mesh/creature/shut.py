@@ -29,6 +29,7 @@ def gap(v, f, head):
     def thick(h):
         front = sorted(h)[:max(len(h) // 3, 1)]
         return np.median([a - 1 - max(np.flatnonzero(air[i, :a]), default=-1) for i, a, _ in front]) * cell
+    gaps = holes
     holes = [h for h in holes if thick(h) < 0.28 * L and ys[min(h)[0]] < nose + 0.6 * L and max(b - a for _, a, b in h) * cell < max(0.9 * L, 1.25 * len({k for k, _, _ in h}) * cell)]
     if not holes:
         return np.zeros((0, 3)), L
@@ -49,11 +50,16 @@ def gap(v, f, head):
         if area(h) > 0.25 * area(mouth) and jaw_between(h, mouth):
             mouth = h
     places = {i for i, _, _ in mouth}
-    # a tongue leaves air above and below it
-    around = [h for h in holes if len({i for i, _, _ in h} & places) > 0.4 * len(places) and not jaw_between(h, mouth) and not jaw_between(mouth, h)]
+    # a tongue leaves air above and below it, sometimes only below its tip
+    around = [h for h in gaps if len({i for i, _, _ in h} & places) > 0.25 * len(places) and not jaw_between(h, mouth) and not jaw_between(mouth, h)]
     # it may reach further than the jaw, whose lip is below the lowest
-    places, cells = {i for i, _, _ in min(around, key=lambda h: min(a for _, a, _ in h))}, sum(around, [])
-    return np.array([(ys[i], zs[min(a for k, a, _ in cells if k == i)], zs[max(b for k, _, b in cells if k == i)] + cell) for i in sorted(places)]), L
+    beside = {i: min(a for k, a, _ in mouth if k == i) for i in places}
+    under = min(around, key=lambda h: np.median([a - beside[i] for i, a, _ in h if i in beside]))
+    tip = min(under)[0]
+    places, cells = {i for i in places if i >= tip}, sum(around, [])
+    # behind that gap one only sees down to the tongue
+    lip = {i for i, _, _ in under} if under is not mouth else places
+    return np.array([(ys[i], zs[min(a for k, a, _ in cells if k == i)] if i in lip else np.nan, zs[max(b for k, _, b in cells if k == i)] + cell) for i in sorted(places)]), L
 
 def jaws(v, f, head):
     """hinge, jaw share per vertex and the skin with the mouth shut. None if it is not open."""
@@ -63,10 +69,12 @@ def jaws(v, f, head):
     y, low, high = hole.T
     # between the teeth one sees down to the lips
     near = [abs(y - at) < 0.08 * np.ptp(y) for at in y]
-    low, high = np.array([low[k].min() for k in near]), np.array([high[k].max() for k in near])
+    seen = np.isfinite(low)
+    low, high = np.array([np.nanmin(low[k]) if seen[k].any() else np.nan for k in near]), np.array([high[k].max() for k in near])
     # both lips as straight lines that meet at the hinge
     k = slice(len(y) // 5, None)
-    a, b = np.polyfit(y[k], low[k], 1), np.polyfit(y[k], high[k], 1)
+    at = np.isfinite(low[k])
+    a, b = np.polyfit(y[k][at], low[k][at], 1), np.polyfit(y[k], high[k], 1)
     long = np.ptp(y)
     if a[0] - b[0] < 0.17:
         return None
@@ -173,7 +181,7 @@ def underside(v, f, hinge, way, down, long, drop, wide, turn):
             while (hit := skin.ray_cast(p, down, reach))[0]:
                 p, reach = hit[0] + down * (1e-4 * long), 2 * long
                 if hit[1].dot(down) > 0 and (p - start).dot(down) > at * drop:
-                    chin, reach = max(chin, (p - start).dot(down)), 0.1 * long
+                    chin, reach = max(chin, (p - start).dot(down)), 0.18 * long
         if chin:
             places.append(at)
             chins.append(chin)
