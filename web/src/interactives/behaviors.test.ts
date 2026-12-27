@@ -8,6 +8,7 @@ import {
   defaultValues,
   type Interactive,
   inUse,
+  incompatibleSettings,
   inputNumber,
   placedSettings,
   presetEdits,
@@ -158,4 +159,17 @@ test("preview.interactive-settings: typed counts are whole and hard limits apply
   const span = named("BP_HangingBridge").settings.find((s) => s.name === "Span")!;
   expect(inputNumber(1100.5, span)).toBe(1100.5);
   expect(inputNumber(-2.5)).toBe(-2.5);
+});
+
+test("preview.interactive-note: old settings must still fit before replay replaces the draft", () => {
+  const bridge = named("BP_HangingBridge");
+  expect(incompatibleSettings(bridge, { Span: 1500 })).toEqual([]);
+  expect(incompatibleSettings(bridge, { Span: "1500", Retired: 1 })).toEqual(["Span", "Retired"]);
+  expect(incompatibleSettings(bridge, { Span: -1 })).toEqual(["Span"]);
+  expect(incompatibleSettings(named("BP_CrumbleFloor"), { PlankCount: 3.25 })).toEqual([
+    "PlankCount",
+  ]);
+  for (const thing of things) {
+    expect(incompatibleSettings(thing, defaultValues(thing)), thing.name).toEqual([]);
+  }
 });

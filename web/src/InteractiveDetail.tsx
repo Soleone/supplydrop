@@ -261,6 +261,7 @@ function Playing({
             )}
             <InteractiveNotes
               asset={asset}
+              thing={thing}
               changed={changed}
               picture={() => renderer.current?.domElement.toDataURL("image/png")}
               onShow={(settings: Values) => setValues({ ...defaultValues(thing), ...settings })}

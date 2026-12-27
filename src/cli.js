@@ -70,7 +70,8 @@ const help = `Usage:
   supplydrop tags [--ai] [--db path | --server port]
   supplydrop tag /Game/path ... [--add tag ...] [--remove tag ...] [--pack pack] [--db path | --server port]
   supplydrop labels --project name [--since time] [--db path | --server port]
-  supplydrop notes [done <id>] [--db path]
+  supplydrop notes [--pack name] [--db path]
+  supplydrop notes done <id> [--db path]
   supplydrop picks [list [--add /Game/path ...] [--pack pack]] [--db path | --server port]
   supplydrop sets [name] [--project name] [--db path | --server port]
   supplydrop projects [add path/Game.uproject | remove name] [--db path]
@@ -103,8 +104,9 @@ Labels lists what the user wants assets for in a project, such as "key drop soun
 page, and you bring each one in and use it for that. inProject names the project's packages an asset is already in; the rest
 still have to be added: import an asset's "file" in Unreal when it is a sound or picture, and fetch any other by --path.
 --since keeps labels set after a time, such as the newest labeledAt you have handled. A relabeled asset counts as new.
-Notes lists what the user wants changed on interactives (doors, chains, bridges), with the settings they had changed at the
-time and a picture. Make the change in the Interactives plugin, then: supplydrop notes done <id>.
+Notes lists open interactive requests with changed settings and an optional picture. Use --pack Interactives for the
+shared plugin or --pack <game> for one game's Blueprints. Check the path and scope before editing. Keep /Game/ changes
+in the named game. After verifying the result, run supplydrop notes done <id>.
 With --tag, --ai-tag, --skeleton, --min-animations or --with-animation, the words are optional. --text-only skips related matches; --with-coverage includes catalog coverage and filtered kind counts.
 --server <port> uses the catalog already open in a local serve process and reuses its warmed model for search.
 Fetch plans copying picked assets and the packages they need into a project; it lists packs to download,
@@ -329,7 +331,7 @@ async function main([command, ...args]) {
     ['master', ['triangles', 'route', 'server']], ['models', ['server']],
     ['backup', ['tier', 'dry-run', 'verify']],
     ['storage', ['apply', 'to', 'older-than-days', 'scratch', 'cache']],
-    ['status', ['vision']], ['config', []], ['notes', []],
+    ['status', ['vision']], ['config', []], ['notes', ['pack']],
     ['backfill-materials', ['pack', 'path', 'limit', 'apply', 'stage-worker', 'scratch', 'cache', 'min-free-gib']],
     ['import', ['redo', 'pack', 'stage-worker', 'scratch', 'cache', 'vision', 'min-free-gib', 'editors', 'no-stage', 'no-wait', 'retry-vision']],
   ]);
@@ -354,7 +356,7 @@ async function main([command, ...args]) {
       || (positionals[0] === 'archive' && !values.to)
     : command === 'generated' ? (positionals[0] === 'motion' ? positionals.length !== 2 || !values.pack || !values.prompt || !values.seed
       : positionals.length !== 3 || positionals[0] !== 'delete')
-    : command === 'notes' ? positionals.length > 0 && !(positionals.length === 2 && positionals[0] === 'done')
+    : command === 'notes' ? positionals.length > 0 && !(positionals.length === 2 && positionals[0] === 'done' && values.pack === undefined)
     : command === 'tag' ? !positionals.length || (!values.add && !values.remove)
     : command === 'projects' || command === 'folders' ? ![0, 2].includes(positionals.length) || (positionals.length && !['add', 'remove'].includes(positionals[0]))
     : command !== 'tag' && positionals.length > (['picks', 'sets'].includes(command) ? 1 : 0)) {
@@ -782,7 +784,7 @@ async function main([command, ...args]) {
     }
     if (command === 'notes') {
       const notes = noteStore(db);
-      result = positionals.length ? { note: notes.done(positionals[1]) } : { notes: notes.list() };
+      result = positionals.length ? { note: notes.done(positionals[1]) } : { notes: notes.list({ pack }) };
     }
     if (command === 'tags') result = { tags: tagCounts(db, { ai: values.ai }) };
     if (command === 'labels') result = { labels: await projectLabels(db, findProject(db, project), values.since) };

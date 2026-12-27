@@ -389,14 +389,34 @@ They come from the Interactives plugin and from your games that use it:
 2. Choose **Read them from Unreal** there. The game's own doors, chests and others join the library, with the settings they have now. This works with the game open in Unreal if its MCP server is on, or closed, and then takes a few minutes. Do it again after changing them in Unreal.
 3. Open an interactive, try something, then open **Use it in a game** or **Save it in** your game. One of the plugin becomes a new Blueprint. One of the game changes itself, or you save it as a new one. Meshes from other packs are added to the game first.
 
-A C++ class of your own takes part too. The plugin's README says how.
+A slider drag counts as one edit. Try **Undo** or **Redo** (Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z) to compare two versions. Closing the preview clears undo history. The draft stays in this tab for this project until you reset it or the Blueprint changes. Save a variant before closing the tab if you want to keep it.
 
-**Leave note** keeps what you want changed with a picture and your settings. An agent reads the open notes, and marks them done:
+**Save as a new one** keeps experiments separate. Changing a preset in an existing game kit affects all its users. Check the kit name above **Save**. The first preset change to an inherited plugin kit makes a private copy in the game.
+
+**Leave note** records the path, original and tried values, and a picture when available. Use the eye beside a note to try the settings again, then undo to return to your draft. If a setting no longer fits, the preview leaves your draft alone.
+
+For an agent, start with the relevant pack. Replace `MyGame` with the project name.
 
 ```sh
-supplydrop notes
-supplydrop notes done <id>
+supplydrop notes --pack MyGame
+supplydrop notes --pack Interactives
 ```
+
+Compare `before` with the current Blueprint before applying `settings`. A note on a shared example can describe a game-specific variant. Check the request before editing anything shared. Keep changes to a `/Game/` Blueprint in its game. Verify the result, then run `supplydrop notes done <id>`.
+
+#### Add another interactive
+
+- **A different look or tuning**. Save a child of the closest example. A sliding wall, for instance, can use the same moving part as a door. Read the game again after changing it in Unreal.
+- **A game class with familiar movement**. The plugin README shows how to declare `Interactive="MovingPart"` and mark the frame and moving mesh. The existing preview can then drive it.
+- **New behavior**. Implement it in Unreal and export an example and a named motion recording using the plugin's `Tools/export_preview.py`. In Supplydrop, register the exported type in `web/src/interactives/behaviors.ts`. Specify the action label, walking and ball support, and settings that only work in Unreal. Until then the asset is listed without a live preview.
+
+From the Supplydrop checkout, compare the exports before updating the fixtures. Replace the example path with your plugin checkout.
+
+```sh
+node scripts/check-interactives.mjs ../Interactives
+```
+
+Review each difference. Copy the intended catalog and recordings from `Plugins/Interactives/Preview/` into `web/src/interactives/fixtures/`. Rerun the comparison and `pnpm check`. The comparison catches outdated inputs. The web tests check motion against the recorded samples.
 
 ### Manage packs and inspect storage
 

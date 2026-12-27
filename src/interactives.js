@@ -90,11 +90,13 @@ export function noteStore(db) {
     list: ({ pack, path } = {}) => globSync('*.json', { cwd: root }).map(read)
       .filter(note => !note.doneAt && (!pack || note.pack === pack) && (!path || note.path === path))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(shown),
-    add({ pack, path, text: words, settings = {}, picture }) {
-      const asset = db.prepare('SELECT name FROM assets WHERE pack = ? AND path = ?').get(pack ?? null, path ?? null);
+    add({ pack, path, text: words, settings = {}, before, picture }) {
+      const asset = db.prepare("SELECT name, source FROM assets WHERE pack = ? AND path = ? AND kind = 'interactive'").get(pack ?? null, path ?? null);
       if (!asset) throw new Error('No such asset to leave a note on');
       if (!text(words)) throw new Error('Write what the note should say');
       if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Expected the settings as an object');
+      if (before !== undefined && (!before || typeof before !== 'object' || Array.isArray(before))) throw new Error('Expected the original values by setting');
+      const { interactive, exportedAt } = JSON.parse(asset.source);
       const png = picture === undefined ? null : /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(picture)?.[1];
       if (png === undefined) throw new Error('Expected the picture as a PNG');
       const id = randomUUID().slice(0, 8);
@@ -102,7 +104,8 @@ export function noteStore(db) {
         mkdirSync(root, { recursive: true });
         writeFileSync(join(root, `${id}.png`), Buffer.from(png, 'base64'));
       }
-      return write({ id, pack, path, name: asset.name, text: words.trim(), settings, createdAt: new Date().toISOString() });
+      return write({ id, pack, path, name: asset.name, type: interactive?.type, exportedAt, text: words.trim(),
+        before, settings, createdAt: new Date().toISOString() });
     },
     done(id) {
       if (!/^[0-9a-f]{8}$/.test(id) || !existsSync(join(root, `${id}.json`))) throw new Error(`No note ${id}`);

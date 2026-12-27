@@ -798,11 +798,12 @@ export type Note = {
   path: string;
   text: string;
   settings: Values;
+  before?: Values;
   createdAt: string;
 };
 export const loadNotes = () => api<{ notes: Note[] }>("/api/notes").then(({ notes }) => notes);
 export const addNote = (
-  note: Pick<Note, "pack" | "path" | "text" | "settings"> & { picture?: string },
+  note: Pick<Note, "pack" | "path" | "text" | "settings" | "before"> & { picture?: string },
 ) => api<{ notes: Note[] }>("/api/notes", note).then(({ notes }) => notes);
 export const finishNote = (id: string) =>
   api<{ notes: Note[] }>("/api/notes", { done: id }).then(({ notes }) => notes);

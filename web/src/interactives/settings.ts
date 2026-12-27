@@ -150,3 +150,24 @@ export function inputNumber(value: number, setting?: Setting) {
   const number = setting?.type === "integer" ? Math.round(value) : value;
   return Math.min(setting?.max ?? Infinity, Math.max(setting?.min ?? -Infinity, number));
 }
+
+/** A note can outlive a setting, a preset, or even the class of its Blueprint. Replay all of it or leave the draft alone. */
+export function incompatibleSettings(thing: Interactive, changes: Values) {
+  const defaults = defaultValues(thing);
+  const fields = new Map(
+    placedSettings(thing.settings).map(({ path, setting }) => [path, setting]),
+  );
+  return Object.keys(changes).filter((path) => {
+    const value = changes[path];
+    const setting = fields.get(path);
+    if (!Object.hasOwn(defaults, path) || typeof defaults[path] !== typeof value) return true;
+    if (typeof value === "number") return inputNumber(value, setting) !== value;
+    if (setting?.type === "choice")
+      return !setting.options.some((option) => option.value === value);
+    if (setting?.fromPresets) return !presetNames(thing).includes(String(value));
+    return (
+      Array.isArray(defaults[path]) &&
+      (!Array.isArray(value) || value.length !== 3 || !value.every(Number.isFinite))
+    );
+  });
+}

@@ -15,6 +15,7 @@ import { MeshoptDecoder } from 'meshoptimizer';
 import { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
 import { labelInput } from '../src/labelers.js';
+import { noteStore } from '../src/interactives.js';
 import { applyFetch } from '../src/fetch.js';
 import { openCatalog, saveMotionSet } from '../src/catalog.js';
 import { editorLock, initQueue, queueAdd } from '../src/queue.js';
@@ -94,6 +95,28 @@ function fixture(t, env = {}) {
 
 // Tests mostly wait on their own processes and share no state, so a few run at once.
 describe('CLI', { concurrency: 8 }, () => {
+
+test('preview.interactive-note: agents can isolate a game and read the original and tried values', async t => {
+  const f = fixture(t);
+  const db = openCatalog(join(f.dir, 'catalog.sqlite'));
+  const notes = noteStore(db);
+  const exportedAt = '2026-12-27T10:00:00Z';
+  for (const pack of ['Game', 'Interactives']) {
+    const path = `/${pack}/BP_Bridge.BP_Bridge`;
+    await f.cli('ingest', f.writeManifest(pack, [{ path, name: 'BP_Bridge', kind: 'interactive',
+      metadata: { exportedAt, interactive: { type: 'HangingBridge' } } }]));
+    notes.add({ pack, path, text: 'Shorter', before: { Span: 1000 }, settings: { Span: 850 } });
+  }
+  db.close();
+  const { notes: open } = await f.cli('notes', '--pack', 'Game');
+  assert.equal(open.length, 1);
+  const [note] = open;
+  assert.deepEqual([note.pack, note.type, note.exportedAt, note.before, note.settings],
+    ['Game', 'HangingBridge', exportedAt, { Span: 1000 }, { Span: 850 }]);
+  await assert.rejects(f.cli('notes', 'done', note.id, '--pack', 'Interactives'), /Invalid arguments/);
+  await f.cli('notes', 'done', note.id);
+  assert.deepEqual((await f.cli('notes')).notes.map(row => row.pack), ['Interactives']);
+});
 
 test('desktop backend exits cleanly when its parent closes stdin', { timeout: 10_000 }, async t => {
   const { dir } = fixture(t);
