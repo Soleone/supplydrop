@@ -7,6 +7,7 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import sharp from 'sharp';
 import { ingest, openCatalog, packs, scene, search } from '../src/catalog.js';
 import { addProject, projects } from '../src/fetch.js';
+import { fetchJobs } from '../src/fetch-jobs.js';
 import { planInteractives, usePlugin } from '../src/game-interactives.js';
 import { gameExport, noteStore, takeInteractives } from '../src/interactives.js';
 
@@ -188,4 +189,16 @@ test('what was tried is saved in a game that uses the plugin, with a name of its
   mkdirSync(join(root, 'Game', 'Content', 'World'), { recursive: true });
   writeFileSync(join(root, 'Game', 'Content', 'World', 'BP_Rope.uasset'), '');
   assert.throws(() => plan(), /exists already/);
+});
+
+test('preview.interactive-read: local Unreal jobs do not require the Fab worker, but copying missing meshes does', async t => {
+  const { root, db } = setup(t);
+  const jobs = fetchJobs(db, root, null);
+  const target = { project: 'Game', interactives: {} };
+  // A blocked save reaches the Unreal job without launching an editor.
+  const plan = { project: join(root, 'Game.uproject'), packs: [], blockers: ['not writable'], interactives: { name: 'Game' } };
+  const job = jobs.enqueue(target, () => plan);
+  assert.throws(() => jobs.enqueue(target, () => ({ ...plan, fetch: {} })), /stage-worker/);
+  await jobs.shutdown();
+  assert.match(job.error, /not writable/);
 });

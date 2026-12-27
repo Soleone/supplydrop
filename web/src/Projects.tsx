@@ -104,7 +104,7 @@ export function ProjectsDialog({
               {project.interactives !== undefined && (
                 <ProjectInteractives
                   project={project}
-                  disabled={pending || !projects.canApply}
+                  disabled={pending}
                   onUse={() => void change({ interactives: project.name })}
                 />
               )}
