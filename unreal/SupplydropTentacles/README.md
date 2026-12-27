@@ -44,15 +44,21 @@ Choose one targeting policy on that component.
 
 For several arms, use a separate component per socket. Give them distinct guides and height offsets. Stagger their attack events. A player-controlled host should pursue enemies explicitly, as the arm ignores its own owner.
 
+## Track a moving target
+
+On a standalone **Pursuit Tentacle**, call **Track** once with the target Actor. Try a moving marker about five metres away. Move it sideways, lift it and stop. The tip points at the marker from a distance as the body swings into line. **Tracking** means the arm has extended into this pose. While **Tracking**, call **Strike** with that same Actor to draw back from the current pose. Call **Retract** to withdraw. Track uses a direct arc and ignores guides, trail and wrap settings.
+
+For both Track and Strike, **Tip Weight** controls the motion of the leading end. **Motion Weight** controls how far the body trails it. The arm keeps its normal taper at any weight. Enable **Bulbous Tip** for a wider end on the same path.
+
 ## Wind up and strike
 
 On a standalone **Pursuit Tentacle**, call **Strike** once with a target Actor. For a quick test, duplicate **BP_PlayerSnare** and replace **Follow Player** on BeginPlay with **Strike**, feeding **Get Player Pawn** into Actor. Start about five metres away. The supplied Blueprints keep their original behaviours.
 
-The arm emerges at **Speed** and takes a second to draw back. The shoulder contracts and the head stays aimed at the moving target. **Head Weight** defaults to 0.75. Raise it for a thicker head, later release and deeper recoil. **Motion Weight** controls the rest of the arm. Set **Wave Height** to zero for a clean silhouette.
+The arm emerges at **Speed** and takes a second to draw back. The shoulder contracts and the tip stays aimed at the moving target. **Tip Weight** defaults to 0.75. Raise it for a later release and deeper recoil. Set **Wave Height** to zero for a clean silhouette.
 
 Watch **On Phase Changed** for **Windup**, **Striking**, **Recovering**, then **Retracting** and **Hidden**. After Windup starts, the lunge begins at 1 second, reaches the surface at 1.375 seconds and releases at 1.5 seconds. The arm starts withdrawing at 2.55 seconds. **Striking** includes the approach. It does not confirm a hit or apply damage. **Retract** cancels the move.
 
-The strike takes a direct arc, ignoring guides, trail and winding settings. **Speed** controls emergence and withdrawal. The lunge itself follows the animation clock. **Max Length** and obstacle sweeps can still cut the arc short. Leave room around the swollen head since sweeps use the base thickness. If blocked before wind-up, the arm waits for a clear path. Use **Target Offset** to adjust aim and **Grip Radius** to set the surface distance for a custom actor. Capsules use a side contact, so keep the target clear of the socket axis.
+The strike takes a direct arc, ignoring guides, trail and winding settings. **Speed** controls emergence and withdrawal. The lunge itself follows the animation clock. **Max Length** and obstacle sweeps can still cut the arc short. Leave clearance for any bulges since sweeps use the base thickness. If blocked before wind-up, the arm waits for a clear path. Use **Target Offset** to adjust aim and **Grip Radius** to set the surface distance for a custom actor. Capsules use a side contact, so keep the target clear of the socket axis.
 
 ## Animate a free reach
 

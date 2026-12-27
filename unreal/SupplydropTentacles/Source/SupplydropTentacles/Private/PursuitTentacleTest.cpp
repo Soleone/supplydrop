@@ -308,13 +308,38 @@ bool FTentacleCurveTest::RunTest(const FString&)
             TestTrue(TEXT("Strike keeps a smooth curve"), MinDot > 0.96);
             TestTrue(TEXT("Strike reaches the moving surface"), Arm->Phase == ETentaclePhase::Striking &&
                 FMath::IsNearlyEqual(FVector::Dist(Ring(192), Goal->GetActorLocation()), 80., 0.01));
-            if (Head) TestTrue(TEXT("Head swells on impact"), Radius(175) > Shoulder * 1.6);
+            TestTrue(TEXT("A weighted strike keeps its normal taper"), Radius(175) < Radius(150));
             for (int32 I = 0; I < 30; ++I) Step(1.f/60);
             TestTrue(TEXT("Recoil releases contact"), Arm->Phase == ETentaclePhase::Recovering &&
                 FVector::Dist(Ring(192), Goal->GetActorLocation()) > 150);
             for (int32 I = 0; I < 120; ++I) Step(1.f/60);
             TestTrue(TEXT("One strike then withdraw"), Arm->Phase == ETentaclePhase::Hidden && !Arm->Target);
         }
+        Arm->Track(Goal);
+        Step(2);
+        const FVector Before = Ring(192);
+        const FVector ShoulderBefore = Ring(64);
+        Goal->AddActorWorldOffset(FVector(0, 90, 40));
+        for (int32 I = 0; I < 6; ++I) Step(1.f/60);
+        const FVector Aim = Goal->GetActorLocation() - Ring(192);
+        TestTrue(TEXT("Tip leads the shoulder without touching the target"), Arm->Phase == ETentaclePhase::Tracking &&
+            Aim.Size() > Arm->GripRadius && Ring(192).Y - Before.Y > Ring(64).Y - ShoulderBefore.Y + 20 &&
+            FVector::DotProduct(Aim.GetSafeNormal(), (Ring(192) - Ring(191)).GetSafeNormal()) > 0.97);
+        Step(3);
+        const FVector Tracked = Ring(192);
+        const double Narrow = Radius(175);
+        Arm->bBulbousTip = true;
+        Step(3);
+        TestTrue(TEXT("Optional bulb changes only the skin"), Radius(175) > Narrow * 1.9 &&
+            Ring(192).Equals(Tracked, 0.01) && Arm->Phase == ETentaclePhase::Tracking);
+        Arm->Strike(Goal);
+        Step(1.f/60);
+        TestTrue(TEXT("Wind-up starts from the tracked pose without withdrawing"),
+            Arm->Phase == ETentaclePhase::Windup && Ring(192).Equals(Tracked, 1));
+        for (int32 I = 1; I < 85; ++I) Step(1.f/60);
+        TestTrue(TEXT("A strike from tracking still reaches the surface"),
+            Arm->Phase == ETentaclePhase::Striking &&
+            FMath::IsNearlyEqual(FVector::Dist(Ring(192), Goal->GetActorLocation()), 80., 0.01));
         Arm->Pursue(Goal);
     }
     auto* Floor = World->SpawnActor<AActor>();

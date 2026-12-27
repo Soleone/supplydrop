@@ -7,7 +7,7 @@
 UENUM(BlueprintType)
 enum class ETentaclePhase : uint8
 {
-    Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting, Guarding, Reached, Windup, Striking, Recovering
+    Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting, Guarding, Reached, Windup, Striking, Recovering, Tracking
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTentaclePhaseChanged, ETentaclePhase, Phase, AActor*, Target);
@@ -25,12 +25,20 @@ public:
     UFUNCTION(BlueprintCallable, Category="Tentacle")
     void Pursue(AActor* Actor);
 
+    /** Face a moving target with a tapered tip. The body follows without making contact. */
+    UFUNCTION(BlueprintCallable, Category="Tentacle")
+    void Track(AActor* Actor);
+
     /** Emerge, draw back, strike the near surface once and withdraw. Use on a standalone arm. */
     UFUNCTION(BlueprintCallable, Category="Tentacle")
     void Strike(AActor* Actor);
 
-    /** Weight of the striking end. Controls its girth, delayed release and rebound. */
-    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Strike", meta=(ClampMin="0", ClampMax="1"))
+    /** Optional enlarged end for Track and Strike. Independent of weight. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Aim")
+    bool bBulbousTip = false;
+
+    /** Weight of the leading end. Controls lag, delayed release and rebound. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Aim", DisplayName="Tip Weight", meta=(ClampMin="0", ClampMax="1"))
     float HeadWeight = 0.75f;
 
     /** Wait for this local player and follow their current pawn through respawns. */
@@ -163,12 +171,15 @@ private:
     TArray<FBodySpring> Springs;
     double RampTime = 0;
 
-    bool bStrike = false;
+    enum class EAim { None, Track, Strike };
+    EAim AimMode = EAim::None;
+    void StartAim(AActor* Actor, EAim Mode);
+    bool bStrikeFromTrack = false;
     double StrikeTime = 0;
-    FBodySpring StrikeSpring;
-    FVector StrikeSide = FVector::ZeroVector;
-    void ShapeStrike(FVector Center, FVector Contact, float DeltaTime);
-    double StrikeGirth(double U) const;
+    FBodySpring AimSpring;
+    FVector AimSide = FVector::ZeroVector;
+    void ShapeAim(FVector Center, FVector Contact, float DeltaTime);
+    double AimGirth(double U) const;
 
     void SetTarget(AActor* Actor);
     void ShapeApproach(TArray<FVector>& Knots, float DeltaTime);
