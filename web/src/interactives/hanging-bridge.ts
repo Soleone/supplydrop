@@ -4,11 +4,11 @@ import {
   clamp,
   facing,
   fit,
+  fitLine,
   type Place,
   RandomStream,
   radians,
   UP,
-  between,
   vector,
 } from "@/interactives/unreal";
 
@@ -54,15 +54,7 @@ export const hangingBridge: MakeBehavior = (_thing, values, bounds) => {
       .add(from.clone().lerp(to, (along + 1) / 2))
       .addScaledVector(UP, -(sag + dip) * weight);
   };
-  const rope = (a: Vector3, b: Vector3, thick: number) => {
-    const along = b.clone().sub(a);
-    return fit(
-      ropeBounds,
-      a.clone().add(b).multiplyScalar(0.5),
-      new Vector3(thick, thick, along.length() + 2),
-      between(UP, along.normalize()),
-    );
-  };
+  const rope = (a: Vector3, b: Vector3, thick: number) => fitLine(ropeBounds, a, b, thick);
   const section = (index: number) => {
     const a = -1 + (2 * index) / SECTIONS;
     const b = a + 2 / SECTIONS;

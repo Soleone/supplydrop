@@ -14,6 +14,7 @@ import { discardRetainedPack, fabId, packRevision, pruneRetainedPacks, retainPac
 import { connectPython } from './unreal-mcp.js';
 import { media } from './direction.js';
 import { reviewUpdate, updateGenerated } from './mesh-update.js';
+import { pluginFolder } from './interactives.js';
 import { modelHost } from './model-host.js';
 import { nativePath, workerCommand } from './windows.js';
 
@@ -166,7 +167,8 @@ export function projects(db) {
     let settings = {};
     // A broken file is told by whatever needs it. It must not hide the list.
     try { settings = Object.fromEntries(Object.entries(projectSettings(file)).filter(([key]) => importSettings.includes(key))); } catch {}
-    return { name, file, engine, settings,
+    const interactives = engine === null ? undefined : Boolean(pluginFolder(file));
+    return { name, file, engine, settings, ...(interactives !== undefined && { interactives }),
       ...(revision && { brief: { revision, general, cues: JSON.parse(cues), ...(style && { style }), ...(pictures !== '[]' && { pictures: JSON.parse(pictures) }) } }) };
   });
 }
@@ -239,20 +241,24 @@ export function fetchChoices(db, { list, path, pack, set }, previewDir) {
   return resolveAssetPaths(db, typeof path === 'string' ? [path] : path, pack);
 }
 
-// A set with the package each clip has in the project, or null while it isn't there.
-export function setInProject(db, set, project) {
+// The package an asset has in a project, or null while it isn't there. A mesh is beside its material and textures.
+export function projectAsset(project, { pack, path }) {
   const content = join(dirname(project), 'Content');
   const folder = packsFolder(project);
-  const added = ({ pack, path }) => {
-    if (path.startsWith('/Game/')) {
-      const to = placed(packageOf(path), folder);
-      return inContent(content, to) ? to : null;
-    }
-    const to = generatedFolder(folder, pack, path);
-    const file = existsSync(join(content, relative(to))) && readdirSync(join(content, relative(to))).find(name => name.endsWith('.uasset'));
-    return file ? `${to}/${basename(file, '.uasset')}` : null;
-  };
-  return { ...set, clips: set.clips.map(clip => ({ ...clip, inProject: added(clip) })) };
+  if (path.startsWith('/Game/')) {
+    const to = placed(packageOf(path), folder);
+    return inContent(content, to) ? to : null;
+  }
+  const to = generatedFolder(folder, pack, path);
+  const files = existsSync(join(content, relative(to))) ? readdirSync(join(content, relative(to))).filter(name => name.endsWith('.uasset')) : [];
+  if (!files.length) return null;
+  const main = basename(to);
+  return `${to}/${files.includes(`${main}.uasset`) ? main : basename(files[0], '.uasset')}`;
+}
+
+// A set with the package each clip has in the project, or null while it isn't there.
+export function setInProject(db, set, project) {
+  return { ...set, clips: set.clips.map(clip => ({ ...clip, inProject: projectAsset(project, clip) })) };
 }
 
 const materialOrTextureClasses = new Set([

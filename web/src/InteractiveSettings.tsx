@@ -1,4 +1,5 @@
 import { RotateCcw } from "lucide-react";
+import { Color } from "three";
 import { FilterSelect } from "@/FilterSelect";
 import { unseen } from "@/interactives/behaviors";
 import {
@@ -70,19 +71,21 @@ export function InteractiveSettings({
         )}
         {shown.filter(({ preset }) => !preset).map(field)}
       </section>
-      <section className="flex flex-col gap-3 rounded-lg border p-3">
-        <h3 className="text-xs font-medium text-muted-foreground">Meshes</h3>
-        {meshSlots(thing, values).map(({ path, label, help }) => (
-          <MeshChoice
-            key={path}
-            label={label}
-            help={help}
-            value={String(values[path])}
-            own={String(own[path])}
-            onChange={(mesh) => set(path, mesh)}
-          />
-        ))}
-      </section>
+      {meshSlots(thing, values).length > 0 && (
+        <section className="flex flex-col gap-3 rounded-lg border p-3">
+          <h3 className="text-xs font-medium text-muted-foreground">Meshes</h3>
+          {meshSlots(thing, values).map(({ path, label, help }) => (
+            <MeshChoice
+              key={path}
+              label={label}
+              help={help}
+              value={String(values[path])}
+              own={String(own[path])}
+              onChange={(mesh) => set(path, mesh)}
+            />
+          ))}
+        </section>
+      )}
       {ofPreset.length > 0 && (
         <details className="rounded-lg border p-3">
           <summary className="cursor-pointer font-medium">What makes it a {using}</summary>
@@ -187,6 +190,34 @@ function SettingField({
       </div>
     );
   }
+  if (setting.type === "choice" || setting.type === "color")
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-h-6 items-center gap-1">
+          {name}
+          {back}
+        </span>
+        {setting.type === "choice" ? (
+          <FilterSelect
+            label={label}
+            items={setting.options}
+            value={value as string}
+            onChange={onChange}
+          />
+        ) : (
+          <input
+            type="color"
+            aria-label={label}
+            className="h-7 w-12 cursor-pointer rounded-md border bg-transparent disabled:opacity-50"
+            disabled={disabled}
+            value={`#${new Color(...(value as [number, number, number])).getHexString()}`}
+            onChange={({ target }) =>
+              onChange(new Color(target.value).toArray() as [number, number, number])
+            }
+          />
+        )}
+      </div>
+    );
   if (setting.type !== "number" && setting.type !== "integer") return null;
   const number = value as number;
   const min = setting.sliderMin ?? setting.min ?? 0;

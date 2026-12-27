@@ -377,9 +377,15 @@ An agent can run `supplydrop selection` to read the latest selection as JSON (`p
 
 ### Try interactives
 
-Doors, chests, trapdoors, chains, hanging bridges and vines of the Interactives plugin show under **Kinds → Interactive**. Open one to move it, change every setting its Unreal class has, put other meshes of your library on it, walk through it and drop balls on it. None of this needs Unreal, and nothing you change here changes the game.
+Doors, chests, elevators, gates, chains, bridges, vines, banners and crumbling floors show under **Kinds → Interactive**. Open one to move it, change every setting its Unreal class has, put other meshes of your library on it, walk through it and drop balls on it. None of this needs Unreal, and the game stays as it is until you save.
 
-They come from projects that have the plugin, and are read when you choose the project in the sidebar. The plugin's `Preview` folder holds what the preview needs; its export script writes it anew after a change.
+They come from the Interactives plugin and from your games that use it:
+
+1. Under **Manage projects**, open **Interactives** for a game and choose **Use the plugin**. The game then uses the plugin from the folder it is in, so all games share one copy. For the first game, list the plugin's own project (`InteractivesDemo.uproject`) too, so Supplydrop knows where the plugin is.
+2. Choose **Read them from Unreal** there. The game's own doors, chests and others join the library, with the settings they have now. This works with the game open in Unreal if its MCP server is on, or closed, and then takes a few minutes. Do it again after changing them in Unreal.
+3. Open an interactive, try something, then open **Use it in a game** or **Save it in** your game. One of the plugin becomes a new Blueprint. One of the game changes itself, or you save it as a new one. Meshes from other packs are added to the game first.
+
+A C++ class of your own takes part too. The plugin's README says how.
 
 **Leave note** keeps what you want changed with a picture and your settings. An agent reads the open notes, and marks them done:
 

@@ -78,6 +78,41 @@ export function fit(bounds: Box3, center: Vector3, size: Vector3, turn = new Qua
   return { at: center.clone().sub(middle), turn, scale };
 }
 
+/** Stretches a mesh that stands along Z from a to b, as FitLine in the plugin. */
+export function fitLine(bounds: Box3, a: Vector3, b: Vector3, thick: number) {
+  const along = b.clone().sub(a);
+  return fit(
+    bounds,
+    a.clone().add(b).multiplyScalar(0.5),
+    new Vector3(thick, thick, along.length() + 2),
+    between(UP, along.normalize()),
+  );
+}
+
+/** Links of a chain hooked into each other from a to b, as AddLinks in the plugin. */
+export function links(bounds: Box3, a: Vector3, b: Vector3, thick: number): Place[] {
+  const size = bounds.getSize(new Vector3());
+  size.multiplyScalar(thick / Math.max(size.x, size.y, 0.1));
+  const step = Math.max(size.z * 0.7, 1);
+  const axis = b.clone().sub(a).normalize();
+  const along = between(UP, axis);
+  return Array.from({ length: Math.ceil(a.distanceTo(b) / step) }, (_, i) =>
+    fit(
+      bounds,
+      a.clone().addScaledVector(axis, step * (i + 0.5)),
+      size,
+      along.clone().multiply(turnAround(UP, i % 2 ? 90 : 0)),
+    ),
+  );
+}
+
+/** Goes from one number toward another by at most step, as FInterpConstantTo. */
+export const toward = (from: number, to: number, step: number) =>
+  from + clamp(to - from, -step, step);
+
+/** Lays down along Y what stands along Z. */
+export const lying = () => between(UP, new Vector3(0, 1, 0));
+
 /** What a slot without a mesh is measured as: Unreal's cube of 1 m. */
 export const CUBE = new Box3(new Vector3(-50, -50, -50), new Vector3(50, 50, 50));
 

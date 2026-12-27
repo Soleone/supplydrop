@@ -11,14 +11,16 @@ import {
 } from "react";
 import {
   Box3,
-  type BufferGeometry,
+  BufferGeometry,
+  Color,
+  Float32BufferAttribute,
   CapsuleGeometry,
   DoubleSide,
   Group,
   InstancedMesh,
   type Material,
   Matrix4,
-  type Mesh,
+  Mesh,
   MeshStandardMaterial,
   type Object3D,
   Vector3,
@@ -27,7 +29,7 @@ import { type Scene, loadScene } from "@/api";
 import type { Behavior, Person } from "@/interactives/behavior";
 import { behaviors } from "@/interactives/behaviors";
 import { dropOf } from "@/interactives/moving-part";
-import { type Interactive, meshSlots, type Values } from "@/interactives/settings";
+import { coverOf, type Interactive, meshSlots, type Values } from "@/interactives/settings";
 import {
   boundsFromViewer,
   CUBE,
@@ -61,7 +63,13 @@ export type InteractiveControls = {
   clearBalls: () => void;
 };
 
-type Loaded = { url: string; scene: Scene; model: Object3D };
+type Loaded = {
+  url: string;
+  scene: Scene;
+  model: Object3D;
+  /** The material that is set instead of the first of its own. */
+  cover: Scene | null;
+};
 
 /** Copies of one mesh, moved many times a second without rendering React. */
 class Copies {
@@ -70,7 +78,7 @@ class Copies {
   private drawn: InstancedMesh[] = [];
   private room = 0;
 
-  constructor(model: Object3D, materials: Materials) {
+  constructor(model: Object3D, materials: Materials, cover?: Material) {
     model.updateMatrixWorld(true);
     const inverse = model.matrixWorld.clone().invert();
     model.traverse((object) => {
@@ -81,7 +89,9 @@ class Copies {
         geometry: mesh.geometry,
         material: Array.isArray(mesh.material)
           ? mesh.material.map(dressed)
-          : dressed(mesh.material),
+          : !this.parts.length && cover
+            ? cover
+            : dressed(mesh.material),
         own: inverse.clone().multiply(mesh.matrixWorld),
       });
     });
@@ -120,9 +130,40 @@ class Copies {
   }
 }
 
+/** A sheet that is shaped anew as it moves. */
+class ClothSheet {
+  private material = new MeshStandardMaterial({ roughness: 0.88, side: DoubleSide });
+  readonly mesh = new Mesh(new BufferGeometry(), this.material);
+
+  put({ corners, triangles, color }: ReturnType<NonNullable<Behavior["cloth"]>>) {
+    const { geometry } = this.mesh;
+    const points = corners.flatMap((corner) => pointToViewer(corner).toArray());
+    const { position } = geometry.attributes;
+    if (position) {
+      (position.array as Float32Array).set(points);
+      position.needsUpdate = true;
+    } else {
+      geometry.setAttribute("position", new Float32BufferAttribute(points, 3));
+      geometry.setIndex(triangles);
+    }
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    this.material.color = new Color(...(color as [number, number, number]));
+  }
+
+  free() {
+    this.mesh.geometry.dispose();
+    this.material.dispose();
+  }
+}
+
+const BARE: Scene = { model: null, animation: null, mesh: null, materials: {} };
+
 const refOf = (value: string, pack: string) => {
   const [from, path] = value.split("\n");
-  return path ? { pack: from, path } : { pack, path: from };
+  if (path) return { pack: from, path };
+  // What a game takes from the plugin is in the plugin's own preview.
+  return { pack: value.startsWith("/Interactives/") ? "Interactives" : pack, path: from };
 };
 
 /** An interactive at work: its meshes where its settings put them, someone walking through it and balls to drop on it. */
@@ -146,13 +187,23 @@ export function InteractiveModel({
     .filter((path) => values[path]);
   // Every mesh that was asked for, though a mesh can turn out to have no model.
   const found = slots.map((path) => use(loadScene(refOf(String(values[path]), pack), null)));
+  const covers = slots.map((path) => {
+    const cover = coverOf(thing, values, path);
+    return cover ? use(loadScene(refOf(cover, pack), null)) : null;
+  });
   const urls = found.map(({ model }) => model).filter((url) => url !== null);
   const files = useGLTF([...new Set(urls)], false, true);
   const unique = [...new Set(urls)];
   const loaded: Record<string, Loaded> = {};
   slots.forEach((path, i) => {
     const url = found[i].model;
-    if (url) loaded[path] = { url, scene: found[i], model: files[unique.indexOf(url)].scene };
+    if (url)
+      loaded[path] = {
+        url,
+        scene: found[i],
+        model: files[unique.indexOf(url)].scene,
+        cover: covers[i],
+      };
   });
   const key = slots.map((path) => `${path}=${loaded[path]?.url}`).join("|");
   return (
@@ -230,7 +281,11 @@ function Working({
     return { box, floor: box.min.z - drop - CLEARANCE };
   }, [thing, values, bounds]);
 
+  const cloth = useMemo(() => (behavior.cloth ? new ClothSheet() : null), [behavior]);
+  useEffect(() => () => cloth?.free(), [cloth]);
+
   const place = () => {
+    if (behavior.cloth) cloth?.put(behavior.cloth());
     const parts = behavior.parts();
     for (const [slot, put] of draw.current) put(parts[slot] ?? []);
   };
@@ -243,6 +298,7 @@ function Working({
 
   const floor = () =>
     hatch?.floor ??
+    behavior.ground ??
     Math.min(
       ...Object.entries(behavior.parts()).flatMap(([slot, places]) =>
         places.map(({ at, scale }) => at.z + bounds(slot).min.z * scale.z),
@@ -265,9 +321,11 @@ function Working({
         const box = new Box3();
         for (const [slot, places] of Object.entries(behavior.parts()))
           for (const { at } of places) if (loaded[slot]) box.expandByPoint(at);
-        const over = hatch
-          ? hatch.box.getCenter(new Vector3()).add(new Vector3(-70, 45, 170))
-          : box.getCenter(new Vector3()).setZ(box.max.z + bounds("Part").max.z + 80);
+        const over = behavior.over
+          ? behavior.over()
+          : hatch
+            ? hatch.box.getCenter(new Vector3()).add(new Vector3(-70, 45, 170))
+            : box.getCenter(new Vector3()).setZ(box.max.z + bounds("Part").max.z + 80);
         physics.current.drop(pointToViewer(over), floor() / 100, hatch?.box ?? null);
         invalidate();
       })();
@@ -301,9 +359,15 @@ function Working({
         .multiplyScalar(PERSON.speed * current.way);
       someone = { at, velocity, radius: PERSON.radius, height: PERSON.height };
     }
-    const moves = behavior.step(seconds, someone);
-    if (moves) place();
-    const rolling = physics.current?.step(seconds, behavior) ?? false;
+    let moves = false;
+    let rolling = false;
+    // Small steps, or on a slow computer a ball falls through what comes up to meet it.
+    const steps = Math.ceil(seconds * 60);
+    for (let i = 0; i < steps; i++) {
+      moves = behavior.step(seconds / steps, someone);
+      rolling = physics.current?.step(seconds / steps, behavior) ?? false;
+    }
+    place();
     if (moves || someone || rolling) invalidate();
   });
 
@@ -322,17 +386,23 @@ function Working({
         {Object.entries(loaded).map(([slot, each]) => (
           <WithMaterials key={slot} scene={each.scene}>
             {(materials) => (
-              <Slot
-                loaded={each}
-                materials={materials}
-                onReady={(put) => {
-                  if (put) draw.current.set(slot, put);
-                  else draw.current.delete(slot);
-                }}
-              />
+              <WithMaterials scene={each.cover ?? BARE}>
+                {(covers) => (
+                  <Slot
+                    loaded={each}
+                    materials={materials}
+                    cover={Object.values(covers)[0]}
+                    onReady={(put) => {
+                      if (put) draw.current.set(slot, put);
+                      else draw.current.delete(slot);
+                    }}
+                  />
+                )}
+              </WithMaterials>
             )}
           </WithMaterials>
         ))}
+        {cloth && <primitive object={cloth.mesh} />}
       </group>
       {hatch && controls && <Bowl box={hatch.box} floor={hatch.floor} />}
       {walker && behavior.walk && (
@@ -346,14 +416,16 @@ function Working({
 function Slot({
   loaded: { url, model },
   materials,
+  cover,
   onReady,
 }: {
   loaded: Loaded;
   materials: Materials;
+  cover?: Material;
   onReady: (put: ((places: Place[]) => void) | null) => void;
 }) {
   usePinGltf(url, model);
-  const copies = useMemo(() => new Copies(model, materials), [model, materials]);
+  const copies = useMemo(() => new Copies(model, materials, cover), [model, materials, cover]);
   const ready = useRef(onReady);
   useLayoutEffect(() => {
     ready.current((places) => copies.put(places));

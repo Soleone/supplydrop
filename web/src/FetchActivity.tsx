@@ -41,6 +41,12 @@ export function phaseLabel(phase?: FetchPhase) {
       return "Rescanning the project editor";
     case "importing":
       return `Importing ${phase.files} generated assets`;
+    case "saving":
+      return "Saving it in Unreal";
+    case "reading":
+      return "Reading them in Unreal";
+    case "drawing":
+      return "Drawing pictures";
     case "done":
       return "Done";
     default:
@@ -85,6 +91,15 @@ export function fetchSummary(job: FetchJob) {
     if (job.state === "stopping") return `${title}: Stopping download`;
     return `${title}: ${phaseLabel(job.phases.at(-1))}`;
   }
+  if (job.interactives && job.state === "done") {
+    const { saved, interactives, warning } = job.result!;
+    const said = saved
+      ? `Saved ${saved} in ${job.project}`
+      : `${interactives} interactives read from ${job.project}`;
+    return said + (warning ? " (warning)" : "");
+  }
+  if (job.interactives && job.state === "failed")
+    return `${job.interactives === "save" ? "Saving in" : "Reading"} ${job.project} failed`;
   if (job.state === "done") {
     const files = job.result?.copied?.reduce((sum, entry) => sum + entry.files, 0) ?? 0;
     const imported = job.result?.imported?.length ?? 0;
@@ -128,7 +143,9 @@ function RunningFetch({ job }: { job: FetchJob }) {
           variant="outline"
           disabled={
             stopping ||
-            ["copying", "retaining", "rescanning", "importing"].includes(phase?.name ?? "")
+            ["copying", "retaining", "rescanning", "importing", "saving"].includes(
+              phase?.name ?? "",
+            )
           }
           onClick={() => void stop()}
         >

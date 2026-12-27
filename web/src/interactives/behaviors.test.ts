@@ -24,6 +24,17 @@ const slotOf: Record<string, string> = {
   Pieces: "Piece",
   Attachments: "AttachmentMesh",
   Segments: "SegmentMesh",
+  Platform: "PlatformMesh",
+  FloorPlate: "PlateMesh",
+  Posts: "PostMesh",
+  BottomLever: "HandleMesh",
+  TopLever: "HandleMesh",
+  Bars: "BarMesh",
+  Leaf: "LeafMesh",
+  Lever: "HandleMesh",
+  Links: "ChainMesh",
+  Planks: "PlankMesh",
+  Rod: "RodMesh",
 };
 
 // The recording says end_height_offset and tied where the class says EndHeightOffset and bTied.
@@ -52,8 +63,13 @@ test.each(recorded.recordings.map((recording) => [recording.name, recording] as 
     recording.frames.forEach((frame, index) => {
       if (index) for (let i = 0; i < recording.every; i++) behavior.step(recording.seconds, null);
       const parts = behavior.parts();
-      for (const [component, expected] of Object.entries(frame) as [string, number[][]][]) {
-        const slot = slotOf[component] ?? component;
+      const slots = Object.groupBy(
+        Object.entries(frame) as [string, number[][]][],
+        ([component]) => slotOf[component] ?? component,
+      );
+      for (const [component, together] of Object.entries(slots)) {
+        const slot = component;
+        const expected = together!.flatMap(([, places]) => places);
         const [, places] = Object.entries(parts).find(
           ([name]) => name === slot || name.endsWith(`.${slot}`),
         )!;

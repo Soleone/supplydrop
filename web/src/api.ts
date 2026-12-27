@@ -958,6 +958,8 @@ export type Project = {
   file: string;
   engine: string | null;
   settings: ImportSettings;
+  /** Whether it uses the Interactives plugin. Not there when the project is gone. */
+  interactives?: boolean;
   /** The notes Generate adds to prompts, once any were saved. */
   brief?: Omit<Brief, "id" | "name">;
 };
@@ -1044,6 +1046,8 @@ export const changeProjects = (
     | { add: string }
     | { remove: string }
     | { settings: { project: string } & ImportSettings }
+    /** Has this project use the Interactives plugin from where it is. */
+    | { interactives: string }
     | { brief: { project: string } & Omit<Brief, "id" | "name" | "revision"> },
 ) => api<Projects>("/api/projects", change);
 
@@ -1098,7 +1102,12 @@ export type FetchTarget = { project: string } & (
   | { list: string }
   | { set: string }
   | { pack: string; path: string }
+  /** Reads the project's own interactives, and before that saves one there. */
+  | { interactives: { save?: SaveInteractive } }
 );
+
+/** One with other settings: itself changed, or a new one made from it at to, such as /Game/World/BP_CryptDoor. */
+type SaveInteractive = { pack: string; path: string; to?: string; values: Values };
 
 export type FetchOptions = {
   meshOnly?: boolean;
@@ -1146,6 +1155,9 @@ export type FetchPhase = {
     | "retaining"
     | "rescanning"
     | "importing"
+    | "saving"
+    | "reading"
+    | "drawing"
     | "done";
   startedAt: number;
   pack?: string;
@@ -1163,6 +1175,8 @@ export type FetchJob = {
   id: string;
   project?: string;
   download?: string;
+  /** It saves an interactive in the project, or only reads those it has. */
+  interactives?: "save" | "read";
   assets: number;
   packs: string[];
   picked: string[];
@@ -1183,6 +1197,9 @@ export type FetchJob = {
       clearedMeshes?: number;
     }[];
     imported?: { to: string; nanite?: boolean }[];
+    /** How many interactives the project has, and the one that was saved. */
+    interactives?: number;
+    saved?: string;
     /** Skeletons whose clips the project's characters can play from now on. */
     linked?: string[];
     warning?: string;

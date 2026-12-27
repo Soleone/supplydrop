@@ -8,7 +8,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A chest whose lid opens. What is inside is up to the game.",
-        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
         "interactive": {
           "path": "/Interactives/BP_Chest.BP_Chest",
           "name": "BP_Chest",
@@ -123,6 +123,7 @@
           "slots": [
             {
               "name": "Frame",
+              "component": "Frame",
               "label": "Frame",
               "help": "The fixed mesh: a door's frame, a chest's body. Leave it empty for a part on its own",
               "mesh": "/Interactives/Meshes/SM_ChestBody.SM_ChestBody",
@@ -130,6 +131,7 @@
             },
             {
               "name": "Part",
+              "component": "Part",
               "label": "Part",
               "help": "The mesh that moves. Its place in the Blueprint is where it rests; it turns around its own origin, moved by Pivot",
               "mesh": "/Interactives/Meshes/SM_ChestLid.SM_ChestLid",
@@ -140,13 +142,122 @@
       }
     },
     {
+      "path": "/Interactives/BP_CrumbleFloor.BP_CrumbleFloor",
+      "name": "BP_CrumbleFloor",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "Rotten planks that shake and give way shortly after someone steps on them.",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_CrumbleFloor.BP_CrumbleFloor",
+          "name": "BP_CrumbleFloor",
+          "type": "CrumbleFloor",
+          "settings": [
+            {
+              "type": "number",
+              "value": 180,
+              "name": "Width",
+              "label": "Width",
+              "help": "Its size across the planks, along Y (cm)",
+              "category": "CrumbleFloor",
+              "min": 60,
+              "max": 600
+            },
+            {
+              "type": "number",
+              "value": 220,
+              "name": "Length",
+              "label": "Length",
+              "help": "How long the planks are, along X (cm)",
+              "category": "CrumbleFloor",
+              "min": 60,
+              "max": 600
+            },
+            {
+              "type": "number",
+              "value": 12,
+              "name": "Thickness",
+              "label": "Thickness",
+              "help": "",
+              "category": "CrumbleFloor",
+              "min": 4,
+              "max": 40
+            },
+            {
+              "type": "integer",
+              "value": 5,
+              "name": "PlankCount",
+              "label": "Plank Count",
+              "help": "",
+              "category": "CrumbleFloor",
+              "min": 1,
+              "max": 12
+            },
+            {
+              "type": "number",
+              "value": 0.45,
+              "name": "WarningDelay",
+              "label": "Warning Delay",
+              "help": "How long it shakes before it gives way (s)",
+              "category": "CrumbleFloor",
+              "min": 0.05,
+              "max": 3
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "CreakSound",
+              "label": "Creak Sound",
+              "help": "When it starts to shake",
+              "category": "CrumbleFloor|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "CollapseSound",
+              "label": "Collapse Sound",
+              "help": "",
+              "category": "CrumbleFloor|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "Surface",
+              "label": "Surface",
+              "help": "What footsteps on it sound like",
+              "category": "CrumbleFloor|Sound"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Plank.SM_Plank",
+              "name": "PlankMesh",
+              "label": "Plank Mesh",
+              "help": "One board or slab, its long side along Y. Any size: it is stretched to fit",
+              "category": "CrumbleFloor|Look"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "Material",
+              "label": "Material",
+              "help": "Replaces the material of the planks; empty keeps theirs",
+              "category": "CrumbleFloor|Look",
+              "covers": "PlankMesh"
+            }
+          ],
+          "slots": []
+        }
+      }
+    },
+    {
       "path": "/Interactives/BP_Door.BP_Door",
       "name": "BP_Door",
       "kind": "interactive",
       "metadata": {
         "plugin": "Interactives",
         "description": "A door that swings on its hinge.",
-        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
         "interactive": {
           "path": "/Interactives/BP_Door.BP_Door",
           "name": "BP_Door",
@@ -261,6 +372,7 @@
           "slots": [
             {
               "name": "Frame",
+              "component": "Frame",
               "label": "Frame",
               "help": "The fixed mesh: a door's frame, a chest's body. Leave it empty for a part on its own",
               "mesh": "/Interactives/Meshes/SM_DoorFrame.SM_DoorFrame",
@@ -268,6 +380,7 @@
             },
             {
               "name": "Part",
+              "component": "Part",
               "label": "Part",
               "help": "The mesh that moves. Its place in the Blueprint is where it rests; it turns around its own origin, moved by Pivot",
               "mesh": "/Interactives/Meshes/SM_Door.SM_Door",
@@ -278,13 +391,499 @@
       }
     },
     {
+      "path": "/Interactives/BP_Drawbridge.BP_Drawbridge",
+      "name": "BP_Drawbridge",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A bridge on chains that a lever lets down.",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_Drawbridge.BP_Drawbridge",
+          "name": "BP_Drawbridge",
+          "type": "CounterweightGate",
+          "settings": [
+            {
+              "options": [
+                {
+                  "value": "Portcullis",
+                  "label": "Portcullis"
+                },
+                {
+                  "value": "Drawbridge",
+                  "label": "Drawbridge"
+                }
+              ],
+              "type": "choice",
+              "value": "Drawbridge",
+              "name": "Mode",
+              "label": "Mode",
+              "help": "",
+              "category": "CounterweightGate"
+            },
+            {
+              "type": "number",
+              "value": 2,
+              "name": "MoveSeconds",
+              "label": "Move Seconds",
+              "help": "How long opening takes (s)",
+              "category": "CounterweightGate",
+              "min": 0.1,
+              "sliderMax": 10
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bStartOpen",
+              "label": "Start Open",
+              "help": "",
+              "category": "CounterweightGate"
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bOneShot",
+              "label": "One Shot",
+              "help": "Its lever opens it for good",
+              "category": "CounterweightGate"
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bRestores",
+              "label": "Restores",
+              "help": "Goes back to how it started when the game calls Restore, such as when a level starts over",
+              "category": "CounterweightGate"
+            },
+            {
+              "type": "number",
+              "value": 260,
+              "name": "Width",
+              "label": "Width",
+              "help": "How wide the opening is, along Y (cm)",
+              "category": "CounterweightGate|Shape",
+              "min": 100,
+              "max": 800
+            },
+            {
+              "type": "number",
+              "value": 280,
+              "name": "Height",
+              "label": "Height",
+              "help": "How high the gate is, or how far the drawbridge reaches (cm)",
+              "category": "CounterweightGate|Shape",
+              "min": 140,
+              "max": 800
+            },
+            {
+              "type": "number",
+              "value": 22,
+              "name": "Thickness",
+              "label": "Thickness",
+              "help": "",
+              "category": "CounterweightGate|Shape",
+              "min": 10,
+              "max": 60
+            },
+            {
+              "type": "integer",
+              "value": 5,
+              "name": "BarCount",
+              "label": "Bar Count",
+              "help": "Upright bars of a portcullis",
+              "category": "CounterweightGate|Shape",
+              "min": 2,
+              "max": 16
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bHasLever",
+              "label": "Has Lever",
+              "help": "",
+              "category": "CounterweightGate|Controls"
+            },
+            {
+              "type": "vector",
+              "value": [-90, 160, 95],
+              "name": "LeverOffset",
+              "label": "Lever Offset",
+              "help": "",
+              "category": "CounterweightGate|Controls",
+              "when": "bHasLever"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Drawbridge.SM_Drawbridge",
+              "name": "LeafMesh",
+              "label": "Leaf Mesh",
+              "help": "The drawbridge, standing along Z with its underside along X. Any size: it is stretched to fit",
+              "category": "CounterweightGate|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Bar.SM_Bar",
+              "name": "BarMesh",
+              "label": "Bar Mesh",
+              "help": "A bar of the portcullis, standing along Z. Empty uses the leaf",
+              "category": "CounterweightGate|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_ChainLink.SM_ChainLink",
+              "name": "ChainMesh",
+              "label": "Chain Mesh",
+              "help": "One link, its long side along Z",
+              "category": "CounterweightGate|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Lever.SM_Lever",
+              "name": "HandleMesh",
+              "label": "Handle Mesh",
+              "help": "The lever, standing along Z. Empty uses the bar",
+              "category": "CounterweightGate|Look"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "GateMaterial",
+              "label": "Gate Material",
+              "help": "Replaces the material of the drawbridge; empty keeps its own",
+              "category": "CounterweightGate|Look",
+              "covers": "LeafMesh"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MetalMaterial",
+              "label": "Metal Material",
+              "help": "Replaces the material of bars, chains and lever; empty keeps theirs",
+              "category": "CounterweightGate|Look",
+              "covers": "BarMesh,ChainMesh,HandleMesh"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "LeafSurface",
+              "label": "Leaf Surface",
+              "help": "What footsteps on the drawbridge sound like",
+              "category": "CounterweightGate|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MetalSurface",
+              "label": "Metal Surface",
+              "help": "What hitting the bars and lever sounds like",
+              "category": "CounterweightGate|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MoveSound",
+              "label": "Move Sound",
+              "help": "",
+              "category": "CounterweightGate|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "SlamSound",
+              "label": "Slam Sound",
+              "help": "When it arrives",
+              "category": "CounterweightGate|Sound"
+            }
+          ],
+          "slots": []
+        }
+      }
+    },
+    {
+      "path": "/Interactives/BP_Elevator.BP_Elevator",
+      "name": "BP_Elevator",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A cage on chains that rides between two stops, from its plate or a lever at each stop.",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_Elevator.BP_Elevator",
+          "name": "BP_Elevator",
+          "type": "Elevator",
+          "settings": [
+            {
+              "type": "vector",
+              "value": [0, 0, 500],
+              "name": "TopOffset",
+              "label": "Top Offset",
+              "help": "Where the top stop is, from the bottom one",
+              "category": "Elevator"
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bStartAtTop",
+              "label": "Start at Top",
+              "help": "",
+              "category": "Elevator"
+            },
+            {
+              "type": "number",
+              "value": 160,
+              "name": "TravelSpeed",
+              "label": "Travel Speed",
+              "help": "How fast it rides (cm/s)",
+              "category": "Elevator",
+              "min": 30,
+              "max": 600
+            },
+            {
+              "type": "number",
+              "value": 0.45,
+              "name": "PlateDelay",
+              "label": "Plate Delay",
+              "help": "How long after stepping on the plate it leaves (s)",
+              "category": "Elevator",
+              "min": 0.05,
+              "max": 3
+            },
+            {
+              "type": "number",
+              "value": 0,
+              "name": "MidStopAlpha",
+              "label": "Mid Stop Alpha",
+              "help": "Where on the way up it pauses: 0.5 is halfway, 0 never",
+              "category": "Elevator",
+              "min": 0,
+              "max": 0.95
+            },
+            {
+              "type": "number",
+              "value": 1.5,
+              "name": "MidPauseSeconds",
+              "label": "Mid Pause Seconds",
+              "help": "How long it pauses there (s)",
+              "category": "Elevator",
+              "min": 0.2,
+              "max": 10
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bRestores",
+              "label": "Restores",
+              "help": "Goes back to how it started when the game calls Restore, such as when a level starts over",
+              "category": "Elevator"
+            },
+            {
+              "type": "number",
+              "value": 200,
+              "name": "PlatformWidth",
+              "label": "Platform Width",
+              "help": "Its size along X (cm)",
+              "category": "Elevator|Shape",
+              "min": 100,
+              "max": 600
+            },
+            {
+              "type": "number",
+              "value": 200,
+              "name": "PlatformDepth",
+              "label": "Platform Depth",
+              "help": "Its size along Y (cm)",
+              "category": "Elevator|Shape",
+              "min": 100,
+              "max": 600
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bCagePosts",
+              "label": "Cage Posts",
+              "help": "Posts at its corners and a beam over them",
+              "category": "Elevator|Shape"
+            },
+            {
+              "type": "number",
+              "value": 240,
+              "name": "CageHeight",
+              "label": "Cage Height",
+              "help": "How high the posts are (cm)",
+              "category": "Elevator|Shape",
+              "min": 180,
+              "max": 450,
+              "when": "bCagePosts"
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bShowChains",
+              "label": "Show Chains",
+              "help": "Two chains it hangs from",
+              "category": "Elevator|Shape"
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bHasFloorPlate",
+              "label": "Has Floor Plate",
+              "help": "It leaves when someone steps on the plate in its middle",
+              "category": "Elevator|Controls"
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bHasCallLevers",
+              "label": "Has Call Levers",
+              "help": "A lever at each stop calls it",
+              "category": "Elevator|Controls"
+            },
+            {
+              "type": "vector",
+              "value": [150, 0, 95],
+              "name": "BottomLeverOffset",
+              "label": "Bottom Lever Offset",
+              "help": "Where the lower lever is, from the bottom stop",
+              "category": "Elevator|Controls",
+              "when": "bHasCallLevers"
+            },
+            {
+              "type": "vector",
+              "value": [150, 0, 95],
+              "name": "TopLeverOffset",
+              "label": "Top Lever Offset",
+              "help": "Where the upper lever is, from the top stop",
+              "category": "Elevator|Controls",
+              "when": "bHasCallLevers"
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bLockedFromBottom",
+              "label": "Locked from Bottom",
+              "help": "The lower lever does nothing until it has been ridden once: a shortcut to open from above",
+              "category": "Elevator|Controls"
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bLockedFromTop",
+              "label": "Locked from Top",
+              "help": "The upper lever does nothing until it has been ridden once",
+              "category": "Elevator|Controls"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Platform.SM_Platform",
+              "name": "PlatformMesh",
+              "label": "Platform Mesh",
+              "help": "The floor. Any size: it is stretched to fit",
+              "category": "Elevator|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Plate.SM_Plate",
+              "name": "PlateMesh",
+              "label": "Plate Mesh",
+              "help": "The plate to step on. Empty uses the platform",
+              "category": "Elevator|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Bar.SM_Bar",
+              "name": "PostMesh",
+              "label": "Post Mesh",
+              "help": "A corner post, standing along Z",
+              "category": "Elevator|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_ChainLink.SM_ChainLink",
+              "name": "ChainMesh",
+              "label": "Chain Mesh",
+              "help": "One link, its long side along Z",
+              "category": "Elevator|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Lever.SM_Lever",
+              "name": "HandleMesh",
+              "label": "Handle Mesh",
+              "help": "The call lever, standing along Z. Empty uses the post",
+              "category": "Elevator|Look"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "PlatformMaterial",
+              "label": "Platform Material",
+              "help": "Replaces the material of the platform; empty keeps its own",
+              "category": "Elevator|Look",
+              "covers": "PlatformMesh"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MetalMaterial",
+              "label": "Metal Material",
+              "help": "Replaces the material of everything else; empty keeps theirs",
+              "category": "Elevator|Look",
+              "covers": "PlateMesh,PostMesh,ChainMesh,HandleMesh"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "PlatformSurface",
+              "label": "Platform Surface",
+              "help": "What footsteps on the platform sound like",
+              "category": "Elevator|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MetalSurface",
+              "label": "Metal Surface",
+              "help": "What hitting the posts and levers sounds like",
+              "category": "Elevator|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "StartSound",
+              "label": "Start Sound",
+              "help": "",
+              "category": "Elevator|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "StopSound",
+              "label": "Stop Sound",
+              "help": "",
+              "category": "Elevator|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "LockedSound",
+              "label": "Locked Sound",
+              "help": "A lever that is still locked",
+              "category": "Elevator|Sound"
+            }
+          ],
+          "slots": []
+        }
+      }
+    },
+    {
       "path": "/Interactives/BP_HangingBridge.BP_HangingBridge",
       "name": "BP_HangingBridge",
       "kind": "interactive",
       "metadata": {
         "plugin": "Interactives",
         "description": "A rope bridge of any length that sags, and dips and rolls under whoever crosses it.",
-        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
         "interactive": {
           "path": "/Interactives/BP_HangingBridge.BP_HangingBridge",
           "name": "BP_HangingBridge",
@@ -305,8 +904,7 @@
               "label": "End Point",
               "help": "Far bank anchor in local space when Use End Point is enabled; drag its widget in the viewport.",
               "category": "HangingBridge",
-              "when": "bUseEndPoint",
-              "handle": true
+              "when": "bUseEndPoint"
             },
             {
               "type": "number",
@@ -410,7 +1008,8 @@
               "name": "Timber",
               "label": "Timber",
               "help": "Replaces the material of planks and posts; empty keeps theirs",
-              "category": "HangingBridge|Look"
+              "category": "HangingBridge|Look",
+              "covers": "PlankMesh,PostMesh"
             },
             {
               "type": "asset",
@@ -418,7 +1017,8 @@
               "name": "Rope",
               "label": "Rope",
               "help": "Replaces the material of the ropes; empty keeps theirs",
-              "category": "HangingBridge|Look"
+              "category": "HangingBridge|Look",
+              "covers": "RopeMesh"
             },
             {
               "type": "number",
@@ -453,13 +1053,382 @@
       }
     },
     {
+      "path": "/Interactives/BP_HangingCloth.BP_HangingCloth",
+      "name": "BP_HangingCloth",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A banner, curtain or rag that sways in the wind and can be torn down.",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_HangingCloth.BP_HangingCloth",
+          "name": "BP_HangingCloth",
+          "type": "HangingCloth",
+          "settings": [
+            {
+              "type": "presets",
+              "value": "/Interactives/Presets/DA_HangingClothKit.DA_HangingClothKit",
+              "presets": {
+                "banner": [
+                  {
+                    "type": "asset",
+                    "value": "/Interactives/Materials/M_Cloth.M_Cloth",
+                    "name": "Material",
+                    "label": "Material",
+                    "help": "Moves the cloth by its vertex colors: red is 0 at the rod and 1 at the hem. It gets Tint, WindStrength and DraftStrength",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "TearSound",
+                    "label": "Tear Sound",
+                    "help": "Default sound played when a tearable cloth is slashed down.",
+                    "category": "Sound"
+                  },
+                  {
+                    "type": "number",
+                    "value": 90,
+                    "name": "Width",
+                    "label": "Width",
+                    "help": "Default cloth width along local Y (cm).",
+                    "category": "Shape",
+                    "min": 20,
+                    "max": 600
+                  },
+                  {
+                    "type": "number",
+                    "value": 220,
+                    "name": "Height",
+                    "label": "Height",
+                    "help": "Default cloth drop height downward along -Z (cm).",
+                    "category": "Shape",
+                    "min": 20,
+                    "max": 800
+                  },
+                  {
+                    "type": "number",
+                    "value": 35,
+                    "name": "SwallowtailDepth",
+                    "label": "Swallowtail Depth",
+                    "help": "Depth of the V-notch or swallowtail cut at the bottom edge (0 for straight hem).",
+                    "category": "Shape",
+                    "min": 0,
+                    "max": 120
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "TatterAmount",
+                    "label": "Tatter Amount",
+                    "help": "Random bottom-edge tatter amplitude (cm).",
+                    "category": "Shape",
+                    "min": 0,
+                    "max": 40
+                  },
+                  {
+                    "type": "color",
+                    "value": [0.36, 0.05, 0.04],
+                    "name": "Tint",
+                    "label": "Tint",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.6,
+                    "name": "WindStrength",
+                    "label": "Wind Strength",
+                    "help": "Base shader wind sway strength.",
+                    "category": "Motion",
+                    "min": 0,
+                    "max": 5
+                  },
+                  {
+                    "type": "switch",
+                    "value": true,
+                    "name": "bShowRod",
+                    "label": "Show Rod",
+                    "help": "Shows a mounting crossbar rod along the top edge.",
+                    "category": "Shape"
+                  }
+                ],
+                "curtain": [
+                  {
+                    "type": "asset",
+                    "value": "/Interactives/Materials/M_Cloth.M_Cloth",
+                    "name": "Material",
+                    "label": "Material",
+                    "help": "Moves the cloth by its vertex colors: red is 0 at the rod and 1 at the hem. It gets Tint, WindStrength and DraftStrength",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "TearSound",
+                    "label": "Tear Sound",
+                    "help": "Default sound played when a tearable cloth is slashed down.",
+                    "category": "Sound"
+                  },
+                  {
+                    "type": "number",
+                    "value": 140,
+                    "name": "Width",
+                    "label": "Width",
+                    "help": "Default cloth width along local Y (cm).",
+                    "category": "Shape",
+                    "min": 20,
+                    "max": 600
+                  },
+                  {
+                    "type": "number",
+                    "value": 230,
+                    "name": "Height",
+                    "label": "Height",
+                    "help": "Default cloth drop height downward along -Z (cm).",
+                    "category": "Shape",
+                    "min": 20,
+                    "max": 800
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "SwallowtailDepth",
+                    "label": "Swallowtail Depth",
+                    "help": "Depth of the V-notch or swallowtail cut at the bottom edge (0 for straight hem).",
+                    "category": "Shape",
+                    "min": 0,
+                    "max": 120
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "TatterAmount",
+                    "label": "Tatter Amount",
+                    "help": "Random bottom-edge tatter amplitude (cm).",
+                    "category": "Shape",
+                    "min": 0,
+                    "max": 40
+                  },
+                  {
+                    "type": "color",
+                    "value": [0.12, 0.14, 0.2],
+                    "name": "Tint",
+                    "label": "Tint",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.35,
+                    "name": "WindStrength",
+                    "label": "Wind Strength",
+                    "help": "Base shader wind sway strength.",
+                    "category": "Motion",
+                    "min": 0,
+                    "max": 5
+                  },
+                  {
+                    "type": "switch",
+                    "value": true,
+                    "name": "bShowRod",
+                    "label": "Show Rod",
+                    "help": "Shows a mounting crossbar rod along the top edge.",
+                    "category": "Shape"
+                  }
+                ],
+                "rag": [
+                  {
+                    "type": "asset",
+                    "value": "/Interactives/Materials/M_Cloth.M_Cloth",
+                    "name": "Material",
+                    "label": "Material",
+                    "help": "Moves the cloth by its vertex colors: red is 0 at the rod and 1 at the hem. It gets Tint, WindStrength and DraftStrength",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "TearSound",
+                    "label": "Tear Sound",
+                    "help": "Default sound played when a tearable cloth is slashed down.",
+                    "category": "Sound"
+                  },
+                  {
+                    "type": "number",
+                    "value": 70,
+                    "name": "Width",
+                    "label": "Width",
+                    "help": "Default cloth width along local Y (cm).",
+                    "category": "Shape",
+                    "min": 20,
+                    "max": 600
+                  },
+                  {
+                    "type": "number",
+                    "value": 130,
+                    "name": "Height",
+                    "label": "Height",
+                    "help": "Default cloth drop height downward along -Z (cm).",
+                    "category": "Shape",
+                    "min": 20,
+                    "max": 800
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "SwallowtailDepth",
+                    "label": "Swallowtail Depth",
+                    "help": "Depth of the V-notch or swallowtail cut at the bottom edge (0 for straight hem).",
+                    "category": "Shape",
+                    "min": 0,
+                    "max": 120
+                  },
+                  {
+                    "type": "number",
+                    "value": 22,
+                    "name": "TatterAmount",
+                    "label": "Tatter Amount",
+                    "help": "Random bottom-edge tatter amplitude (cm).",
+                    "category": "Shape",
+                    "min": 0,
+                    "max": 40
+                  },
+                  {
+                    "type": "color",
+                    "value": [0.28, 0.24, 0.17],
+                    "name": "Tint",
+                    "label": "Tint",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.9,
+                    "name": "WindStrength",
+                    "label": "Wind Strength",
+                    "help": "Base shader wind sway strength.",
+                    "category": "Motion",
+                    "min": 0,
+                    "max": 5
+                  },
+                  {
+                    "type": "switch",
+                    "value": true,
+                    "name": "bShowRod",
+                    "label": "Show Rod",
+                    "help": "Shows a mounting crossbar rod along the top edge.",
+                    "category": "Shape"
+                  }
+                ]
+              },
+              "name": "Kit",
+              "label": "Kit",
+              "help": "",
+              "category": "HangingCloth"
+            },
+            {
+              "type": "name",
+              "value": "banner",
+              "name": "Cloth",
+              "label": "Cloth",
+              "help": "",
+              "category": "HangingCloth",
+              "fromPresets": true
+            },
+            {
+              "type": "number",
+              "value": 1,
+              "name": "WidthScale",
+              "label": "Width Scale",
+              "help": "Multiplies the preset's width.",
+              "category": "HangingCloth",
+              "min": 0.2,
+              "max": 4
+            },
+            {
+              "type": "number",
+              "value": 1,
+              "name": "HeightScale",
+              "label": "Height Scale",
+              "help": "Multiplies the preset's height.",
+              "category": "HangingCloth",
+              "min": 0.2,
+              "max": 4
+            },
+            {
+              "type": "number",
+              "value": 0,
+              "name": "DraftStrength",
+              "label": "Draft Strength",
+              "help": "A draft that pushes it outward along X, such as from a hidden passage",
+              "category": "HangingCloth|Motion",
+              "min": 0,
+              "max": 4
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bTearable",
+              "label": "Tearable",
+              "help": "It can be torn down, and stops what looks or swings at it until then",
+              "category": "HangingCloth|Tear"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "TearSound",
+              "label": "Tear Sound",
+              "help": "Optional override for the preset's tear sound.",
+              "category": "HangingCloth|Tear",
+              "when": "bTearable"
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bOverrideTint",
+              "label": "Override Tint",
+              "help": "",
+              "category": "HangingCloth|Look"
+            },
+            {
+              "type": "color",
+              "value": [1, 1, 1],
+              "name": "TintOverride",
+              "label": "Tint Override",
+              "help": "",
+              "category": "HangingCloth|Look",
+              "when": "bOverrideTint"
+            },
+            {
+              "type": "integer",
+              "value": 13,
+              "name": "Seed",
+              "label": "Seed",
+              "help": "Which random variation of a tattered hem",
+              "category": "HangingCloth"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Bar.SM_Bar",
+              "name": "RodMesh",
+              "label": "Rod Mesh",
+              "help": "The rod, standing along Z. Any size: it is stretched to fit",
+              "category": "HangingCloth|Look"
+            }
+          ],
+          "slots": []
+        }
+      }
+    },
+    {
       "path": "/Interactives/BP_HangingStrand.BP_HangingStrand",
       "name": "BP_HangingStrand",
       "kind": "interactive",
       "metadata": {
         "plugin": "Interactives",
         "description": "A chain, rope or vine that hangs and swings when something runs into it. It can be tied at both ends or carry a load, such as a lantern.",
-        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
         "interactive": {
           "path": "/Interactives/BP_HangingStrand.BP_HangingStrand",
           "name": "BP_HangingStrand",
@@ -484,7 +1453,8 @@
                     "name": "Material",
                     "label": "Material",
                     "help": "Replaces the piece's own material; empty keeps it",
-                    "category": "Look"
+                    "category": "Look",
+                    "covers": "Piece"
                   },
                   {
                     "type": "vector",
@@ -557,7 +1527,8 @@
                     "name": "AttachmentMaterial",
                     "label": "Attachment Material",
                     "help": "",
-                    "category": "Look"
+                    "category": "Look",
+                    "covers": "AttachmentMesh"
                   },
                   {
                     "type": "number",
@@ -667,7 +1638,8 @@
                     "name": "Material",
                     "label": "Material",
                     "help": "Replaces the piece's own material; empty keeps it",
-                    "category": "Look"
+                    "category": "Look",
+                    "covers": "Piece"
                   },
                   {
                     "type": "vector",
@@ -740,7 +1712,8 @@
                     "name": "AttachmentMaterial",
                     "label": "Attachment Material",
                     "help": "",
-                    "category": "Look"
+                    "category": "Look",
+                    "covers": "AttachmentMesh"
                   },
                   {
                     "type": "number",
@@ -850,7 +1823,8 @@
                     "name": "Material",
                     "label": "Material",
                     "help": "Replaces the piece's own material; empty keeps it",
-                    "category": "Look"
+                    "category": "Look",
+                    "covers": "Piece"
                   },
                   {
                     "type": "vector",
@@ -923,7 +1897,8 @@
                     "name": "AttachmentMaterial",
                     "label": "Attachment Material",
                     "help": "",
-                    "category": "Look"
+                    "category": "Look",
+                    "covers": "AttachmentMesh"
                   },
                   {
                     "type": "number",
@@ -1066,8 +2041,7 @@
               "label": "End",
               "help": "Where the far end is tied, from the actor's origin; drag its handle in the viewport",
               "category": "HangingStrand",
-              "when": "bTied",
-              "handle": true
+              "when": "bTied"
             },
             {
               "type": "mesh",
@@ -1103,13 +2077,222 @@
       }
     },
     {
+      "path": "/Interactives/BP_Portcullis.BP_Portcullis",
+      "name": "BP_Portcullis",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A grate on chains that a lever pulls up.",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_Portcullis.BP_Portcullis",
+          "name": "BP_Portcullis",
+          "type": "CounterweightGate",
+          "settings": [
+            {
+              "options": [
+                {
+                  "value": "Portcullis",
+                  "label": "Portcullis"
+                },
+                {
+                  "value": "Drawbridge",
+                  "label": "Drawbridge"
+                }
+              ],
+              "type": "choice",
+              "value": "Portcullis",
+              "name": "Mode",
+              "label": "Mode",
+              "help": "",
+              "category": "CounterweightGate"
+            },
+            {
+              "type": "number",
+              "value": 2,
+              "name": "MoveSeconds",
+              "label": "Move Seconds",
+              "help": "How long opening takes (s)",
+              "category": "CounterweightGate",
+              "min": 0.1,
+              "sliderMax": 10
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bStartOpen",
+              "label": "Start Open",
+              "help": "",
+              "category": "CounterweightGate"
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bOneShot",
+              "label": "One Shot",
+              "help": "Its lever opens it for good",
+              "category": "CounterweightGate"
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bRestores",
+              "label": "Restores",
+              "help": "Goes back to how it started when the game calls Restore, such as when a level starts over",
+              "category": "CounterweightGate"
+            },
+            {
+              "type": "number",
+              "value": 260,
+              "name": "Width",
+              "label": "Width",
+              "help": "How wide the opening is, along Y (cm)",
+              "category": "CounterweightGate|Shape",
+              "min": 100,
+              "max": 800
+            },
+            {
+              "type": "number",
+              "value": 280,
+              "name": "Height",
+              "label": "Height",
+              "help": "How high the gate is, or how far the drawbridge reaches (cm)",
+              "category": "CounterweightGate|Shape",
+              "min": 140,
+              "max": 800
+            },
+            {
+              "type": "number",
+              "value": 22,
+              "name": "Thickness",
+              "label": "Thickness",
+              "help": "",
+              "category": "CounterweightGate|Shape",
+              "min": 10,
+              "max": 60
+            },
+            {
+              "type": "integer",
+              "value": 5,
+              "name": "BarCount",
+              "label": "Bar Count",
+              "help": "Upright bars of a portcullis",
+              "category": "CounterweightGate|Shape",
+              "min": 2,
+              "max": 16
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bHasLever",
+              "label": "Has Lever",
+              "help": "",
+              "category": "CounterweightGate|Controls"
+            },
+            {
+              "type": "vector",
+              "value": [-90, 160, 95],
+              "name": "LeverOffset",
+              "label": "Lever Offset",
+              "help": "",
+              "category": "CounterweightGate|Controls",
+              "when": "bHasLever"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Drawbridge.SM_Drawbridge",
+              "name": "LeafMesh",
+              "label": "Leaf Mesh",
+              "help": "The drawbridge, standing along Z with its underside along X. Any size: it is stretched to fit",
+              "category": "CounterweightGate|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Bar.SM_Bar",
+              "name": "BarMesh",
+              "label": "Bar Mesh",
+              "help": "A bar of the portcullis, standing along Z. Empty uses the leaf",
+              "category": "CounterweightGate|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_ChainLink.SM_ChainLink",
+              "name": "ChainMesh",
+              "label": "Chain Mesh",
+              "help": "One link, its long side along Z",
+              "category": "CounterweightGate|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Lever.SM_Lever",
+              "name": "HandleMesh",
+              "label": "Handle Mesh",
+              "help": "The lever, standing along Z. Empty uses the bar",
+              "category": "CounterweightGate|Look"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "GateMaterial",
+              "label": "Gate Material",
+              "help": "Replaces the material of the drawbridge; empty keeps its own",
+              "category": "CounterweightGate|Look",
+              "covers": "LeafMesh"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MetalMaterial",
+              "label": "Metal Material",
+              "help": "Replaces the material of bars, chains and lever; empty keeps theirs",
+              "category": "CounterweightGate|Look",
+              "covers": "BarMesh,ChainMesh,HandleMesh"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "LeafSurface",
+              "label": "Leaf Surface",
+              "help": "What footsteps on the drawbridge sound like",
+              "category": "CounterweightGate|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MetalSurface",
+              "label": "Metal Surface",
+              "help": "What hitting the bars and lever sounds like",
+              "category": "CounterweightGate|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MoveSound",
+              "label": "Move Sound",
+              "help": "",
+              "category": "CounterweightGate|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "SlamSound",
+              "label": "Slam Sound",
+              "help": "When it arrives",
+              "category": "CounterweightGate|Sound"
+            }
+          ],
+          "slots": []
+        }
+      }
+    },
+    {
       "path": "/Interactives/BP_SurfaceSpline.BP_SurfaceSpline",
       "name": "BP_SurfaceSpline",
       "kind": "interactive",
       "metadata": {
         "plugin": "Interactives",
         "description": "A vine, root or cable that follows a curve along walls and floors.",
-        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
         "interactive": {
           "path": "/Interactives/BP_SurfaceSpline.BP_SurfaceSpline",
           "name": "BP_SurfaceSpline",
@@ -1134,7 +2317,8 @@
                     "name": "Material",
                     "label": "Material",
                     "help": "",
-                    "category": "Look"
+                    "category": "Look",
+                    "covers": "SegmentMesh"
                   },
                   {
                     "type": "number",
@@ -1210,7 +2394,8 @@
                     "name": "AttachmentMaterial",
                     "label": "Attachment Material",
                     "help": "",
-                    "category": "Attachments"
+                    "category": "Attachments",
+                    "covers": "AttachmentMesh"
                   },
                   {
                     "type": "number",
@@ -1264,7 +2449,8 @@
                     "name": "Material",
                     "label": "Material",
                     "help": "",
-                    "category": "Look"
+                    "category": "Look",
+                    "covers": "SegmentMesh"
                   },
                   {
                     "type": "number",
@@ -1340,7 +2526,8 @@
                     "name": "AttachmentMaterial",
                     "label": "Attachment Material",
                     "help": "",
-                    "category": "Attachments"
+                    "category": "Attachments",
+                    "covers": "AttachmentMesh"
                   },
                   {
                     "type": "number",
@@ -1394,7 +2581,8 @@
                     "name": "Material",
                     "label": "Material",
                     "help": "",
-                    "category": "Look"
+                    "category": "Look",
+                    "covers": "SegmentMesh"
                   },
                   {
                     "type": "number",
@@ -1470,7 +2658,8 @@
                     "name": "AttachmentMaterial",
                     "label": "Attachment Material",
                     "help": "",
-                    "category": "Attachments"
+                    "category": "Attachments",
+                    "covers": "AttachmentMesh"
                   },
                   {
                     "type": "number",
@@ -1577,7 +2766,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A hatch in the floor that drops open.",
-        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "exportedAt": "2026-12-27T06:50:18+00:00",
         "interactive": {
           "path": "/Interactives/BP_Trapdoor.BP_Trapdoor",
           "name": "BP_Trapdoor",
@@ -1692,6 +2881,7 @@
           "slots": [
             {
               "name": "Frame",
+              "component": "Frame",
               "label": "Frame",
               "help": "The fixed mesh: a door's frame, a chest's body. Leave it empty for a part on its own",
               "mesh": "/Interactives/Meshes/SM_TrapdoorFrame.SM_TrapdoorFrame",
@@ -1699,6 +2889,7 @@
             },
             {
               "name": "Part",
+              "component": "Part",
               "label": "Part",
               "help": "The mesh that moves. Its place in the Blueprint is where it rests; it turns around its own origin, moved by Pivot",
               "mesh": "/Interactives/Meshes/SM_Trapdoor.SM_Trapdoor",
@@ -1709,13 +2900,29 @@
       }
     },
     {
+      "path": "/Interactives/Meshes/SM_Bar.SM_Bar",
+      "name": "SM_Bar",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/Meshes_SM_Bar.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [9.99916, 9.99917, 100]
+      }
+    },
+    {
       "path": "/Interactives/Meshes/SM_ChainLink.SM_ChainLink",
       "name": "SM_ChainLink",
       "kind": "static-mesh",
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_ChainLink.glb"
+          "file": "meshes/Meshes_SM_ChainLink.glb"
         }
       ],
       "metadata": {
@@ -1731,7 +2938,7 @@
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_ChestBody.glb"
+          "file": "meshes/Meshes_SM_ChestBody.glb"
         }
       ],
       "metadata": {
@@ -1747,7 +2954,7 @@
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_ChestLid.glb"
+          "file": "meshes/Meshes_SM_ChestLid.glb"
         }
       ],
       "metadata": {
@@ -1763,7 +2970,7 @@
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_Door.glb"
+          "file": "meshes/Meshes_SM_Door.glb"
         }
       ],
       "metadata": {
@@ -1779,7 +2986,7 @@
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_DoorFrame.glb"
+          "file": "meshes/Meshes_SM_DoorFrame.glb"
         }
       ],
       "metadata": {
@@ -1789,13 +2996,45 @@
       }
     },
     {
+      "path": "/Interactives/Meshes/SM_Drawbridge.SM_Drawbridge",
+      "name": "SM_Drawbridge",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/Meshes_SM_Drawbridge.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [15.9566, 200.0, 200.0]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_Lever.SM_Lever",
+      "name": "SM_Lever",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/Meshes_SM_Lever.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [18, 18.0, 90]
+      }
+    },
+    {
       "path": "/Interactives/Meshes/SM_Plank.SM_Plank",
       "name": "SM_Plank",
       "kind": "static-mesh",
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_Plank.glb"
+          "file": "meshes/Meshes_SM_Plank.glb"
         }
       ],
       "metadata": {
@@ -1805,13 +3044,45 @@
       }
     },
     {
+      "path": "/Interactives/Meshes/SM_Plate.SM_Plate",
+      "name": "SM_Plate",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/Meshes_SM_Plate.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [54, 54, 5.00001]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_Platform.SM_Platform",
+      "name": "SM_Platform",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/Meshes_SM_Platform.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [199.894, 200, 18.0]
+      }
+    },
+    {
       "path": "/Interactives/Meshes/SM_Post.SM_Post",
       "name": "SM_Post",
       "kind": "static-mesh",
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_Post.glb"
+          "file": "meshes/Meshes_SM_Post.glb"
         }
       ],
       "metadata": {
@@ -1827,7 +3098,7 @@
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_Rope.glb"
+          "file": "meshes/Meshes_SM_Rope.glb"
         }
       ],
       "metadata": {
@@ -1843,7 +3114,7 @@
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_Trapdoor.glb"
+          "file": "meshes/Meshes_SM_Trapdoor.glb"
         }
       ],
       "metadata": {
@@ -1859,7 +3130,7 @@
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_TrapdoorFrame.glb"
+          "file": "meshes/Meshes_SM_TrapdoorFrame.glb"
         }
       ],
       "metadata": {
@@ -1875,7 +3146,7 @@
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_VineLeaves.glb"
+          "file": "meshes/Meshes_SM_VineLeaves.glb"
         }
       ],
       "metadata": {
@@ -1891,7 +3162,7 @@
       "media": [
         {
           "role": "model",
-          "file": "meshes/SM_VineStem.glb"
+          "file": "meshes/Meshes_SM_VineStem.glb"
         }
       ],
       "metadata": {

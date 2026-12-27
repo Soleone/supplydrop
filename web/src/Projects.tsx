@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { AnchoredDialogContent } from "@/components/variants/dialog";
 import { FilterSelect } from "@/FilterSelect";
+import { ProjectInteractives } from "@/ProjectInteractives";
 import { ProjectSettings } from "@/ProjectSettings";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -98,6 +99,13 @@ export function ProjectsDialog({
                   onSave={(settings) =>
                     void change({ settings: { project: project.name, ...settings } })
                   }
+                />
+              )}
+              {project.interactives !== undefined && (
+                <ProjectInteractives
+                  project={project}
+                  disabled={pending || !projects.canApply}
+                  onUse={() => void change({ interactives: project.name })}
                 />
               )}
             </li>
