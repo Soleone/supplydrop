@@ -63,6 +63,8 @@ POSES = {"character": POSE, "legs": HERE / "creature/pose-legs.png",
          "bird": HERE / "creature/pose-bird.png",
          "bat": HERE / "creature/pose-bat.png", "wyvern": HERE / "creature/pose-wyvern.png",
          "pterosaur": HERE / "creature/pose-pterosaur.png", "ankylosaurus": HERE / "creature/pose-ankylosaurus.png",
+         "shark": HERE / "creature/pose-shark.png", "fish": HERE / "creature/pose-fish.png",
+         "dolphin": HERE / "creature/pose-dolphin.png", "whale": HERE / "creature/pose-whale.png",
          "griffin": HERE / "creature/pose-griffin.png", "pegasus": HERE / "creature/pose-pegasus.png",
          "dragon": HERE / "creature/pose-dragon.png", "raptor": HERE / "creature/pose-raptor.png",
          "rex": HERE / "creature/pose-rex.png", "ostrich": HERE / "creature/pose-ostrich.png",
@@ -108,6 +110,8 @@ FLYERS = {"bird": "beak", "bat": "fangs", "wyvern": "fangs", "pterosaur": "beak"
 # What runs on two legs, and its teeth.
 RUNNERS = {"raptor": "snout", "rex": "snout", "ostrich": "beak"}
 REPTILES = ("lizard", "snake")
+# What swims, and its teeth.
+SWIMMERS = {"shark": "fangs", "fish": "flat", "dolphin": "flat", "whale": "flat"}
 # A human upper body on two animal legs.
 UPRIGHT = ("satyr", "minotaur", "werewolf")
 # Those with the head of an animal, and its teeth.
@@ -711,6 +715,14 @@ def animate(mesh, folder, build, heads, parts, size):
             step("Rigging and animating")
             blender("creature/reptile.py", work, build)
             check()
+        elif build in SWIMMERS:
+            step("Finding its fins")
+            blender("creature/afloat.py", mesh, work, build)
+            check()
+            blender("creature/mouth.py", work, SWIMMERS[build])
+            step("Rigging and animating")
+            blender("creature/swim.py", work, build)
+            check()
         elif build in BUGS or build == "arachne":
             step("Rigging and animating")
             blender("creature/insect.py", mesh, work, build)
@@ -956,7 +968,7 @@ p.add_argument("--skin-of", type=Path)
 p.add_argument("--marked", type=Path, help="the --over picture with the part to change tinted: only that part is drawn, up close")
 p.add_argument("--examples", type=Path, nargs="+", default=[], help="pictures that show the look")
 p.add_argument("--over", type=Path, help="a picture to change as the prompt says")
-p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]))
+p.add_argument("--build", choices=(*BUILDS, *REPTILES, *SWIMMERS, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]))
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p = sub.add_parser("pose")
 p.add_argument("out", type=Path)
@@ -1004,7 +1016,7 @@ p.add_argument("--seam", type=float, help="where the lid begins, as a share of t
 p.add_argument("--front", choices=["-x", "x", "-y", "y"], help="the side with the lock, found by looking unless given")
 p.add_argument("--pivot", choices=["stands", "hangs", "wall", "door", "lid"], default="stands", help="how the prop is used, which decides its origin")
 p.add_argument("--assembly", choices=HUMAN_ASSEMBLIES, default="freeform")
-p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")
+p.add_argument("--build", choices=(*BUILDS, *REPTILES, *SWIMMERS, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")
 p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how many heads a creature gets, copied from its own")
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p = sub.add_parser("place", help="tints the marked places of a mesh in the picture it was built from")

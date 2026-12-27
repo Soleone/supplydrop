@@ -166,7 +166,12 @@ class Rig:
         self.kind = kind
         neck, end = (d['head'][1], d['y'][-1])
         self.legs = {}
-        if kind != 'lizard':
+        if 'root' in d:
+            # a tail fin is one stiff piece
+            joints = np.r_[np.linspace(neck, d['root'], 9), end]
+            pivot = 3
+            names = ['Head', 'Neck', 'Spine03', 'Spine02', 'Spine01', *(f'Tail{i + 1:02d}' for i in range(4)), 'TailFin']
+        elif kind != 'lizard':
             joints = np.linspace(neck, end, 25)
             pivot = 10
             names = ['Head' if kind == 'snake' else 'Body00', *(f'Body{i + 1:02d}' for i in range(24))]
@@ -515,6 +520,19 @@ def keyed(c, idle, n):
     ch = {k: curve(c[k], t) if k in c else np.tile(np.atleast_1d(v).astype(float), (n, 1)) for k, v in idle.items()}
     return [{k: x[f] if x.shape[1] > 1 else float(x[f, 0]) for k, x in ch.items()} for f in t]
 
+def deliver(folder, rig, clips, loops):
+    """Writes the rig, a file per clip and what is worth knowing about them. clips: joints and skin per frame, speed, and how far something slips."""
+    d = dict(names=np.array(rig.names), parents=np.array(rig.par), bind=rig.bind, skin_v=rig.v, skin_f=rig.f, skin_w=rig.w, fused=np.zeros((0, 3), int))
+    np.savez(folder / 'rigged.npz', **d)
+    report = {}
+    for name, (A, P, speed, off) in clips.items():
+        P = np.array(P)
+        np.savez(folder / f'{name}.npz', M=np.array(A) @ rig.bind, P=P)
+        report[name] = dict(frames=len(P), loops=name in loops, metres_per_second=round(float(speed), 3),
+            slip_mm=round(float(off) * (1000 if rig.legs else 1), 2), stretched=round(strain(d, P), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))
+        print(name, report[name])
+    (folder / 'clips.json').write_text(json.dumps(report))
+
 def main(folder, kind):
     try:
         rig = Rig(folder, kind)
@@ -555,16 +573,7 @@ def main(folder, kind):
                     break
         for name, c in LIZARD.items():
             clips[name] = still([lizard_pose(rig, clear(rig, k)) for k in keyed(c, idle, c['end'] + 1)])
-    d = dict(names=np.array(rig.names), parents=np.array(rig.par), bind=rig.bind, skin_v=rig.v, skin_f=rig.f, skin_w=rig.w, fused=np.zeros((0, 3), int))
-    np.savez(folder / 'rigged.npz', **d)
-    report = {}
-    for name, (A, P, speed, off) in clips.items():
-        P = np.array(P)
-        np.savez(folder / f'{name}.npz', M=np.array(A) @ rig.bind, P=P)
-        report[name] = dict(frames=len(P), loops=name in ('Idle', 'Eat', 'Slither', 'Dash', 'Walk', 'Run'), metres_per_second=round(float(speed), 3),
-            slip_mm=round(float(off) * (1000 if kind == 'lizard' else 1), 2), stretched=round(strain(d, P), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))
-        print(name, report[name])
-    (folder / 'clips.json').write_text(json.dumps(report))
+    deliver(folder, rig, clips, ('Idle', 'Eat', 'Slither', 'Dash', 'Walk', 'Run'))
 
 if __name__ == '__main__':
     folder, kind = sys.argv[sys.argv.index('--') + 1:]

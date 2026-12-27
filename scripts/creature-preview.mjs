@@ -13,7 +13,7 @@ if (!creatureBuilds[build] || !input) throw new Error(`Give a build and a GLB. B
 const folder = fileURLToPath(new URL('../web/src/creature-previews/', import.meta.url));
 const triangles = 5000;
 // How it gets around. The first one a creature has is what the preview starts with.
-const moves = ['Walk', 'Slither', 'Run', 'Dash', 'Fly'];
+const moves = ['Walk', 'Slither', 'Swim', 'Run', 'Dash', 'Fly'];
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)

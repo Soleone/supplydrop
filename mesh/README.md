@@ -199,6 +199,11 @@ A pterosaur is a flyer too, with a wing of its own kind in `wing.py`: a `membran
 feet and its wrists. `flyer.py` finds how far it has to stoop until its wrists reach the ground, and `grip` in `wing.py` bends each arm so
 that its hand stays where it stands. Its picture has no room for the long wings it really has, so the new ones are a quarter longer.
 
+Sharks, fish, dolphins and whales: `afloat.py` lays them out straight, tells the head from the tail fin by its thickness, and measures the body between
+its fins. `swim.py` gives them the spine of `reptile.py` with fewer joints, one stiff bone for the tail fin and two for the fin at each
+side. A wave runs down the body, small at the head and wide at the tail, and `BEATS` says how far each beat brings them. The
+wave goes from side to side, or up and down for those with a flat tail fin (`FLUKES`).
+
 Griffins, pegasi and dragons take the four-legged way with two steps more. `pluck.py` cuts the wings off before `prep.py`
 looks for the legs and presses what is left of them onto the back. `graft.py` hangs new ones from the spine joint between the
 shoulders, folds them in the clips on the ground and adds the clips in the air. A mesh with a wing on its rump is refused. In their pose

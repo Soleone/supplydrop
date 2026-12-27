@@ -22,9 +22,10 @@ const ORDER = [...KIND_OF.keys()];
 
 // The words that tell a category, the most telling first: a crouched idle is a crouch, a jump attack an attack.
 const TELLS: [category: string, words: RegExp][] = [
-  // On their own these are what generated creatures call a fast slither and breathing fire.
+  // On their own these are what generated creatures call a fast slither, breathing fire and hiding behind their armor.
   ["Run", /^dash$/],
   ["Ability", /^breath$/],
+  ["Block", /^guard$/],
   ["Gesture", /\b(emote|kiss)/],
   ["Takedown", /\b(neck ?break|finisher|execut|takedown|assassinat|counter victim)/],
   ["Death", /\b(death|die|dead|dying)/],
@@ -46,7 +47,7 @@ const TELLS: [category: string, words: RegExp][] = [
   ["Throw", /\b(throw|grenade)/],
   [
     "Attack",
-    /\b(attack|atk|combo|punch|kick|slash|swing|strike|bite|stab|smash|melee|slam|claw|headbutt|pounce|sting|stomp|swipe|thrust|gore|ram\b|swoop|tail ?whip)/,
+    /\b(attack|atk|combo|punch|kick|slash|swing|strike|bite|stab|smash|melee|slam|claw|headbutt|pounce|sting|stomp|swipe|thrust|gore|ram\b|swoop|tail ?whip|thrash|snatch|talons)/,
   ],
   ["Shoot", /\b(fire|shoot|shot|aim|ironsight|burst)/],
   ["Flip", /\b(flip|backflip|cart ?wheel|handspring|somersault)/],
