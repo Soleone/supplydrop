@@ -65,6 +65,19 @@ export function placedSettings(settings: Setting[], prefix = "", preset?: string
   });
 }
 
+/** The preset edits Unreal will apply to a shared game kit or to a copy beside the Blueprint. */
+export function presetEdits(thing: Interactive, changed: Values, itself: boolean) {
+  return thing.settings.flatMap((kit) => {
+    if (kit.type !== "presets") return [];
+    const presets = Object.keys(kit.presets).filter((preset) =>
+      Object.keys(changed).some((path) => path.startsWith(`${kit.name}.${preset}.`)),
+    );
+    if (!presets.length) return [];
+    const shared = itself && kit.value.startsWith("/Game/");
+    return [{ name: kit.name, presets, sharedKit: shared ? kit.value.split(".").at(-1) : null }];
+  });
+}
+
 /** A mesh is its Unreal path in the interactive's own pack, or an asset's key when it is from another. Empty is none. */
 export const defaultValues = (thing: Interactive): Values =>
   Object.fromEntries([

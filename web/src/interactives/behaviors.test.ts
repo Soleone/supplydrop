@@ -9,6 +9,7 @@ import {
   type Interactive,
   inUse,
   placedSettings,
+  presetEdits,
   type Value,
 } from "@/interactives/settings";
 import { CUBE } from "@/interactives/unreal";
@@ -99,4 +100,22 @@ test("preview.interactive-settings: a setting that depends on a switch is in use
   values.bTied = true;
   expect([inUse(end, values), inUse(load, values)]).toEqual([true, false]);
   expect(changedValues(strand, values)).toEqual({ bTied: true });
+});
+
+test("preview.interactive-save: preset changes disclose which game kit is affected", () => {
+  const strand = named("BP_HangingStrand");
+  const changed = { "Kit.chain.Spacing": 35, "Kit.chain.Twist": 10 };
+  const copy = [{ name: "Kit", presets: ["chain"], sharedKit: null }];
+  expect(presetEdits(strand, changed, true)).toEqual(copy);
+  const game = {
+    ...strand,
+    settings: strand.settings.map((setting) =>
+      setting.type === "presets" ? { ...setting, value: "/Game/DA_Ropes.DA_Ropes" } : setting,
+    ),
+  };
+  expect(presetEdits(game, changed, true)).toEqual([
+    { name: "Kit", presets: ["chain"], sharedKit: "DA_Ropes" },
+  ]);
+  expect(presetEdits(game, changed, false)).toEqual(copy);
+  expect(presetEdits(game, { Seed: 7 }, true)).toEqual([]);
 });

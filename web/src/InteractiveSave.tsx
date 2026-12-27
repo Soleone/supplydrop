@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { type Asset, type FetchTarget, loadProjects, planFetch, startFetch } from "@/api";
 import { fetchSummary } from "@/FetchActivity";
 import { FilterSelect } from "@/FilterSelect";
-import { type Interactive, placedSettings, type Values } from "@/interactives/settings";
+import { type Interactive, presetEdits, type Values } from "@/interactives/settings";
 import { useFetchJobs } from "@/server-events";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -56,7 +56,7 @@ export function InteractiveSave({
     }
   };
   const count = Object.keys(changed).length;
-  const kit = placedSettings(thing.settings).find(({ path, preset }) => preset && path in changed);
+
   return (
     <details className="rounded-lg border p-3">
       <summary className="cursor-pointer font-medium">
@@ -102,11 +102,13 @@ export function InteractiveSave({
                 />
               </label>
             )}
-            {itself && kit && (
-              <p className="text-xs text-muted-foreground">
-                What makes it a {kit.preset} changes for every {kit.preset} in the game.
+            {presetEdits(thing, changed, itself).map(({ name, presets, sharedKit }) => (
+              <p key={name} className="text-xs text-muted-foreground">
+                {sharedKit
+                  ? `Changes ${presets.join(", ")} for all Blueprints using ${sharedKit}. Save as a new Blueprint to keep this variant separate.`
+                  : `Creates a private copy of the kit for this Blueprint. Only its copy of ${presets.join(", ")} will change.`}
               </p>
-            )}
+            ))}
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {count > 0

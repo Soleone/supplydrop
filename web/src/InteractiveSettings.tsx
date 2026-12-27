@@ -96,7 +96,7 @@ export function InteractiveSettings({
         <details className="rounded-lg border p-3">
           <summary className="cursor-pointer font-medium">What makes it a {using}</summary>
           <p className="mt-2 text-xs text-muted-foreground">
-            In the game, these change every {using} at once.
+            Try changes here. Saving to an existing game kit affects every {using} that uses it.
           </p>
           <div className="mt-3 flex flex-col gap-3">{ofPreset.map(field)}</div>
         </details>
