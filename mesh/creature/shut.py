@@ -12,7 +12,7 @@ def gap(v, f, head):
     front = v[v[:, 1] < head[1]]
     skin = BVHTree.FromPolygons(v.tolist(), f.tolist())
     cell = 0.0125 * L
-    ys, zs = np.arange(nose, head[1] + 0.1 * L, cell), np.arange(front[:, 2].min(), front[:, 2].max(), cell)
+    ys, zs = np.arange(nose, head[1] + 0.1 * L, cell), np.arange(max(front[:, 2].min(), head[2] - 1.5 * L), front[:, 2].max(), cell)
     far = np.ptp(v[:, 0]) + 1
     air = np.array([[skin.ray_cast(Vector((v[:, 0].min() - 0.5, y, z)), Vector((1, 0, 0)), 2 * far)[0] is None for z in zs] for y in ys])
     # holes that have flesh above and below, each followed from place to place
@@ -59,6 +59,11 @@ def jaws(v, f, head):
     ahead, below = (v[:, 1:] - hinge[1:]) @ way, (v[:, 1:] - hinge[1:]) @ down
     angle = np.degrees(np.arctan2(below, ahead))
     jaw = (angle > 0) * step((165 - angle) / 75) * step(1 + ahead / (0.6 * long))
+    # what hangs further down than a chin is the neck, or an arm
+    drop = np.tan((under - over) / 2)
+    chin = below[(angle > 0) & (ahead > 0.2 * long) & (ahead < 0.4 * long) & (below < (1 + drop) * long)]
+    deep = 2.2 * (np.percentile(chin, 98) - 0.3 * long * drop) + 0.1 * long
+    jaw *= np.where(ahead > 0.2 * long, below < (1.2 + drop) * long, step((deep - below) / (0.5 * deep)))
     # a long tooth reaches over the middle, but goes with the jaw it grows on
     _, spot = np.unique(v.round(5), axis=0, return_inverse=True)
     spot = spot.ravel()

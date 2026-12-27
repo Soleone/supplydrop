@@ -112,6 +112,8 @@ RUNNERS = {"raptor": "snout", "rex": "snout", "ostrich": "beak"}
 REPTILES = ("lizard", "snake")
 # What swims, and its teeth.
 SWIMMERS = {"shark": "fangs", "fish": "flat", "dolphin": "flat", "whale": "flat"}
+# Drawn with the mouth open, as in openMouth of src/openai-images.js.
+GAPING = SWIMMERS
 # A human upper body on two animal legs.
 UPRIGHT = ("satyr", "minotaur", "werewolf")
 # Those with the head of an animal, and its teeth.
@@ -701,6 +703,7 @@ def animate(mesh, folder, build, heads, parts, size):
                 raise ValueError(f"{(work / 'reject.txt').read_text()}, so it can't be animated. Try another mesh take.")
 
         wings = WINGS.get(build) or next((WING_PARTS[part] for part in parts if part in WING_PARTS), None)
+        gaping = ["open"] if build in GAPING else []
         if build in HALF_HUMAN:
             step("Finding its waist")
             blender("creature/waist.py", mesh, work, build, *(["wings"] if wings else []))
@@ -719,7 +722,7 @@ def animate(mesh, folder, build, heads, parts, size):
             step("Finding its fins")
             blender("creature/afloat.py", mesh, work, build)
             check()
-            blender("creature/mouth.py", work, SWIMMERS[build])
+            blender("creature/mouth.py", work, SWIMMERS[build], *gaping)
             step("Rigging and animating")
             blender("creature/swim.py", work, build)
             check()
@@ -746,7 +749,7 @@ def animate(mesh, folder, build, heads, parts, size):
             step("Finding its legs and arms")
             blender("creature/stride.py", mesh, work)
             check()
-            blender("creature/mouth.py", work, RUNNERS[build])
+            blender("creature/mouth.py", work, RUNNERS[build], *gaping)
             step("Rigging and animating")
             blender("creature/runner.py", work, build)
             check()
@@ -765,7 +768,7 @@ def animate(mesh, folder, build, heads, parts, size):
             step("Giving it its own proportions")
             blender("creature/shape.py", work, *shape)
             if teeth:
-                blender("creature/mouth.py", work, teeth)
+                blender("creature/mouth.py", work, teeth, *gaping)
             step("Rigging")
             blender("creature/rig.py", work, feet)
             step("Animating")
