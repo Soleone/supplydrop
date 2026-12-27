@@ -62,6 +62,7 @@ POSES = {"character": POSE, "legs": HERE / "creature/pose-legs.png",
          "dragonfly": HERE / "creature/pose-dragonfly.png", "moth": HERE / "creature/pose-moth.png",
          "bird": HERE / "creature/pose-bird.png",
          "bat": HERE / "creature/pose-bat.png", "wyvern": HERE / "creature/pose-wyvern.png",
+         "pterosaur": HERE / "creature/pose-pterosaur.png", "ankylosaurus": HERE / "creature/pose-ankylosaurus.png",
          "griffin": HERE / "creature/pose-griffin.png", "pegasus": HERE / "creature/pose-pegasus.png",
          "dragon": HERE / "creature/pose-dragon.png", "raptor": HERE / "creature/pose-raptor.png",
          "rex": HERE / "creature/pose-rex.png", "ostrich": HERE / "creature/pose-ostrich.png",
@@ -88,12 +89,13 @@ BUILDS = {
     "dragon": (0.88, 1, 45, "fangs", "paws"),
     "triceratops": (1, 1, 0, "beak", "hooves"),
     "stegosaurus": (1, 1, 0, "flat", "hooves"),
+    "ankylosaurus": (1, 1, 0, "beak", "hooves"),
     "sauropod": (1, 1, 0, "flat", "hooves"),
     "hydra": (1, 1, 0, "fangs", "paws"),
     "centaur": (1, 1, 0, None, "hooves"),
 }
 # These have moves of their own.
-OWN_MOVES = ("triceratops", "stegosaurus", "sauropod", "hydra", "centaur")
+OWN_MOVES = ("triceratops", "stegosaurus", "ankylosaurus", "sauropod", "hydra", "centaur")
 # Four-legged animals that can fly, and what their wings are made of.
 WINGS = {"griffin": "feathers", "pegasus": "feathers", "dragon": "skin"}
 # Parts of other animals that any of BUILDS can have, and UPRIGHT the wings. pose.py draws them.
@@ -102,7 +104,7 @@ WING_PARTS = {"feathered-wings": "feathers", "bat-wings": "skin"}
 TAIL_PARTS = {"scorpion-tail": "Sting", "snake-tail": "TailBite"}
 PARTS = (*TAIL_PARTS, "goat-horns", "bull-horns", "antlers", *WING_PARTS)
 # What stands on two legs beside its wings, and its teeth.
-FLYERS = {"bird": "beak", "bat": "fangs", "wyvern": "fangs"}
+FLYERS = {"bird": "beak", "bat": "fangs", "wyvern": "fangs", "pterosaur": "beak"}
 # What runs on two legs, and its teeth.
 RUNNERS = {"raptor": "snout", "rex": "snout", "ostrich": "beak"}
 REPTILES = ("lizard", "snake")

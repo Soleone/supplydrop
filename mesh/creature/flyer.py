@@ -1,4 +1,4 @@
-"""Give a bird, bat or wyvern that perch.py stood on its feet new wings, a rig and its clips: blender -b -P flyer.py -- folder bird|bat|wyvern.
+"""Give a bird, bat, wyvern or pterosaur that perch.py stood on its feet new wings, a rig and its clips: blender -b -P flyer.py -- folder bird|bat|wyvern|pterosaur.
 Adds the wings to mouth.blend. Writes rigged.npz, one file per clip (M: joint matrices, P: skin, per frame) and clips.json.
 Units: degrees, lengths of one wing for the body and of a leg for the feet. The creature faces -Y, so its left is +X."""
 import bpy, sys, numpy as np
@@ -9,12 +9,12 @@ from biped import Biped, SIDES
 from reptile import keyed, turn, unit
 from straighten import Reject
 from weights import step
-from wing import Wing, beat, clear_floor, fold_alike
+from wing import ARM, Wing, beat, clear_floor, fold_alike
 from wing_paint import grow
-WINGS = {'bird': 'feathers', 'bat': 'skin', 'wyvern': 'skin'}
+WINGS = {'bird': 'feathers', 'bat': 'skin', 'wyvern': 'skin', 'pterosaur': 'membrane'}
 # frames one beat of the wings takes; every clip in the air lasts whole beats
-BEAT = {'bird': 12, 'bat': 8, 'wyvern': 24}
-STRIDE = {'bird': dict(frames=20, duty=.62, reach=.62, lift=.24, tuck=50, bob=1.0), 'bat': dict(frames=18, duty=.62, reach=.5, lift=.22, tuck=50, bob=.3), 'wyvern': dict(frames=30, duty=.62, reach=.75, lift=.2, tuck=50, bob=.35)}
+BEAT = {'bird': 12, 'bat': 8, 'wyvern': 24, 'pterosaur': 20}
+STRIDE = {'bird': dict(frames=20, duty=.62, reach=.62, lift=.24, tuck=50, bob=1.0), 'bat': dict(frames=18, duty=.62, reach=.5, lift=.22, tuck=50, bob=.3), 'wyvern': dict(frames=30, duty=.62, reach=.75, lift=.2, tuck=50, bob=.35), 'pterosaur': dict(frames=32, duty=.68, reach=.7, lift=.16, tuck=40, bob=.2)}
 # how high it flies, in wing lengths
 FLY = 0.55
 above = lambda z: FLY + z
@@ -61,6 +61,13 @@ ONLY = {
   'Breath': dict(end=72, move={0:(0,0,0),14:(0,.08,.0),20:(0,-.08,-.03),54:(0,-.08,-.03),72:(0,0,0)}, turn={0:(0,0,0),14:(-22,0,0),20:(12,0,0),54:(12,0,0),72:(0,0,0)}, neck={0:(0,0),14:(-34,0),20:(26,0),30:(24,18),42:(24,-18),54:(24,0),72:(0,0)}, head={0:(0,0),14:(20,0),20:(-14,0),30:(-14,8),42:(-14,-8),54:(-12,0),72:(0,0)},
    jaw={0:0,12:4,19:38,50:38,58:4,72:0}, tail={0:(0,0),14:(-14,0),22:(16,0),36:(14,10),54:(14,-6),72:(0,0)}, wing={0:(8,0,0,1),14:(30,10,10,.35),22:(20,14,10,.3),54:(22,14,10,.3),72:(8,0,0,1)}),
  },
+ # its folded wings are its front legs
+ 'pterosaur': {
+  'Bite': dict(end=30, move={0:(0,0,0),9:(0,.05,.01),13:(0,-.09,-.04),17:(0,-.08,-.04),30:(0,0,0)}, turn={0:(0,0,0),9:(-8,0,0),13:(9,0,0),17:(8,0,0),30:(0,0,0)}, neck={0:(0,0),9:(-34,0),13:(38,0),17:(34,6),21:(30,-6),30:(0,0)},
+   head={0:(0,0),9:(22,0),13:(-22,0),17:(-12,8),21:(-10,-8),30:(0,0)}, jaw={0:0,8:14,12:26,14:2,20:2,30:0}, tail={0:(0,0),9:(-8,0),14:(12,0),30:(0,0)}),
+  'Snatch': dict(still=FLIGHT, end=60, move={0:(0,0,FLY),14:(0,.06,above(.10)),28:(0,-.10,above(-.47)),33:(0,-.12,above(-.44)),46:(0,-.03,above(.06)),60:(0,0,FLY)}, turn={0:(2,0,0),14:(-10,0,0),23:(26,0,0),31:(4,0,0),40:(-16,0,0),60:(2,0,0)}, neck={0:(-6,0),14:(-10,0),25:(26,0),30:(40,0),36:(8,0),60:(-6,0)}, head={0:(-2,0),25:(10,0),30:(18,0),37:(-12,0),60:(-2,0)},
+   jaw={0:0,16:0,24:26,29:28,31:3,60:0}, tail={0:(0,0),24:(-10,0),36:(12,0),60:(0,0)}, wing={0:(10,4,2,0),14:(16,4,6,0),24:(20,26,-4,.22),32:(14,6,10,0),60:(10,4,2,0)}, flap={0:36,14:26,20:0,30:6,36:46,60:36}),
+ },
 }
 
 class Flyer(Biped):
@@ -104,9 +111,12 @@ class Flyer(Biped):
         for wing, (ids, share) in zip(self.wings.values(), held):
             costs.append(wing.folds(self.v[ids], share, self.v[body], normals[body]))
         fold_alike(self.wings.values(), costs)
+        if kind == 'pterosaur':
+            self.gait = {**self.gait, 'LeftHand': 0.72, 'RightHand': 0.22}
+            self.lean_on_hands()
 
     def roots(self, p, d):
-        """Both wings, where the ones that came with the mesh started and as long as those were."""
+        """Both wings, where the ones that came with the mesh started and as long as those were. A pterosaur, whose picture has no room for its real ones, gets longer ones."""
         spine = unit((self.hip - d['neck_joints'][-1]) * [0, 1, 1])
         trunk = p[~(d['LeftWing'] | d['RightWing'])]
         spots = []
@@ -122,7 +132,7 @@ class Flyer(Biped):
         spot = np.mean(spots, 0) * [0.8, 1, 1]
         reach = [np.percentile(np.linalg.norm(p[d[s + 'Wing']] * [sign, 1, 1] - spot, axis=1), 99.5) for s, sign in SIDES.items()]
         print('wing root', spot.round(3), np.round(spots, 3).tolist(), 'long', np.round(reach, 3))
-        return {s: Wing(spot * [sign, 1, 1], sign, float(np.mean(reach)), WINGS[self.kind]) for s, sign in SIDES.items()}
+        return {s: Wing(spot * [sign, 1, 1], sign, float(np.mean(reach)) * (1.25 if self.kind == 'pterosaur' else 1), WINGS[self.kind]) for s, sign in SIDES.items()}
 
     def edges(self):
         """Where the skin of each wing ends at the body: from the shoulder down the flank."""
@@ -131,7 +141,26 @@ class Flyer(Biped):
         ends[1, 0] = 0.6 * spot[0]
         return [ends * [sign, 1, 1] for sign in SIDES.values()]
 
+    def lean_on_hands(self):
+        """How far it stoops until its wrists stand on the ground, and where they do."""
+        arm = self.long * np.linalg.norm(np.diff(ARM['membrane'], axis=0), axis=1).sum()
+        # wings start at the top of a back, but arms hang from its sides
+        way = unit((self.wings['Left'].shoulder - self.hip) * [0, 1, 1])
+        for wing in self.wings.values():
+            wing.sag, wing.tuck = 0.06 * self.long * np.array([0, -way[2], way[1]]), 0
+        shoulder = self.wings['Left'].shoulder + self.wings['Left'].sag - self.hip
+        high = lambda pitch: self.hip[2] - self.sink + (turn(pitch, 0, 0) @ (shoulder * [0, 1, 1]))[2]
+        self.stoop = next((pitch for pitch in range(0, 70, 2) if high(pitch) < 0.93 * arm), 70)
+        ahead = (self.hip + turn(self.stoop, 0, 0) @ (shoulder * [0, 1, 1]))[1]
+        self.hands = {s: np.array([w.shoulder[0] + w.sign * 0.05 * self.long, ahead - 0.04 * self.long, 0.022 * self.long]) for s, w in self.wings.items()}
+        print('stoops', self.stoop, 'arm', round(arm, 3))
+
     def pose(self, c, steps=None):
+        self.steps, self.slip = steps, 0
+        A, P, miss = self.lift(c, steps)
+        return A, P, max(miss, self.slip)
+
+    def lift(self, c, steps):
         # each beat lifts it
         _, high = beat(c['beat'], c['wing'], c['flap'])
         side, back, up = c['move']
@@ -144,7 +173,13 @@ class Flyer(Biped):
 
     def trailing(self, poses, loops=False):
         """Counts the beats of the wings, too."""
-        return [dict(p, beat=i / BEAT[self.kind] % 1) for i, p in enumerate(super().trailing(lively(self, poses), loops))]
+        poses = lively(self, poses)
+        for p in poses if self.kind == 'pterosaur' else ():
+            # it stands on its hands while its wings are folded
+            p['hands'] = (1 - p['air']) * (1 - p['limp']) * step((p['wing'][3] - 0.55) / 0.35)
+            stoop = p['hands'] * self.stoop
+            p.update(turn=(p['turn'][0] + stoop, *p['turn'][1:]), neck=(p['neck'][0] - 0.8 * stoop, p['neck'][1]), tail=(p['tail'][0] - 0.6 * stoop, p['tail'][1]))
+        return [dict(p, beat=i / BEAT[self.kind] % 1) for i, p in enumerate(super().trailing(poses, loops))]
 
     def finish_pose(self, A, c):
         (up, back, twist, fold, bend), _ = beat(c['beat'], c['wing'], c['flap'])
@@ -152,9 +187,17 @@ class Flyer(Biped):
         level = turn(-c['level'] * self.lean * (1 - fold) * (1 - c['limp']), 0, 0)
         for s, wing in self.wings.items():
             b = self.wing_bones[s]
+            stand = None
+            if on := c.get('hands'):
+                fold = max(fold, on)
+                _, back_, up_, _ = self.steps[s + 'Hand'] if self.steps else (0, 0, 0, 0)
+                stand, off = wing.grip(A[1], self.hands[s] + np.array([0, back_, up_]) * self.leg_long(self.legs[s]))
+                stand = on, *stand
+                if on == 1 and not up_:
+                    self.slip = max(self.slip, off)
             # one that is limp falls until it lies on the ground
             for more in np.arange(-70 * c['limp'], 90, 6):
-                A[b:b + len(wing.bones)] = A[1] @ np.array(wing.pose(up + more, back, twist, fold, bend, level, c['limp']))
+                A[b:b + len(wing.bones)] = A[1] @ np.array(wing.pose(up + more, back, twist, fold, bend, level, c['limp'], stand))
                 low = self.skin(A, wing.sample)[:, 2].min()
                 if c.get('hang') or fold > 0.6 or low > -0.01:
                     break

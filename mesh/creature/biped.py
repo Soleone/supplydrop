@@ -13,6 +13,8 @@ class Biped:
     # what the neck and the front limbs hang from
     chest = 1
     arms = {}
+    # which share of a stride each foot is ahead
+    gait = {'Left': 0, 'Right': 0.5}
 
     def __init__(self, folder):
         mouth = folder / 'mouth.npz'
@@ -305,8 +307,8 @@ class Biped:
         long = np.mean([self.leg_long(j) for j in self.legs.values()])
         for f in range(n + 1):
             steps, t = ({}, f / n)
-            for s in SIDES:
-                phase = (t + 0.5 * (s == 'Right')) % 1
+            for s, ahead in self.gait.items():
+                phase = (t + ahead) % 1
                 if phase < duty:
                     steps[s] = (0, reach * (phase / duty - 0.5), 0, 0)
                 else:

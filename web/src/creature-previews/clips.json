@@ -1,4 +1,5 @@
 {
+  "ankylosaurus": ["Walk", "Run"],
   "ant": ["Walk", "Run"],
   "arachne": ["Walk", "Run"],
   "badger": ["Walk", "Run"],
@@ -23,6 +24,7 @@
   "naga": ["Slither", "Dash"],
   "ostrich": ["Walk", "Run"],
   "pegasus": ["Walk", "Run", "Fly"],
+  "pterosaur": ["Walk", "Fly"],
   "raptor": ["Walk", "Run"],
   "rat": ["Walk", "Run"],
   "rex": ["Walk", "Run"],

@@ -1,4 +1,4 @@
-"""A wing with an arm inside and feathers or skin behind it, that beats, bends and folds. For birds, bats and dragons.
+"""A wing with an arm inside and feathers or skin behind it, that beats, bends and folds. For birds, bats, dragons and pterosaurs.
 Seen from above it is flat: a is how far a point is out from the shoulder towards the tip of the wing, b how far back, in wing
 lengths. plumage.py gives it feathers or skin."""
 import numpy as np
@@ -6,9 +6,12 @@ from mathutils.kdtree import KDTree
 from reptile import unit
 from weights import step
 # shoulder, elbow and wrist, and for feathers the end of the hand
-ARM = {'feathers': np.array([(0, 0), (0.21, 0.085), (0.45, -0.035), (0.64, 0.0)]), 'skin': np.array([(0, 0), (0.25, 0.12), (0.47, -0.06)])}
-# where the fingers of a wing of skin end, from the front one, and the end of the ray at its elbow
-TIPS = np.array([(1.0, 0.07), (0.93, 0.33), (0.75, 0.47), (0.53, 0.50), (0.27, 0.47)])
+ARM = {'feathers': np.array([(0, 0), (0.21, 0.085), (0.45, -0.035), (0.64, 0.0)]), 'skin': np.array([(0, 0), (0.25, 0.12), (0.47, -0.06)]), 'membrane': np.array([(0, 0), (0.20, 0.07), (0.51, -0.05)])}
+# where the fingers of a wing of skin end, from the front one, and the end of the ray at its elbow. A membrane hangs from the front one alone: the others only spread it.
+TIPS = {'skin': np.array([(1.0, 0.07), (0.93, 0.33), (0.75, 0.47), (0.53, 0.50), (0.27, 0.47)]), 'membrane': np.array([(1.0, 0.05), (0.87, 0.16), (0.71, 0.23), (0.53, 0.28), (0.27, 0.34)])}
+FINGERS = {'skin': 4, 'membrane': 1}
+# how a membrane is folded when its wrist stands on the ground, from straight down (0) to straight back (90) and up. The arm bends as far as it has to.
+STOOD = {**{f'Finger{k + 1}{end}': 142 - 8 * k for k in range(4) for end in ('', 'Tip')}, **{f'Web{k + 1}': 138 - 8 * k for k in range(4)}, 'Fan': 108}
 PRIMARIES, SECONDARIES = 5, 4
 # where the shoulder blade turns, inside the body, and how much of the way of the arm it goes along
 INNER, ALONG = np.array([-0.07, 0.02]), 0.4
@@ -30,12 +33,12 @@ def bones(kind):
         for k, t in enumerate(np.linspace(0, 1, SECONDARIES)):
             out.append((f'Secondary{k + 1}', 2, joints[2] + t * (joints[1] - joints[2]), 75 + 15 * t, 83 + 5 * t, 0.35, 0.3))
         return out + [('Tertial', 1, joints[1] * 0.3, 94, 86, 0, 0.2)]
-    for k, end in enumerate(TIPS[:-1]):
+    for k, end in enumerate(TIPS[kind][:-1]):
         middle = (joints[2] + end) / 2
         turned = 84 + 8 * k
         out.append((f'Finger{k + 1}', 2, joints[2], way(joints[2], end), turned, 1, 0))
         out.append((f'Finger{k + 1}Tip', len(out) - 1, middle, way(joints[2], end), turned, 2, 0))
-    out.append(('Fan', 1, joints[1], way(joints[1], TIPS[-1]), 112, 0.35, 0))
+    out.append(('Fan', 1, joints[1], way(joints[1], TIPS[kind][-1]), 112, 0.35, 0))
     # The skin between two fingers follows both, sinks between them when they close and fills with air when they beat.
     for k in range(4):
         one, two = out[3 + 2 * k], out[5 + 2 * k]
@@ -89,6 +92,8 @@ class Wing:
         self.shoulder, self.sign, self.long, self.kind, self.lay = (np.array(shoulder, float), sign, long, kind, lay)
         self.frame = lay.T @ np.diag([sign, 1.0, 1.0])
         self.bones = bones(kind)
+        # how far the shoulder sinks while the wing stands on its wrist
+        self.sag = np.zeros(3)
 
     def at(self, place):
         return self.shoulder + self.frame[:, :2] @ place * self.long
@@ -122,10 +127,28 @@ class Wing:
         w[ids] = share[:, :1] * w[beside]
         w[ids, first:first + len(self.bones)] += share[:, 1:]
 
-    def pose(self, up, back, twist, fold, bend, level=np.eye(3), limp=0):
+    def grip(self, body, place):
+        """How the arm stands with its wrist at that place, for pose(): the frame of the wing in the body and the angles of its bones."""
+        aim, turn = place, body[:3, :3]
+        joints = ARM[self.kind] * self.long
+        upper, fore = (np.linalg.norm(b - a) for a, b in zip(joints, joints[1:]))
+        for _ in range(5):
+            r = aim - turn @ self.shoulder - body[:3, 3]
+            out, behind = unit(r * [1, 0, 1]), np.array([0, 1.0, 0])
+            down, far = r @ out, min(np.linalg.norm(r), 0.999 * (upper + fore))
+            way = np.degrees(np.arctan2(r[1], down))
+            corner = lambda a, b, c: np.degrees(np.arccos(np.clip((a * a + b * b - c * c) / (2 * a * b), -1, 1)))
+            # its elbow points back
+            stand = turn.T @ np.stack([out, behind, np.cross(out, behind) * self.sign], -1), {**STOOD, 'UpperArm': way + corner(upper, far, fore), 'ForeArm': way - corner(fore, far, upper)}
+            wrist = body @ self.pose(0, 0, 0, 1, 0, stand=(1, *stand))[2] @ [*self.at(ARM[self.kind][2]), 1]
+            aim = aim + place - wrist[:3]
+        return stand, np.linalg.norm(place - wrist[:3])
+
+    def pose(self, up, back, twist, fold, bend, level=np.eye(3), limp=0, stand=None):
         """The turn of each bone while the body stands still. up: how far the wing points up; back: how far it is swept;
         twist: how far its front edge is up; fold: 0 is open, 1 folded; bend: how far the hand hangs behind the beat;
-        level: turns an open wing; limp: 1 when it lies where it falls, also half folded. A folded wing lies on its side against the body, as deep as the last search allowed."""
+        level: turns an open wing; limp: 1 when it lies where it falls, also half folded. A folded wing lies on its side against the body, as deep as the last search allowed.
+        stand: how much of it stands on its wrist, and what grip() says about that."""
         s = self.sign
         held = fold * (1 - limp)
         goal = np.array([up, back, twist]) * (1 - held) + np.array(self.folded) * held
@@ -134,8 +157,12 @@ class Wing:
         top = np.array([-s * np.sin(u), 0, np.cos(u)])
         behind = unit(np.cross(top, out)) * s
         frame = level @ self.lay.T @ turn_about(out, -s * goal[2]) @ np.stack([out, behind, np.cross(out, behind) * s], -1)
+        on, standing, angles = stand or (0, frame, {})
+        u, _, x = np.linalg.svd((1 - on) * frame + on * standing)
+        frame = u @ x
         A = []
         for name, hold, start, angle, folded, hangs, bends in self.bones:
+            folded += on * (angles.get(name, folded) - folded)
             c, z = np.cos(np.radians(fold * (folded - angle))), np.sin(np.radians(fold * (folded - angle)))
             flat = np.array([[c, -z, 0], [z, c, 0], [0, 0, 1]])
             c, z = np.cos(np.radians(-bend * hangs)), np.sin(np.radians(-bend * hangs))
@@ -144,11 +171,12 @@ class Wing:
             tip = turn_about((np.sin(way), -np.cos(way), 0), -bend * bends - (14 * fold if name.startswith('Web') else 0))
             R = frame @ hang @ flat @ tip @ self.frame.T
             if name == 'Shoulder':
-                R = part_of(R, ALONG)
+                # under a standing wing it only slides down, or the skin above it swings off the back
+                R = part_of(R, ALONG * (1 - on))
             elif name == 'Tertial':
                 R = level @ part_of(level.T @ R, BESIDE + (1 - BESIDE) * fold)
             rest = self.at(start)
-            now = rest - [s * fold * self.tuck, 0, 0] if hold < 0 else A[hold][:3, :3] @ rest + A[hold][:3, 3]
+            now = rest - [s * fold * self.tuck, 0, 0] + on * self.sag if hold < 0 else A[hold][:3, :3] @ rest + A[hold][:3, 3]
             A.append(np.block([[R, (now - R @ rest)[:, None]], [np.zeros(3), 1]]))
         return A
 

@@ -176,6 +176,10 @@ stumps onto the back; `flyer.py` gives
 it new ones, a rig and the clips. Bats and wyverns are drawn upright and nearly from the front: drawn level, every wyvern got hind legs as well as wings. A mesh that
 leans back onto its tail is tipped forward until it stands on its feet, and small scraps that float beside the body are removed.
 
+A pterosaur is a flyer too, with a wing of its own kind in `wing.py`: a `membrane` that hangs from one long finger. It walks on its
+feet and its wrists. `flyer.py` finds how far it has to stoop until its wrists reach the ground, and `grip` in `wing.py` bends each arm so
+that its hand stays where it stands. Its picture has no room for the long wings it really has, so the new ones are a quarter longer.
+
 Griffins, pegasi and dragons take the four-legged way with two steps more. `pluck.py` cuts the wings off before `prep.py`
 looks for the legs and presses what is left of them onto the back. `graft.py` hangs new ones from the spine joint between the
 shoulders, folds them in the clips on the ground and adds the clips in the air. A mesh with a wing on its rump is refused. In their pose
