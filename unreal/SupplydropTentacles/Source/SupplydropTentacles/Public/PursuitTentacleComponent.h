@@ -10,6 +10,9 @@ enum class ETentaclePhase : uint8
     Hidden, Pursuing, Blocked, Wrapping, Holding, Retracting, Guarding, Reached, Windup, Striking, Recovering, Tracking
 };
 
+UENUM(BlueprintType)
+enum class ETentacleSnap : uint8 { Grab, Spike, Axe };
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FTentaclePhaseChanged, ETentaclePhase, Phase, AActor*, Target);
 
 /** Place at the point of emergence. Local +Z points out of the host. All distances are world centimetres. */
@@ -29,6 +32,10 @@ public:
     UFUNCTION(BlueprintCallable, Category="Tentacle")
     void Track(AActor* Actor);
 
+    /** Trigger a single attack on the currently tracked actor. Returns false unless ready. */
+    UFUNCTION(BlueprintCallable, Category="Tentacle")
+    bool Snap(ETentacleSnap Action);
+
     /** Emerge, draw back, strike the near surface once and withdraw. Use on a standalone arm. */
     UFUNCTION(BlueprintCallable, Category="Tentacle")
     void Strike(AActor* Actor);
@@ -40,6 +47,10 @@ public:
     /** How far Track probes and hesitates when the target slows down. Zero keeps a steady watch. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Aim", meta=(ClampMin="0", ClampMax="1"))
     float Curiosity = 1;
+
+    /** Stagger separate arms without changing attack speed. */
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Aim", meta=(ClampMin="0.25", ClampMax="2"))
+    float InspectionRate = 1;
 
     /** Weight of the leading end. Controls lag, delayed release and rebound. */
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Tentacle|Aim", DisplayName="Tip Weight", meta=(ClampMin="0", ClampMax="1"))
@@ -187,6 +198,10 @@ private:
     TArray<double> TrackDistances;
     FVector AimSide = FVector::ZeroVector;
     void ShapeAim(FVector Center, FVector Contact, float DeltaTime);
+    ETentacleSnap SnapAction = ETentacleSnap::Grab;
+    double SnapTime = -1;
+    FVector GripHeading = FVector::ZeroVector;
+    void ShapeSnap(FVector Center, double Radius, bool bSphere);
     double AimGirth(double U) const;
 
     void SetTarget(AActor* Actor);

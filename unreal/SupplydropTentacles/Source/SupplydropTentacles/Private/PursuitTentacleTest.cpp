@@ -352,6 +352,60 @@ bool FTentacleCurveTest::RunTest(const FString&)
         AddInfo(FString::Printf(TEXT("Inspection centre distances %.1f, %.1f, %.1f cm"), Peek, Pause, Lean));
         TestTrue(TEXT("Hesitate then look closer without contact"),
             Pause > Peek + 50 && Lean < Peek && Lean > Arm->GripRadius);
+        auto* Other = NewObject<UPursuitTentacleComponent>(Host);
+        Other->SetupAttachment(Host->GetRootComponent());
+        Other->SetRelativeLocation(FVector(450, -420, 0));
+        Other->InspectionRate = 0.63f;
+        Other->RegisterComponent();
+        Other->Track(Goal);
+        auto TickOther = [Other](float Seconds)
+        {
+            static_cast<UActorComponent*>(Other)->TickComponent(Seconds, LEVELTICK_All, &Other->PrimaryComponentTick);
+        };
+        TickOther(2);
+        TestTrue(TEXT("Snap from an inspection"), Arm->Snap(ETentacleSnap::Grab));
+        TestFalse(TEXT("A busy arm rejects a second cue"), Arm->Snap(ETentacleSnap::Spike));
+        Observe(42);
+        TestTrue(TEXT("Grab closes in under a second"), Arm->Phase == ETentaclePhase::Holding);
+        TestTrue(TEXT("Another arm stays ready to attack independently"), Other->Snap(ETentacleSnap::Axe));
+        for (int32 I = 0; I < 62; ++I) TickOther(1.f/60);
+        TestTrue(TEXT("Axe and grab use separate attack clocks"),
+            Other->Phase == ETentaclePhase::Striking && Arm->Phase == ETentaclePhase::Holding);
+        Other->Retract();
+        TickOther(2);
+        TestTrue(TEXT("Releasing one arm leaves the other holding"),
+            Other->Phase == ETentaclePhase::Hidden && Arm->Target == Goal);
+        Other->DestroyComponent();
+        const FVector Grip = Ring(166) - Goal->GetActorLocation();
+        Goal->AddActorWorldOffset(FVector(65, 25, 90));
+        Observe(12);
+        TestTrue(TEXT("Grab follows a moving actor"), Grip.Equals(Ring(166) - Goal->GetActorLocation(), 0.1));
+        Observe(140);
+        TestTrue(TEXT("Release resumes watching"), Arm->Snap(ETentacleSnap::Spike));
+        Observe(54);
+        const FVector Through = Ring(192) - Goal->GetActorLocation();
+        TestTrue(TEXT("Spike extends beyond the far side of the target"), Through.X > 150 &&
+            Arm->Phase == ETentaclePhase::Striking && Radius(155) > 11);
+        Observe(96);
+        TestTrue(TEXT("Axe after spike"), Arm->Snap(ETentacleSnap::Axe));
+        Observe(48);
+        const double Raised = Ring(192).Z;
+        auto BladeHeight = [Mesh]()
+        {
+            FBox Bounds(ForceInit);
+            for (int32 J = 0; J < 12; ++J)
+                Bounds += Mesh->GetProcMeshSection(0)->ProcVertexBuffer[173*13+J].Position;
+            return Bounds.GetSize().Z;
+        };
+        const double Blade = BladeHeight();
+        Observe(24);
+        AddInfo(FString::Printf(TEXT("Snap blade height %.1f cm, swing %.1f cm"), Blade, Raised - Ring(192).Z));
+        TestTrue(TEXT("Blade grows and sweeps down"), Blade > 90 && Raised - Ring(192).Z > 145);
+        Observe(90);
+        TestTrue(TEXT("Arm returns to a taper and stays on target"), BladeHeight() < 20 &&
+            Arm->Phase == ETentaclePhase::Tracking && Arm->Target == Goal);
+        Step(3);
+        Observe(210);
         const FVector Tracked = Ring(192);
         Arm->Strike(Goal);
         Step(1.f/60);

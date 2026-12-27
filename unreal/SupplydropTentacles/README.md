@@ -48,9 +48,23 @@ For several arms, use a separate component per socket. Give them distinct guides
 
 On a standalone **Pursuit Tentacle**, call **Track** once with the target Actor. Try a moving marker about five metres away. Move it sideways, lift it and stop. The tip points at the marker from a distance as the body swings into line. **Tracking** means the arm has extended into this pose. While **Tracking**, call **Strike** with that same Actor to draw back from the current pose. Call **Retract** to withdraw. Track uses a direct arc and ignores guides, trail and wrap settings.
 
-**Curiosity** defaults to 1. Once the arm is tracking, hold the target still for four seconds. The front reaches out, hesitates and leans closer from above while the base stays planted. Moving the target faster than 35 cm/s interrupts the gesture. Set Curiosity to 0 for a steady watch. The gesture repeats every 5.5 seconds while the target stays still. Set **Wave Height** to zero to isolate the tip motion.
+**Curiosity** defaults to 1. Once the arm is tracking, hold the target still for four seconds. The front reaches out, hesitates and leans closer from above while the base stays planted. Moving the target faster than 35 cm/s interrupts the gesture. Set Curiosity to 0 for a steady watch. At the default Inspection Rate the gesture repeats every 5.5 seconds while the target stays still. Set **Wave Height** to zero to isolate the tip motion.
 
 For both Track and Strike, **Tip Weight** controls the motion of the leading end. **Motion Weight** controls how far the body trails it. The arm keeps its normal taper at any weight. Enable **Bulbous Tip** for a wider end on the same path.
+
+## Snap from tracking
+
+Put three **Pursuit Tentacle** components on an Actor facing out of the ground, about four metres from the target. On BeginPlay call **Track** on each with a target Actor. Each component can watch a different Actor. For an uneven rhythm try **Inspection Rate** values of 1, 0.63 and 1.43. Rate changes inspection speed only. Set **Grip Radius** in centimetres if the target lacks a sphere or capsule.
+
+When a component reaches **Tracking**, call **Snap** on that component with one of the three actions. The node returns false if the arm is busy or has no valid tracked actor. Each arm runs its own clock. After recovery it resumes tracking. Use a timer or a one-shot event to trigger the next action. Calling Snap every time Tracking begins makes a loop.
+
+| Action | Motion after the cue |
+| --- | --- |
+| Grab | Reaches the flank in 0.23 s, closes in 0.65 s and holds to 1.88 s. The coil follows the actor during the hold. Recovery ends at 3.02 s. |
+| Spike | Forms a point, thrusts from 0.57 to 0.78 s and extends 146 cm beyond the far side. |
+| Axe | Grows a blade, swings down from 0.91 to 1.15 s and rebounds. Both weapon shapes return to tracking at 2.36 s. |
+
+To mimic the Target room, start a shared timer after the arms reach Tracking. Cue the rear arm with Grab at 2.25 s, the left with Spike at 5.25 s and the right with Axe at 8 s. The browser demo animates the target lift. In Unreal the game controls the actor. Snap animates the arm only. The centreline sweep respects the length budget and blocking scenery, ignores the tracked actor and does not sweep the full blade. Arms have no mutual collision or damage logic. The sample map continues to run coordinated pursuit.
 
 ## Wind up and strike
 
