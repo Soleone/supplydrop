@@ -70,11 +70,12 @@ const args = process.argv.slice(2);
 if (args[0] === 'auth') { console.log(JSON.stringify({ authMethod: 'claude.ai' })); process.exit(0); }
 const say = event => console.log(JSON.stringify(event));
 const state = JSON.parse(fs.readFileSync(${JSON.stringify(state)}));
-const { code, look = ['final'], problem } = state.turns.shift();
+const { code, clips, look = ['final'], problem } = state.turns.shift();
 const { command, args: more } = JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.blender;
 const server = require('node:child_process').spawn(command, more, { stdio: ['pipe', 'pipe', 'inherit'] });
-const asked = { prompt: fs.readFileSync(0, 'utf8'), found: fs.existsSync('build.py') ? fs.readFileSync('build.py', 'utf8') : null, args, answers: [] };
+const asked = { prompt: fs.readFileSync(0, 'utf8'), found: fs.existsSync('build.py') ? fs.readFileSync('build.py', 'utf8') : null, foundClips: fs.existsSync('clips.py') ? fs.readFileSync('clips.py', 'utf8') : null, args, answers: [] };
 if (code) fs.writeFileSync('build.py', code);
+if (clips) fs.writeFileSync('clips.py', clips);
 look.forEach((mode, id) => {
   say({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__blender__look', input: { mode } }] } });
   server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'look', arguments: { mode } } }) + '\\n');

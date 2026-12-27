@@ -1,10 +1,11 @@
-"""Runs a build.py that makes an asset from nothing, measures it and takes its picture.
+"""Runs a build.py that makes an asset from nothing, measures it and takes its picture. A clips.py beside it runs right after
+it, with its variables, and may only add or change clips.
 
 blender -b --factory-startup --python-exit-code 1 -P check.py -- <folder> [sides | clips | close X Y Z SIZE YAW PITCH | final]
 sides, clips and close show the scene as built. final bakes one texture set, writes asset.glb and shows that file."""
+import hashlib
 import json
 import re
-import runpy
 import sys
 from pathlib import Path
 
@@ -24,10 +25,43 @@ HIGH = "_high"
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.render.fps = 24
-runpy.run_path(str(folder / "build.py"), run_name="__main__")
-if bpy.context.object and bpy.context.object.mode != "OBJECT":
-    bpy.ops.object.mode_set(mode="OBJECT")
-bpy.context.view_layer.update()
+names = {"__name__": "__main__"}
+
+
+def execute(name):
+    file = folder / name
+    names["__file__"] = str(file)
+    exec(compile(file.read_text(encoding="utf-8"), str(file), "exec"), names)
+    if bpy.context.object and bpy.context.object.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    bpy.context.view_layer.update()
+
+
+def looks():
+    """What every object looks like at rest, to see that clips.py changed nothing about it."""
+    found = {}
+    for o in bpy.context.scene.objects:
+        mark = hashlib.sha256(repr([(m.type, m.name) for m in o.modifiers] + [o.rotation_mode]).encode())
+        if o.type == "ARMATURE":
+            # The other clips are keyed for the rotation modes and constraints that were there.
+            mark.update(repr([(b.name, b.rotation_mode, [(c.type, c.name) for c in b.constraints]) for b in o.pose.bones]).encode())
+            mark.update(repr([(b.name, [round(x, 5) for row in b.matrix_local for x in row], round(b.length, 5)) for b in o.data.bones]).encode())
+        if o.type == "MESH":
+            points = np.empty(len(o.data.vertices) * 3, np.float32)
+            o.data.vertices.foreach_get("co", points)
+            corners = np.empty(len(o.data.loops), np.int32)
+            o.data.loops.foreach_get("vertex_index", corners)
+            mark.update(points.tobytes() + corners.tobytes())
+            if not o.name.endswith(HIGH):
+                mark.update(repr([[(g.group, round(g.weight, 4)) for g in v.groups] for v in o.data.vertices]).encode())
+            for m in o.data.materials:
+                nodes = m.node_tree.nodes if m else []
+                mark.update(repr([(n.name, [tuple(v) if hasattr(v, "__len__") else v for v in (getattr(i, "default_value", None) for i in n.inputs)]) for n in nodes]).encode())
+        found[o.name] = mark.hexdigest()
+    return found
+
+
+execute("build.py")
 scene = bpy.context.scene
 meshes = [o for o in scene.objects if o.type == "MESH"]
 detailed = {o.name.removesuffix(HIGH): o for o in meshes if o.name.endswith(HIGH)}
@@ -40,6 +74,14 @@ rigs = [o for o in scene.objects if o.type == "ARMATURE"]
 if len(rigs) > 1:
     raise ValueError("More than one armature")
 rig = rigs[0] if rigs else None
+
+
+placed = {o: o.matrix_basis.copy() for o in scene.objects}
+if (folder / "clips.py").is_file():
+    before = looks()
+    execute("clips.py")
+    if changed := sorted(name for name, mark in {**before, **looks()}.items() if before.get(name) != mark or name not in scene.objects):
+        raise ValueError(f"clips.py may only add or change clips, but it also changed {changed}")
 
 
 def world_points(o):
@@ -473,7 +515,6 @@ def bake():
     return glows
 
 
-placed = {o: o.matrix_basis.copy() for o in scene.objects}
 actions = list(bpy.data.actions)
 for action in actions:
     action.name = re.sub(r"\W+", "_", action.name)  # Unreal changes other names, and then the clip is not found

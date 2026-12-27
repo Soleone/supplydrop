@@ -517,6 +517,9 @@ export const changePicture = (id: string, change: string, auto?: boolean) =>
   draftAction({ action: "change", id, change, auto });
 /** Builds another mesh from the same picture, that is checked for what was wrong. */
 export const fixMesh = (id: string, change: string) => draftAction({ action: "fix", id, change });
+/** Adds or changes animations of what a language model built, and nothing else about it. */
+export const animateMesh = (id: string, change: string) =>
+  draftAction({ action: "animate", id, change });
 /** A ball over the picked mesh, in the coordinates of its file: x, y, z and radius. */
 export type Mark = [x: number, y: number, z: number, radius: number];
 export type TouchMode = "remove" | "smooth";

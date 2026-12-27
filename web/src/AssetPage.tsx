@@ -18,6 +18,7 @@ import {
   SHOWCASE,
   changeDraft,
   changePicture,
+  animateMesh,
   changeSpots,
   fixMesh,
   createPart,
@@ -588,9 +589,13 @@ export function AssetPage({
                 picture={llm ? undefined : takeUrl(draft.id, draft.pick.image!, "picture")}
                 checked={Boolean(form.check) && !draft.skinOf}
                 disabled={locked}
-                onFix={(text, inPicture) =>
+                onFix={(text, where) =>
                   void act(() =>
-                    inPicture ? changePicture(draft.id, text, true) : fixMesh(draft.id, text),
+                    where === "picture"
+                      ? changePicture(draft.id, text, true)
+                      : where === "clips"
+                        ? animateMesh(draft.id, text)
+                        : fixMesh(draft.id, text),
                   )
                 }
               />
@@ -1036,6 +1041,8 @@ function PictureRequest({
   );
 }
 
+type FixPlace = "mesh" | "picture" | "clips";
+
 /** Says what is wrong with a game mesh, and where: a fault that is in its picture comes back with every mesh. */
 function FixForm({
   picture,
@@ -1047,15 +1054,15 @@ function FixForm({
   picture?: string;
   checked: boolean;
   disabled: boolean;
-  onFix: (text: string, inPicture: boolean) => void;
+  onFix: (text: string, where: FixPlace) => void;
 }) {
   const [text, setText] = useState("");
-  const [where, setWhere] = useState<"mesh" | "picture">("mesh");
+  const [where, setWhere] = useState<FixPlace>("mesh");
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onFix(text, where === "picture");
+        onFix(text, where);
       }}
     >
       <fieldset
@@ -1063,16 +1070,31 @@ function FixForm({
         className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
       >
         <label className="flex flex-col gap-1.5 text-sm">
-          <span className="font-medium">Fix something</span>
+          <span className="font-medium">{picture ? "Fix something" : "Change something"}</span>
           <Textarea
             required
             rows={2}
             maxLength={500}
             value={text}
-            placeholder="The tail should end in a dark tuft"
+            placeholder={
+              where === "clips"
+                ? "Add a death where it rolls onto its back"
+                : "The tail should end in a dark tuft"
+            }
             onChange={(event) => setText(event.target.value)}
           />
         </label>
+        {!picture && (
+          <Segments
+            label="What may change"
+            items={[
+              { value: "mesh", label: "Everything" },
+              { value: "clips", label: "Only animations" },
+            ]}
+            value={where}
+            onChange={setWhere}
+          />
+        )}
         {picture && (
           <>
             <img
@@ -1100,7 +1122,9 @@ function FixForm({
         </Button>
         <p className="text-xs text-muted-foreground">
           {!picture
-            ? "The language model changes only this in its code."
+            ? where === "clips"
+              ? "Adds or changes animations. Its shape, colors and skeleton stay exactly the same."
+              : "The language model changes this in its code."
             : where === "picture"
               ? "Changes only this in the picture, then builds a new mesh from it."
               : checked

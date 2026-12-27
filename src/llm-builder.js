@@ -100,28 +100,32 @@ async function runAgent(agent, llm, { folder, prompt, server, look, signal, onSt
 /**
  * Builds an asset in dir and resolves to its files and what is known about it. What was made before a usage limit, an error
  * or a restart stays there, and asking for the same again goes on from it. from is the code of an earlier version that
- * change is about. reference is a picture of what to build, examples are pictures of other assets of the game.
+ * change is about; with clipsOnly the change is to its animations, and nothing else can come out different. reference is a picture of what to build, examples are pictures of other assets of the game.
  * sandbox(folder) is the command that starts Blender shut in that folder.
  */
-export async function buildWithLlm({ spec, dir, request, name, from, change, reference, examples = [], sandbox, signal, onStep, onLook }) {
+export async function buildWithLlm({ spec, dir, request, name, from, change, clipsOnly, reference, examples = [], sandbox, signal, onStep, onLook }) {
   const llm = llmOf(spec);
   const agent = agents[llm.provider];
   const { ready, problem } = await agentReady(llm.provider);
   if (!ready) throw new Error(problem);
   const folder = join(dir, 'build');
   const code = join(folder, 'build.py');
+  // What the model writes: the whole asset, or only what runs after it.
+  const written = clipsOnly ? join(folder, 'clips.py') : code;
   // Beside the folder, where build.py can't reach them.
   const look = join(dir, 'look.jpg');
   const record = join(dir, 'build.json');
-  const asked = [request, change, from && readFileSync(from, 'utf8')].filter(Boolean).join('\n\n');
+  const asked = [request, change, clipsOnly && 'clips only', from && readFileSync(from, 'utf8')].filter(Boolean).join('\n\n');
   const before = isFile(record) ? JSON.parse(readFileSync(record, 'utf8')) : undefined;
-  const goesOn = before?.asked === asked && isFile(code);
-  const start = goesOn ? readFileSync(code) : from && readFileSync(from);
+  const goesOn = before?.asked === asked && isFile(written);
+  const start = from && readFileSync(from);
+  const soFar = goesOn ? readFileSync(written) : undefined;
   // A new folder each time, since build.py may have left anything in the old one.
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
   for (const script of scripts) copyFileSync(ours(script), join(folder, basename(script)));
   if (start) writeFileSync(code, start);
+  if (soFar) writeFileSync(written, soFar);
   const spent = goesOn ? before : { asked, seconds: 0 };
   writeFileSync(record, JSON.stringify(spent));
 
@@ -137,8 +141,9 @@ export async function buildWithLlm({ spec, dir, request, name, from, change, ref
   const prompt = [readFileSync(ours('llm/brief.md'), 'utf8'), `The asset\n\n${request}`,
     reference && 'The user gave a picture to go by. Look at it first, with the mode `pictures`, and again whenever you compare. Take its shape, parts, proportions, colors and materials from it where the description says nothing else.',
     !reference && examples.length && 'These are finished assets of the same game: look at them first, with the mode `pictures`. Match how they are made, such as their level of detail, proportions, colors and wear, but not what they show.',
-    change && `build.py already makes an earlier version of it. Change this, and keep everything else as it is: ${change}`,
-    goesOn && 'An earlier session was cut off. build.py is as it left it: look at what it makes and go on from there.'].filter(Boolean).join('\n\n');
+    clipsOnly && `build.py already makes it, is finished and stays as it is. Write clips.py instead, which runs right after it with all its variables and functions. It may only add or change clips: meshes, materials, weights, the bones at rest, constraints and rotation modes have to stay exactly the same. Leave the clips alone that this doesn't mention, and remove the old action of a clip you replace. What to do: ${change}`,
+    change && !clipsOnly && `build.py already makes an earlier version of it. Change this, and keep everything else as it is: ${change}`,
+    goesOn && `An earlier session was cut off. ${basename(written)} is as it left it: look at what it makes and go on from there.`].filter(Boolean).join('\n\n');
   const started = Date.now();
   onStep('Thinking about it');
   let result;
@@ -151,19 +156,32 @@ export async function buildWithLlm({ spec, dir, request, name, from, change, ref
     writeFileSync(record, JSON.stringify(spent));
   }
   if (result.error) throw result.error;
-  if (!isFile(code)) throw new Error(`${agent.name} stopped without building anything`);
+  if (!isFile(written)) throw new Error(`${agent.name} stopped without building anything`);
+  if (clipsOnly && !(isFile(code) && readFileSync(code).equals(start))) {
+    rmSync(code, { recursive: true, force: true });
+    writeFileSync(code, start);
+  }
 
   onStep('Making the game mesh');
   const mesh = join(folder, 'asset.glb');
+  const current = file => isFile(file) && statSync(file).mtimeMs >= Math.max(statSync(code).mtimeMs, statSync(written).mtimeMs);
   // It may have changed something after its last look at the final version.
-  if (!isFile(mesh) || statSync(mesh).mtimeMs < statSync(code).mtimeMs) await blender('-P', 'check.py', '--', '.', 'final');
+  if (!current(mesh)) await blender('-P', 'check.py', '--', '.', 'final');
   await blender('-P', 'to_fbx.py', '--', name);
   const report = join(folder, 'report.json');
   if (!isFile(report)) throw new Error('Blender left no game mesh');
   const facts = JSON.parse(readFileSync(report, 'utf8'));
   // For the check, since a lid can look right until it opens.
   const moves = Object.keys(facts.clips).length ? join(folder, 'clips.png') : undefined;
-  if (moves && (!isFile(moves) || statSync(moves).mtimeMs < statSync(code).mtimeMs)) await blender('-P', 'check.py', '--', '.', 'clips');
+  if (moves && !current(moves)) await blender('-P', 'check.py', '--', '.', 'clips');
+  // One file again, so that the next change can be to anything. Keying a clip can leave things in the pose it ends with.
+  if (clipsOnly) writeFileSync(code, `${start}
+import bpy
+_at_rest = {o: o.matrix_basis.copy() for o in bpy.context.scene.objects}
+${readFileSync(written, 'utf8')}
+for _o, _basis in _at_rest.items():
+    _o.matrix_basis = _basis
+`);
   const files = { glb: mesh, fbx: join(folder, `${name}.fbx`), preview: join(folder, 'final.png'), master: code };
   if (![...Object.values(files), ...(moves ? [moves] : [])].every(isFile)) throw new Error('Blender left no game mesh');
   return { files, moves, report: facts, model: llm.model, seconds: spent.seconds, usd: spent.usd };

@@ -357,7 +357,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       }, signalOf(job));
     };
     if (job.step !== 'save') {
-      const tools = { run, build, draw, drawBack, change: job.change, marks: job.marks, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
+      const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, marks: job.marks, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
       if (job.check && drafts.get(job.draft).settings.llm) await writeChecked(job, tools);
       else if (job.check && job.auto) await buildChecked(job, tools);
       else {
@@ -439,6 +439,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   // Has a language model look at what another one wrote, and that one correct it once.
   async function writeChecked(job, tools) {
     const id = job.draft;
+    const asked = job.clipsOnly ? `\nIts animations were changed for this, so it has to be right now: ${job.change}` : '';
     const check = async () => {
       const draft = drafts.get(id);
       const take = drafts.picked(draft, 'finish');
@@ -446,7 +447,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const [sides, moves, reference] = [inside(take.files.preview), inside(take.moves), drafts.referenceFile(id)].map(file => file && readFileSync(file));
       begin(job, 'Checking the result');
       try {
-        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job)), { kind: draft.kind, prompt: wanted(draft), clips: take.clips }, { sides, moves, reference }));
+        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job)), { kind: draft.kind, prompt: wanted(draft) + asked, clips: take.clips }, { sides, moves, reference }));
         drafts.review(id, take.id, { ok: usable, reason });
         return usable ? undefined : reason;
       } catch (error) {
@@ -460,6 +461,8 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       wrong = await check();
       if (!wrong) return;
       queue.plan(job, stepsOf(job, 'finish'));
+      // Trying again after an error is about this too.
+      job.change = wrong;
       await drafts.run(id, 'finish', true, { ...tools, change: wrong });
       wrong = await check();
     } catch (error) {
@@ -467,7 +470,9 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       drafts.warn(id, `Nothing checked this: ${error.message}`);
       return;
     }
-    if (wrong) throw new Error(`It didn't pass the check: ${wrong}`);
+    if (!wrong) return;
+    job.change = wrong;
+    throw new Error(`It didn't pass the check: ${wrong}`);
   }
 
   // Step by step, the user decides. What a vision model makes of it only stands beside the takes, so the page doesn't
@@ -615,7 +620,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       await useGpu(job, () => runOnGpu(job, work), job.action === 'motion' ? 'kimodo' : undefined);
     } catch (error) {
       if (job.state !== 'stopping') job.error = error.message;
-      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, marks: job.marks, touch: job.touch, head: job.head } });
+      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, clipsOnly: job.clipsOnly, marks: job.marks, touch: job.touch, head: job.head } });
       // A job the server's end interrupts goes on from where it is.
       if (job.action === 'draft' && !closing.signal.aborted) backToFinished(job);
       if (job.motion && job.error) motions.note(job.motion, { error: job.error });
@@ -726,12 +731,12 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     return job;
   }
 
-  function startDraft(id, { step, auto, pack, change, marks, touch, head }) {
+  function startDraft(id, { step, auto, pack, change, clipsOnly, marks, touch, head }) {
     const missing = setup();
     if (missing) throw new Error(missing);
     const { prompt, kind, skinOf, settings, pick } = drafts.get(id);
     // A skin is painted over a shape that is known to be right.
-    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, marks, touch, head, check: settings.check && !skinOf, prompt, kind });
+    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, clipsOnly, marks, touch, head, check: settings.check && !skinOf, prompt, kind });
   }
 
   // Everything but the look comes from the mesh. A skin of a skin belongs to the same original.
@@ -791,7 +796,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       if (!drafts.get(id).pick.image) throw new Error('The image step comes first');
       return drafts.addCutout(id, await uploadedCutout(input.imageData));
     }
-    if (action === 'change' || action === 'fix') {
+    if (['change', 'fix', 'animate'].includes(action)) {
       if (typeof change !== 'string' || !change.trim() || change.length > 500) throw new Error(`Say what to ${action} in 1 to 500 characters`);
     }
     if (action === 'change') {
@@ -805,6 +810,13 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
         if (mesh.model !== 'trellis2' || mesh.quality !== 'standard') throw new Error(`Only a mesh from ${meshModelInfo.trellis2.label} in standard quality can be changed in one place`);
       }
       startDraft(id, { step: 'image', change: change.trim(), marks, auto, pack });
+      return drafts.get(id);
+    }
+    if (action === 'animate') {
+      const asset = drafts.get(id);
+      if (!asset.settings.llm) throw new Error('Only a language model can add animations, to what it built itself');
+      if (!asset.pick.finish) throw new Error('The game mesh comes first');
+      startDraft(id, { step: 'finish', change: change.trim(), clipsOnly: true, pack });
       return drafts.get(id);
     }
     // The picture is right but the mesh isn't, so another one is built from it.
@@ -849,7 +861,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const { error } = asset;
       const rejected = !error?.touch && error?.head === undefined && (drafts.picked(asset, 'finish') ?? drafts.picked(asset, 'mesh'))?.review?.ok === false;
       if (!rejected && !error) throw new Error('Nothing went wrong with that asset');
-      startDraft(id, asset.settings.llm ? { ...error, step: 'finish', change: rejected ? drafts.picked(asset, 'finish').review.reason : undefined }
+      startDraft(id, asset.settings.llm ? { ...error, step: 'finish', change: error?.change ?? (rejected ? drafts.picked(asset, 'finish').review.reason : undefined) }
         : rejected ? { step: 'mesh', auto: true, pack: error?.pack } : error);
       return drafts.get(id);
     }
@@ -868,7 +880,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
         preset, hair, hairColor, motion, prompt: currentDraft.prompt, kind: currentDraft.kind });
       return drafts.get(id);
     }
-    throw new Error('Choose what to do: new, run, retry, change, fix, touch, head, cutout, pick, review, set, save, metahuman-preview or delete');
+    throw new Error('Choose what to do: new, run, retry, change, fix, animate, touch, head, cutout, pick, review, set, save, metahuman-preview or delete');
   }
 
   // The designs of a set, for someone to read before any is made.

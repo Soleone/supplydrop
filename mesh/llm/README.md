@@ -17,6 +17,8 @@ signed in. On Linux also bubblewrap.
 - `check.py` builds, measures and photographs the scene. `final` bakes one texture set, joins everything into one mesh and writes
   `asset.glb`. It also measures how fast planted feet slide back in a loop, which is how fast the game has to move the creature.
   Objects that clips move, such as a lid, get a bone each. `stage.py` is its camera and light.
+- To add or change only animations, the model writes `clips.py`, which runs after the finished `build.py`. `check.py` refuses it if meshes, materials,
+  weights or bones come out different. Both become one `build.py` afterwards, so the next change can be to anything.
 - `to_fbx.py` turns that into an FBX for `unreal/import_generated.py`, with collision or with skeleton and clips.
 - The generated code runs with no network and no files but its own: in bubblewrap on Linux, and through `sandbox.ps1` in an AppContainer on
   Windows, which lets that container read Blender's folder.

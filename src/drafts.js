@@ -368,10 +368,10 @@ export function draftStore(root) {
   };
 
   // Everything at once, from the description. change is what to fix about the picked one.
-  async function buildFromWords(draft, dir, { build, change }) {
+  async function buildFromWords(draft, dir, { build, change, clipsOnly }) {
     const { llm, triangles } = draft.settings;
     const earlier = change && picked(draft, 'finish');
-    const { files, moves, report, model, seconds, usd } = await build({ spec: llm, dir, change, from: earlier && join(dir, earlier.files.master),
+    const { files, moves, report, model, seconds, usd } = await build({ spec: llm, dir, change, clipsOnly, from: earlier && join(dir, earlier.files.master),
       reference: draft.reference && join(dir, referenceName), examples: draft.examples?.map(file => join(dir, file)),
       request: assetRequest({ kind: draft.kind, prompt: draft.direction?.effective ?? draft.prompt, style: draft.style, size: draft.size, triangles }) });
     const id = randomUUID();

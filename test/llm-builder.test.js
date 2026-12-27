@@ -187,6 +187,29 @@ test('generate.llm-walk: a gait keeps the speed its feet are made for', async t 
   assert.deepEqual(clips, { Walk: { frames: 24, metres_per_second: 0.7 } });
 });
 
+test('generate.llm-animate: animations are added without touching the rest, also after it was cut off', async t => {
+  const { directory, meshes } = fixture(t);
+  const asked = buildingClaude(t, directory, [{ code: 'lamp' }, { code: 'reshaped', clips: 'half', look: [], problem: 'overloaded' }, { code: 'reshaped', clips: 'Walk', look: ['final'] }, { code: 'later' }]);
+  const { id } = await meshes.draft(chest);
+  await meshes.wait();
+  const asset = () => meshes.drafts().drafts[0];
+  await meshes.draft({ action: 'animate', id, change: 'Make it walk' });
+  await meshes.wait();
+  assert.match(asset().error.message, /overloaded/);
+  await meshes.draft({ action: 'retry', id });
+  await meshes.wait();
+  assert.equal(asset().error, undefined);
+  assert.deepEqual([asked()[2].found, asked()[2].foundClips], ['lamp', 'half']);
+  assert.match(asked()[2].prompt, /Write clips\.py instead[\s\S]*Make it walk/);
+  const [first, second] = asset().takes.finish;
+  assert.deepEqual([first.review, first.clips, second.clips], [undefined, undefined, ['Walk']]);
+  // The next change starts from both, and from the asset as it was.
+  await meshes.draft({ action: 'fix', id, change: 'Bigger' });
+  await meshes.wait();
+  assert.match(asked()[3].found, /^lamp[\s\S]*Walk/);
+  assert.doesNotMatch(asked()[3].found, /reshaped/);
+});
+
 const noSandbox = process.platform !== 'linux' || spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true']).status !== 0;
 test('generate.llm-sandbox: its code reaches only its own folder and no network', { skip: noSandbox && 'needs bubblewrap' }, async t => {
   const directory = mkdtempSync(join(tmpdir(), 'supplydrop-sandbox-'));
