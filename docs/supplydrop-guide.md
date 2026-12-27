@@ -276,6 +276,17 @@ To generate a batch overnight with [factory](https://github.com/Soleone/factory)
 no repo: on the factory page use Add work → Blueprints → **Run on…** → **No project**, or
 `factory add --blueprint asset-batch --machine --parameters '{"Assets": ["..."]}'`.
 
+#### Use an import in a game
+
+What the assets bring along in Unreal, and what the game does with it:
+
+- **A chest that opens** (`--opens on`) arrives as two meshes, one ending in `_body` and one in `_lid`, and a Blueprint `BP_<name>`. The lid's origin is on its hinge. In the Blueprint, set the relative roll of `Lid` from 0 (shut) to -105 (open), or turn on its **Simulate Physics** and push it: the hinge keeps it between those two. A game with a chest class of its own only needs the two meshes, a turn of roll -105 and no offset for the hinge.
+- **Characters and creatures** have a physics asset, `PHYS_<name>` (Unreal 5.9). Traces hit it as they are. For a ragdoll, set the mesh's collision profile to `Ragdoll` and turn on **Simulate Physics**.
+- **Props** have collision that leaves doorways and arches open.
+- **Motions** play on any character on the project's Manny skeleton. Play one that travels as a montage with root motion. To have a character open a chest, follow the [four steps](generative-quality.md#4-articulation-and-physics).
+
+An import keeps what it had when it was made. For a new collision, finish the prop again. For physics bodies, import the character again; an older creature also has to be finished again. Import under a new name, or delete the old folder first if nothing uses it.
+
 ### See how a mesh was made
 
 The details of a generated mesh show its description, models, seeds and triangle counts. If it was made step by step or by a collection, they also show every picture that was drawn and what the check said, and **Fix or change it** goes to the Generate page, where any step can be redone. Deleting an asset there removes its steps, not the saved mesh.
