@@ -144,3 +144,9 @@ export function saveDestination(games: string[], active: string, choice: string)
   if (game) return games.includes(game) ? game : "";
   return games.length === 1 ? games[0] : "";
 }
+
+/** Typing may go beyond the slider, but the saved value must still fit the Unreal property. */
+export function inputNumber(value: number, setting?: Setting) {
+  const number = setting?.type === "integer" ? Math.round(value) : value;
+  return Math.min(setting?.max ?? Infinity, Math.max(setting?.min ?? -Infinity, number));
+}

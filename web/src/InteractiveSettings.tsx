@@ -6,6 +6,7 @@ import {
   defaultValues,
   type Interactive,
   inUse,
+  inputNumber,
   meshSlots,
   type Placed,
   placedSettings,
@@ -247,8 +248,7 @@ function SettingField({
             value={number}
             disabled={disabled}
             step={step}
-            min={setting.min}
-            max={setting.max}
+            setting={setting}
             onChange={onChange}
           />
         </span>
@@ -271,31 +271,32 @@ function NumberInput({
   label,
   value,
   onChange,
-  min,
-  max,
+  setting,
   ...props
 }: {
   label: string;
   value: number;
   disabled: boolean;
   step: number;
-  min?: number;
-  max?: number;
+  setting?: Placed["setting"];
   onChange: (value: number) => void;
 }) {
+  const displayed = Math.round(value * 1000) / 1000;
   return (
     <Input
       aria-label={label}
       type="number"
       // Typing goes through values that make no sense yet, so it counts once it is left or Enter is pressed.
       key={value}
-      defaultValue={Math.round(value * 1000) / 1000}
-      min={min}
-      max={max}
+      defaultValue={displayed}
+      min={setting?.min}
+      max={setting?.max}
       onBlur={({ target }) => {
-        const next = target.valueAsNumber;
-        if (Number.isNaN(next)) target.value = String(value);
-        else onChange(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next)));
+        const typed = target.valueAsNumber;
+        if (typed === displayed) return;
+        const next = Number.isFinite(typed) ? inputNumber(typed, setting) : value;
+        target.value = String(next === value ? displayed : next);
+        if (next !== value) onChange(next);
       }}
       onKeyDown={(event) => {
         // The arrows of the field, not those that step to another asset.

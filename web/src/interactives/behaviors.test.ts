@@ -8,6 +8,7 @@ import {
   defaultValues,
   type Interactive,
   inUse,
+  inputNumber,
   placedSettings,
   presetEdits,
   saveDestination,
@@ -147,4 +148,14 @@ test("preview.interactive-target: choose a game deliberately when the active pro
   expect(saveDestination(["Demo"], "World", "")).toBe("");
   expect(saveDestination(["Demo"], "Demo", "World")).toBe("");
   expect(saveDestination(["World"], "", "")).toBe("World");
+});
+
+test("preview.interactive-settings: typed counts are whole and hard limits apply independently of sliders", () => {
+  const count = named("BP_CrumbleFloor").settings.find((s) => s.name === "PlankCount")!;
+  expect(inputNumber(4.6, count)).toBe(5);
+  expect(inputNumber(0, count)).toBe(1);
+  expect(inputNumber(30, count)).toBe(12);
+  const span = named("BP_HangingBridge").settings.find((s) => s.name === "Span")!;
+  expect(inputNumber(1100.5, span)).toBe(1100.5);
+  expect(inputNumber(-2.5)).toBe(-2.5);
 });
