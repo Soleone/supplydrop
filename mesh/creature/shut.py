@@ -155,7 +155,11 @@ def jaws(v, f, head):
     # one that gapes wider than skin can fold stays a little open
     # teeth can hide much of a small opening, and little of a wide one
     gape = 2 * open_
-    shut_by = np.clip(lips(v, f, jaw, hinge, way, down, long, wide, turn), gape, gape + 15 * step((45 - gape) / 25))
+    # and the upper teeth have to stay inside the lower jaw
+    teeth = (jaw < 0.01) & (angle < open_) & (ahead > 0.3 * long) & (ahead < at[-1]) & (abs(aside) < wide)
+    room = np.degrees(np.arctan2(np.interp(ahead[teeth], at, low), ahead[teeth])) - angle[teeth]
+    most = np.nanpercentile(np.append(room, 90), 1) - 3
+    shut_by = np.clip(min(lips(v, f, jaw, hinge, way, down, long, wide, turn), most), gape, gape + 15 * step((45 - gape) / 25))
     up = turned(v, jaw, hinge, min(shut_by, 60))
     upper, lower = (up[k & (abs((up[:, 1:] - hinge[1:]) @ [np.sin(over), -np.cos(over)]) < 0.08 * long), 1] for k in (jaw < 0.01, jaw > 0.99))
     back = np.clip(upper.min() - lower.min() + 0.03 * long, 0, 0.25 * long) if len(upper) and len(lower) else 0
