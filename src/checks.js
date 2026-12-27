@@ -30,7 +30,7 @@ const faults = {
   prop: { picture: 'its shape is broken or impossible, or it has a part twice that the real object has once, like a sword with a grip at both ends', mesh: 'a container asked for as open and empty is closed or filled in, or one asked for as closed is open' },
   character: { picture: 'the body has missing, extra or fused limbs, the hands hold something, or the fingers of a hand are fused into a mitten though the request has no mittens, claws or hooves',
     mesh: 'a limb, hand or the head is missing, extra or fused to the body' },
-  creature: { picture: 'the animal has missing, extra or fused legs or wings, or a second head or tail', mesh: 'a leg, a wing, the head or the tail is missing, extra or fused to the body' },
+  creature: { picture: 'the animal has missing, extra or fused legs or wings, a second head or tail, or a third jaw inside its open mouth', mesh: 'a leg, a wing, the head or the tail is missing, extra or fused to the body' },
 };
 
 // Its skeleton needs one pose, so a dragon with folded wings can only be drawn with them spread.

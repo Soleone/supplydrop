@@ -168,8 +168,10 @@ body and lays it out straight, whatever curve it was drawn in; `reptile.py` puts
 lizard's legs by flooding up from the toes, and makes all clips by bending that line, so a snake follows its own track.
 `straighten.py` refuses a lizard with loose parts, fewer than four legs on the ground, a left
 and a right leg of very different size, or a leg that has a second end in the air.
-TRELLIS builds such lizards from pictures taken from high up or from the front, so `pose-lizard.png` is seen from the side,
-30 degrees up.
+`pose-lizard.png` is seen 25 degrees from the front and 25 degrees up, where no leg hides behind the body. Of four lizards
+with three seeds each, 8 of 12 could be animated, against 5 of 12 seen 60 degrees from the front. The tail points away
+there and comes out short, so `straighten.py` lengthens one that is less than 40 % of the whole. A long tail that swings
+to the side in the picture had the right length, but only 4 of 12 worked.
 
 Spiders, scorpions, ants, beetles, wasps and dragonflies share only `bake.py`. `insect.py` turns the mesh by its symmetry, with the fattest part
 of the body at the back, and finds everything that sticks out by flooding outwards from the middle: the six or eight longest

@@ -6,6 +6,7 @@ from mathutils.kdtree import KDTree
 sys.path.insert(0, str(Path(__file__).parent))
 from body import Reject, load, save
 from fit import surface_points, clusters
+from weights import step
 from gate import torn
 LENGTH = 1.5
 # where the skull may end, as shares of the length
@@ -213,6 +214,28 @@ def stiff_legs(v, f, was, half):
         v[mine] = (1 - share) * v[mine] + share * ((was[mine] - a) @ R.T + b)
     return v
 
+def longer_tail(v, p, legs, share):
+    """A tail that points away from the painter comes out short. Where each place along the body goes when it gets this share of the
+    whole length, and the vertices moved there; feet beside it stay with their hips."""
+    root = max(np.percentile(p[leg[np.argsort(abs(p[leg, 0]))[:len(leg) // 6]], 1], 95) for leg in legs[1::2])
+    ease = np.linspace(0, LENGTH - root, 200)
+    much = share / (1 - share) * root / ease[-1] - 1
+    if much <= 0:
+        return v, lambda y: y
+    rise = step(ease / (0.3 * ease[-1]))
+    more = np.r_[0, np.cumsum((rise[1:] + rise[:-1]) / 2)]
+    more *= much * ease[-1] / more[-1]
+    goes = lambda y: y + np.interp(y - root, ease, more)
+    tree = KDTree(sum(map(len, legs)))
+    for i, x in enumerate(p[np.concatenate(legs)]):
+        tree.insert(x, i)
+    tree.balance()
+    v = v.copy()
+    behind = np.flatnonzero(v[:, 1] > root)
+    free = step(np.array([tree.find(x)[2] for x in v[behind]]) / 0.03 - 0.3)
+    v[behind, 1] += free * (goes(v[behind, 1]) - v[behind, 1])
+    return v, goes
+
 def main(src, out, kind):
     body, v, f = load(src)
     if reason := torn(v, f):
@@ -334,6 +357,11 @@ def main(src, out, kind):
         # the neck ends where the front legs join the body; an open mouth can look as wide as legs do
         joint = min(np.percentile(q[abs(q[:, 0]) < np.percentile(abs(q[:, 0]), 15), 1], 5) for q in (p[leg] for leg in limbs(p, wide)[::2]))
         neck = int(np.clip(joint / LENGTH * 60 - 1, lo, hi))
+        v, goes = longer_tail(v, p, limbs(p, wide), 0.4)
+        k = LENGTH / goes(LENGTH)
+        v *= k
+        half, mid, low = (k * np.interp(u, k * goes(u), x) for x in (half, mid, low))
+        neck = max(round(k * neck), 1)
     v[:, 1] -= LENGTH / 2
     print('neck at', round(neck / 60, 3), 'half width', half[::6].round(3), 'middle', mid[::6].round(3), 'size', np.ptp(v, 0).round(3))
     save(body, v, out / 'shape.blend')
