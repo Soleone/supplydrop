@@ -48,7 +48,7 @@ if below:
     # A beak is hooked, so its tip tells nothing, and a neck from below says nothing about the slope. They close a little above their underside.
     low, top = np.array([np.percentile(slab(k), (4, 96)) for k in (0.15, 0.32)]).T
     line = low + 0.36 * (top - low)
-    rise = float(np.clip((line[1] - line[0]) / (0.17 * L), -0.4, 0.4))
+    rise = float(np.clip((line[1] - line[0]) / (0.17 * L), -0.4, 0.75))
     h = (top - low)[0]
     nose = nose + up * (line[0] - 0.15 * L * rise + 0.54 * h)
 u = back + up * rise
