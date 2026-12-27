@@ -13,9 +13,11 @@
   "centaur": ["Walk", "Run"],
   "crab": ["Walk", "Run"],
   "deer": ["Walk", "Run"],
+  "dolphin": ["Swim", "Dash"],
   "dragon": ["Walk", "Run", "Fly"],
   "dragonfly": ["Walk", "Fly"],
   "eldritch": ["Idle", "Lash"],
+  "fish": ["Swim", "Dash"],
   "griffin": ["Walk", "Run", "Fly"],
   "ground": ["Idle", "Lash"],
   "horse": ["Walk", "Run"],
@@ -36,6 +38,7 @@
   "satyr": ["Walk", "Run"],
   "sauropod": ["Walk", "Run"],
   "scorpion": ["Walk", "Run"],
+  "shark": ["Swim", "Dash"],
   "snake": ["Slither", "Dash"],
   "spider": ["Walk", "Run"],
   "stegosaurus": ["Walk", "Run"],
@@ -43,6 +46,7 @@
   "triceratops": ["Walk", "Run"],
   "wasp": ["Walk", "Fly"],
   "werewolf": ["Walk", "Run"],
+  "whale": ["Swim", "Dash"],
   "wolf": ["Walk", "Run"],
   "wyvern": ["Walk", "Fly"]
 }

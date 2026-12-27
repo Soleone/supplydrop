@@ -1,5 +1,5 @@
 """Cut a mouth into a closed muzzle: split the skin along the mouth line and line both halves, so a jaw bone can open it.
-blender -b -P mouth.py -- folder fangs|snout|flat|beak. snout: fangs in a long head on a neck that comes from below. Writes mouth.blend and mouth.npz (v, f, the closed mesh, jaw share per vertex, hinge)."""
+blender -b -P mouth.py -- folder fangs|snout|flat|beak [open]. open: it was drawn with an open mouth. snout: fangs in a long head on a neck that comes from below. Writes mouth.blend and mouth.npz (v, f, the closed mesh, jaw share per vertex, hinge)."""
 import bpy, bmesh, sys, numpy as np
 from pathlib import Path
 from mathutils import Vector
@@ -7,8 +7,9 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import delaunay_2d_cdt
 sys.path.insert(0, str(Path(__file__).parent))
 from fit import fit, pieces, surface_points
+from shut import jaws
 from weights import step
-out, kind = sys.argv[sys.argv.index('--') + 1:]
+out, kind, *drawn = sys.argv[sys.argv.index('--') + 1:]
 bpy.ops.wm.open_mainfile(filepath=out + '/shape.blend')
 m = np.load(out + '/shape.npz')
 v, f = (m['v'].astype(float), m['f'])
@@ -25,6 +26,16 @@ else:
     below = kind in ('beak', 'snout') or info['neck'] is not None
     head = J['b_Head_05']
     H = info['height']
+
+# one that was drawn with its mouth open has real lips and teeth and needs no cut
+mouth = drawn == ['open'] and jaws(v, f, head)
+if mouth:
+    me = bpy.data.objects['Creature'].data
+    me.vertices.foreach_set('co', mouth['shut'].ravel())
+    me.update()
+    np.savez(out + '/mouth.npz', v=mouth['shut'], f=f, closed_v=mouth['shut'], closed_f=f, jaw=mouth['jaw'], hinge=mouth['hinge'])
+    bpy.ops.wm.save_as_mainfile(filepath=out + '/mouth.blend')
+    sys.exit()
 
 # loose whiskers must not count
 l = pieces(v, f)

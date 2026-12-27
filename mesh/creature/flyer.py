@@ -130,6 +130,9 @@ class Flyer(Biped):
             low, high = np.percentile(along, [5, 95])
             spots.append(np.median(seam[along < low + 0.6 * (high - low)], 0))
         spot = np.mean(spots, 0) * [0.8, 1, 1]
+        if self.kind == 'pterosaur':
+            # its arms come out of the flanks
+            spot[2] -= 0.04
         reach = [np.percentile(np.linalg.norm(p[d[s + 'Wing']] * [sign, 1, 1] - spot, axis=1), 99.5) for s, sign in SIDES.items()]
         print('wing root', spot.round(3), np.round(spots, 3).tolist(), 'long', np.round(reach, 3))
         return {s: Wing(spot * [sign, 1, 1], sign, float(np.mean(reach)) * (1.25 if self.kind == 'pterosaur' else 1), WINGS[self.kind]) for s, sign in SIDES.items()}
