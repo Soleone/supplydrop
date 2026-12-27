@@ -3,12 +3,12 @@ fine shape, and colors. Its samplers go from noise to a result, so holding the c
 are in the mesh leaves only the place to make up, and it has to fit what is around it.
 
 mesh_trellis.py uses the functions. As a script it shows a painter the place, tinted in the picture a mesh was built from:
-usage: python one_place.py <cutout> <stem> <marks> <picture> <out.png> [close-up]
+usage: python one_place.py <cutout> <stem> <marks> <picture> <out.png>
 marks is JSON, a list of [x, y, z, radius] in the coordinates of the mesh's .glb. For a place that the picture doesn't show
-it renders the mesh from a side that does. A picture where something new at the place could reach the edge gets a border,
-unless "close-up" says that a head is built from a close-up, which is always at the same place in the picture. Then it
-prints {"view": [yaw, pitch, nearness]}, or null for the picture's own camera. <out.png> has to end in -marked.png: the
-picture to change goes beside it as -side.png, and cut out as -was.png. Runs in the TRELLIS env.
+it renders the mesh from a side that does. A picture where something new at the place could reach the edge gets a border.
+Then it prints {"view": [yaw, pitch, nearness], "border": share}, with null view for the picture's own camera and border
+only when one was added. <out.png> has to end in -marked.png: the picture to change goes beside it as -side.png, and cut
+out as -was.png. Runs in the TRELLIS env.
 """
 import json
 import sys
@@ -311,7 +311,7 @@ def head_marked(stem, marks):
         return "head_coords" in grid and bool(full_color.on_head(np.asarray(marks)[:, :3], grid).any())
 
 
-def show(cutout, stem, marks, picture, out, close_up):
+def show(cutout, stem, marks, picture, out):
     cutout = Image.open(cutout)
     look, view = Look(cutout, stem), None
     marks, picture = turned(marks), Image.open(picture).convert("RGB")
@@ -330,18 +330,18 @@ def show(cutout, stem, marks, picture, out, close_up):
         cutout = side_view.render(look.points, look.faces, look.colors, view)
         picture = side_view.on_grey(cutout)
         look = Look(cutout, stem, view)
-    border = 0 if close_up and not view else border_for(marks, look)
+    border = border_for(marks, look)
     if border:
         cutout, picture = with_border(cutout, border), with_border(picture, border)
         look.frame = (look.frame + [border, border, 0]) / (1 + 2 * border)
     if view or border:
         cutout.save(out.with_name(out.name.replace("-marked", "-was")))
         picture.save(out.with_name(out.name.replace("-marked", "-side")))
-        print(json.dumps({"view": view}))
+        print(json.dumps({"view": view, **({"border": border} if border else {})}))
     shown = np.asarray(picture, np.float32)
     tint = tint_of(marks, look, picture.width)[:, :, None] > 0
     Image.fromarray(np.where(tint, shown * .5 + np.array([255, 0, 0]) * .5, shown).astype(np.uint8)).save(out)
 
 
 if __name__ == "__main__":
-    show(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), Path(sys.argv[5]), "close-up" in sys.argv[6:])
+    show(Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3], Path(sys.argv[4]), Path(sys.argv[5]))

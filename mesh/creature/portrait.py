@@ -3,6 +3,7 @@ percent of the mesh: too little for a mouth and eyelids of its own. mesh_trellis
 
 usage: python portrait.py <cutout> <out.png> <left> <top> <size>    crops the close-up, in shares of the picture's width
 """
+import json
 import sys
 from pathlib import Path
 
@@ -18,12 +19,28 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 import tones
 
 
+def room_above(picture, left, top, size):
+    """When tall horns or a hat rise above the close-up, expands the square upward so TRELLIS doesn't see a flat-chopped top."""
+    alpha = np.asarray(picture)[:, :, 3] > 204
+    w = picture.width
+    lo, hi = max(0, round((left - size / 2) * w)), min(w, round((left + 1.5 * size) * w))
+    rows = np.flatnonzero(alpha[:, lo:hi].any(1))
+    if not len(rows) or rows[0] / w >= top + .005:
+        return left, top, size
+    new_top = max(0., rows[0] / w - .015)
+    new_size = min(1., top + size - new_top)
+    new_left = min(max(left + size / 2 - new_size / 2, 0.), 1. - new_size)
+    return new_left, new_top, new_size
+
+
 def crop(cutout, out, left, top, size):
     picture = Image.open(cutout).convert("RGBA")
+    left, top, size = room_above(picture, left, top, size)
     plain = Image.new("RGBA", picture.size, (200, 200, 200, 255))
     plain.alpha_composite(picture)
     x, y, side = (round(share * picture.width) for share in (left, top, size))
     plain.crop((x, y, x + side, y + side)).convert("RGB").resize((1024, 1024), Image.LANCZOS).save(out)
+    return left, top, size
 
 
 def pieces(faces, count):
@@ -205,4 +222,4 @@ def join(body, head, body_cutout, head_cutout):
 
 
 if __name__ == "__main__":
-    crop(*sys.argv[1:3], *map(float, sys.argv[3:]))
+    print(json.dumps(crop(*sys.argv[1:3], *map(float, sys.argv[3:]))))

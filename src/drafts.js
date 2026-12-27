@@ -249,21 +249,23 @@ export function draftStore(root) {
       const place = marks && { mesh: draft.pick.mesh, marks };
       const shown = marks && `image/${randomUUID()}`;
       let redone = false;
+      let scale = before?.scale;
       const marked = marks && join(dir, `${shown}-marked.png`);
       if (marks) {
         const { picture } = picked(draft, 'cutout');
-        const [changed] = await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked, ...(headFrom(draft) ? ['--close-up'] : [])]);
+        const [changed] = await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked]);
         // The picture doesn't show the spot, or has no room there. What is drawn over instead is the mesh from another side, or
         // the picture with a border.
         redone = Boolean(changed);
         if (changed?.view) place.view = changed.view;
+        else if (changed?.border) scale = (scale ?? 1) * (1 + 2 * changed.border);
       }
       // Each picture is kept as soon as it is there, so it can be looked at while the next one is drawn. The first is picked.
       await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: redone ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
         const id = randomUUID();
         writeFileSync(join(dir, 'image', `${id}.png`), bytes);
         const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed,
-          ...(place?.view ? { picture: over, side: `image/${id}.png` } : { picture: `image/${id}.png` }), ...(redone && { was: `${shown}-was.png` }) };
+          ...(place?.view ? { picture: over, side: `image/${id}.png` } : { picture: `image/${id}.png` }), ...(redone && { was: `${shown}-was.png` }), ...(scale && scale !== 1 && { scale }) };
         made.push(take);
         add(draft.id, 'image', [take], made[0].id);
       });
@@ -297,6 +299,8 @@ export function draftStore(root) {
         return [{ ...before, ...growth(before, grew), id, before: before.id, scene: `mesh/${id}.glb`, touched: [...touched, touch.mode], review: undefined }];
       }
       const cutout = picked(draft, 'cutout');
+      const imageScale = draft.takes.image.find(({ id }) => id === cutout.from)?.scale;
+      const scaleArgs = imageScale ? ['--image-scale', imageScale] : [];
       const { triangles } = draft.settings;
       const closeUp = headFrom(draft);
       const warned = openEdges => openEdges > ragged(triangles) && { warnings: [`${openEdges.toLocaleString('en')} open edges. Look for holes and ragged rims.`] };
@@ -304,7 +308,7 @@ export function draftStore(root) {
         const { headOf, ...before } = picked(draft, 'mesh');
         const [id, body] = [randomUUID(), headOf ?? before.id];
         const [{ open_edges: openEdges }] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', before.seed,
-          '--triangles', triangles, '--build', draft.settings.build ?? 'character', '--head-of', join(dir, 'mesh', body), '--head', head]);
+          '--triangles', triangles, '--build', draft.settings.build ?? 'character', '--head-of', join(dir, 'mesh', body), '--head', head, ...scaleArgs]);
         return [{ id, from: before.from, model: before.model, quality: before.quality, seed: before.seed, ...growth(before), scene: `mesh/${id}.glb`, headOf: body, head, openEdges, ...warned(openEdges) }];
       }
       const { place, was } = picked(draft, 'image');
@@ -322,7 +326,7 @@ export function draftStore(root) {
         const [{ open_edges: openEdges, head, grew } = {}] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', seed,
           ...(before ? ['--triangles', triangles, '--change-of', join(dir, 'mesh', bodyOf(before)), '--was', join(dir, was ?? draft.takes.cutout.find(({ id }) => id === before.from).picture), '--marks', JSON.stringify(place.marks),
             ...(place.view ? ['--side', join(dir, cutout.side), '--view', JSON.stringify(place.view)] : []),
-            ...(before.head === undefined ? [] : ['--build', closeUp, '--head', before.head])]
+            ...(before.head === undefined ? [] : ['--build', closeUp, '--head', before.head, ...scaleArgs])]
             : draft.skinOf ? skinArgs(draft, dir) : ['--model', meshModel, '--quality', quality, '--triangles', triangles, ...(closeUp ? ['--build', closeUp] : []), ...(cutout.back && meshModels[meshModel].back ? ['--back', join(dir, cutout.back)] : [])])]);
         const holes = warned(openEdges);
         built.push({ id, from: cutout.id, model: meshModel, quality, seed, seconds: (Date.now() - started) / 1000, scene: `mesh/${id}.glb`,
@@ -337,7 +341,7 @@ export function draftStore(root) {
         const { warnings, ...best } = built[0];
         const started = Date.now();
         const [{ open_edges: openEdges, head }] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', best.id), '--seed', best.seed,
-          '--triangles', triangles, '--build', closeUp, '--heads']);
+          '--triangles', triangles, '--build', closeUp, '--heads', ...scaleArgs]);
         built[0] = { ...best, seconds: best.seconds + (Date.now() - started) / 1000, openEdges, head, headChoices, ...warned(openEdges) };
       }
       return built;

@@ -93,7 +93,7 @@ async function execute([step, kind, out, ...rest]) {
     const radius = JSON.parse(marks)[0][3];
     if ([6, 7].includes(radius)) {
       for (const name of ['side', 'was']) writeFileSync(marked.replace('-marked', `-${name}`), await png('#706050'));
-      console.log(JSON.stringify({ view: radius === 7 ? [3.1, 0.2, 0.3] : null }));
+      console.log(JSON.stringify({ view: radius === 7 ? [3.1, 0.2, 0.3] : null, ...(radius === 6 && { border: 0.2 }) }));
     }
     return writeFileSync(marked, await png('#ff0000'));
   }

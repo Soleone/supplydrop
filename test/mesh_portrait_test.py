@@ -55,3 +55,11 @@ with tempfile.TemporaryDirectory() as folder:
     ball = trimesh.creation.icosphere(4)
     other = (np.asarray(ball.vertices) * [1, .1, .3], np.asarray(ball.faces), np.full((len(ball.vertices), 3), .5), np.zeros((len(ball.vertices), 2), np.uint8))
     assert portrait.join((points, faces, colors, materials), other, picture, picture) is None, 'something else is not a head'
+
+    # Tall horns above the close-up expand the crop upward without moving its bottom edge.
+    tall = np.zeros((1000, 1000, 4), np.uint8)
+    tall[165:820, 430:570] = [150, 110, 90, 255]
+    assert portrait.room_above(Image.fromarray(tall), .43, .158, .141) == (.43, .158, .141)
+    tall[70:165, 390:430] = [150, 110, 90, 255]
+    cl, ct, cs = portrait.room_above(Image.fromarray(tall), .43, .158, .141)
+    assert ct < .07 and abs((ct + cs) - (.158 + .141)) < 1e-6 and abs((cl + cs / 2) - (.43 + .141 / 2)) < 1e-6

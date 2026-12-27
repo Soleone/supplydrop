@@ -462,9 +462,10 @@ test('generate.spot: the rest stays as big as it was when a change makes the ass
   await meshes.wait();
   assert.deepEqual(sizes(), [0.9, 0.9]);
   const drawn = asset().takes.image.at(-1);
-  assert.deepEqual([drawn.side, drawn.picture, existsSync(join(meshes.draftFile(id, drawn.id, 'picture'), '../..', drawn.was))], [undefined, `image/${drawn.id}.png`, true]);
+  assert.deepEqual([drawn.side, drawn.picture, drawn.scale, existsSync(join(meshes.draftFile(id, drawn.id, 'picture'), '../..', drawn.was))], [undefined, `image/${drawn.id}.png`, 1.4, true]);
   await meshes.draft({ action: 'change', id, change: 'a brass lock', marks: [[0, 0, 0, 0.1]], auto: true });
   await meshes.wait();
+  assert.equal(asset().takes.image.at(-1).scale, 1.4);
   assert.deepEqual(sizes(), [0.9, 0.9]);
   await meshes.draft({ action: 'touch', id, mode: 'remove', marks: [[0, 0, 0, 6]] });
   await meshes.wait();

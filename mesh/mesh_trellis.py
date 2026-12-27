@@ -311,7 +311,7 @@ def kept_head(kept, number):
         return pipeline.decode_latent(shape, texture, int(latents["resolution"]))[0]
 
 
-def make_head(head_of, image, kept, out, lows, low_resolution, kind, seed=None, face=None, head=None):
+def make_head(head_of, image, kept, out, lows, low_resolution, kind, seed=None, face=None, head=None, close_up=None, crop_size=None):
     """Builds the head of the take head_of from a close-up of its picture, or takes one built before, and puts it on."""
     head_image, chosen = kept / "picture.png", head is not None
 
@@ -331,7 +331,13 @@ def make_head(head_of, image, kept, out, lows, low_resolution, kind, seed=None, 
         return np.asarray(mesh.vertices), np.asarray(mesh.faces), np.asarray(mesh.visual.vertex_colors)[:, :3] / 255, material
 
     if kind == "character":  # a head somebody chose goes on even if its seam shows
-        joined = character_head.join(load(head_of), load(out), image, tints_of(kept), whatever_it_costs=chosen)
+        crop_note = kept / "crop.json"
+        if crop_size is not None and close_up and abs(crop_size - close_up[2]) > 1e-6:
+            crop_note.write_text(json.dumps(crop_size))
+        elif crop_size is None and crop_note.exists():
+            crop_size = json.loads(crop_note.read_text())
+        joined = character_head.join(load(head_of), load(out), image, tints_of(kept), whatever_it_costs=chosen,
+                                     close_up=tuple(close_up) if close_up else character_head.CLOSE_UP, crop_size=crop_size)
     else:
         joined = portrait.join(load(head_of), load(out), image, head_image)
     if not joined:

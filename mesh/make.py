@@ -429,7 +429,13 @@ def copy_mesh(source, target):
         shutil.copyfile(source.with_name(source.name + part), target.with_name(target.name + part))
 
 
-def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, marks, head, side, view):
+def close_up_box(build, image_scale=1.):
+    """Where the head's close-up lies in the cutout, after any border shrunk the picture around its middle."""
+    left, top, size = CLOSE_UPS[build]
+    return (.5 + (left - .5) / image_scale, .5 + (top - .5) / image_scale, size / image_scale)
+
+
+def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, marks, head, side, view, image_scale=1.):
     """The mesh change_of with only the marked places made again, from a new picture. It keeps its head, unless
     that is marked: then it comes without one, to get new ones built from the new picture. With side the new picture is that
     one, seen by the camera view, and cutout is still the one from the front."""
@@ -443,20 +449,20 @@ def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, mar
     if head is not None and "head_changed" not in json.loads(stem.with_name(f"{stem.name}.json").read_text()):
         shutil.copytree(heads_of(change_of), heads_of(stem))
         copy_mesh(stem, heads_of(stem) / "body")
-        change_head(kind, cutout, stem, triangles, build, stem, head)
+        change_head(kind, cutout, stem, triangles, build, stem, head, image_scale)
     else:
         tell_mesh(stem, triangles)
 
 
-def show_place(cutout, stem, marks, picture, out, close_up):
+def show_place(cutout, stem, marks, picture, out):
     free_gpu()
     # Before anything is drawn, since the mesh can't be changed without it.
     rough_encoder()
     step("Finding the spot in the picture")
-    relay(run_in_trellis("one_place.py", cutout, stem, marks, picture, out, *(["close-up"] if close_up else [])))
+    relay(run_in_trellis("one_place.py", cutout, stem, marks, picture, out))
 
 
-def change_head(kind, cutout, stem, triangles, build, head_of, head):
+def change_head(kind, cutout, stem, triangles, build, head_of, head, image_scale=1.):
     triangles = triangles or KINDS[kind]["tris"]
     check_triangles(kind, triangles)
     loaded.load("trellis2")
@@ -465,7 +471,7 @@ def change_head(kind, cutout, stem, triangles, build, head_of, head):
     copy_mesh(kept / "body", stem)
     with tempfile.TemporaryDirectory() as folder:
         loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, head=head, out=Path(folder) / "head", lows=[triangles],
-                   low_resolution=rebuild_grid(kind, build), kind=kind)
+                   low_resolution=rebuild_grid(kind, build), kind=kind, close_up=close_up_box(build, image_scale))
     if "head" not in json.loads(stem.with_name(f"{stem.name}.json").read_text()):
         raise ValueError("That head doesn't fit the body. Choose another one.")
     tell_mesh(stem, triangles)
@@ -487,15 +493,20 @@ def touch_up(kind, stem, out, mode, marks):
     print(json.dumps({"grew": json.loads(out.with_name(f"{out.name}.json").read_text())["grew"]}), flush=True)
 
 
-def build_heads(kind, cutout, stem, seed, triangles, build):
+def build_heads(kind, cutout, stem, seed, triangles, build, image_scale=1.):
     triangles = triangles or KINDS[kind]["tris"]
     step("Drawing its head up close")
     kept = heads_of(stem)
     kept.mkdir(exist_ok=True)
     copy_mesh(stem, kept / "body")
+    box = close_up_box(build, image_scale)
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        run(python_of(TRELLIS / "env"), HERE / "creature/portrait.py", cutout, folder / "crop.png", *CLOSE_UPS[build])
+        cl, ct, cs = json.loads(subprocess.run(
+            [str(part) for part in (python_of(TRELLIS / "env"), HERE / "creature/portrait.py", cutout, folder / "crop.png", *box)],
+            check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout)
+        fl, ft, fs = FACES[build]
+        face = [(box[0] + fl * box[2] - cl) / cs, (box[1] + ft * box[2] - ct) / cs, fs * box[2] / cs]
         seeds = list(range(seed, seed + (4 if kind == "character" else 1)))
         draw("flux2", out=folder, seeds=seeds, pose=folder / "crop.png", prompts={"close": (TIDY if build in ("centaur", "arachne", "satyr") else "") + CLOSE_UP})
         drawings = [folder / f"close-{one}.png" for one in seeds]
@@ -511,8 +522,8 @@ def build_heads(kind, cutout, stem, seed, triangles, build):
             cut_out(drawings[0], kept / "picture.png", None)
         loaded.load("trellis2")
         step("Building its head several times")
-        loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, face=FACES[build],
-                   out=folder / "head", seed=seed, lows=[triangles], low_resolution=rebuild_grid(kind, build), kind=kind)
+        loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, face=face,
+                   out=folder / "head", seed=seed, lows=[triangles], low_resolution=rebuild_grid(kind, build), kind=kind, close_up=box, crop_size=cs)
     tell_mesh(stem, triangles)
 
 
@@ -888,11 +899,11 @@ def execute(argv):
         build_skin(args.cutout, args.stem, args.seed, args.skin_of)
     elif args.step == "mesh" and args.change_of:
         change_place(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build, args.change_of, args.was, args.marks, args.head,
-                     args.side, args.view)
+                     args.side, args.view, args.image_scale)
     elif args.step == "mesh" and args.head_of:
-        change_head(args.kind, args.cutout, args.stem, args.triangles, args.build, args.head_of, args.head)
+        change_head(args.kind, args.cutout, args.stem, args.triangles, args.build, args.head_of, args.head, args.image_scale)
     elif args.step == "mesh" and args.heads:
-        build_heads(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build)
+        build_heads(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build, args.image_scale)
     elif args.step == "mesh":
         build_mesh(args.kind, args.cutout, args.stem, args.model, args.quality, args.seed, args.triangles, args.back, args.build)
     elif args.step == "finish":
@@ -901,7 +912,7 @@ def execute(argv):
                     args.assembly, args.match, args.glassy,
                     {key: value for key in ("seam", "front") if (value := getattr(args, key))} if args.opens else None, args.pivot, args.build, args.heads, args.parts)
     elif args.step == "place":
-        show_place(args.cutout, args.stem, args.marks, args.picture, args.out, args.close_up)
+        show_place(args.cutout, args.stem, args.marks, args.picture, args.out)
     elif args.step == "touch":
         touch_up(args.kind, args.stem, args.out, args.mode, args.marks)
     elif args.step == "preview":
@@ -973,6 +984,7 @@ p.add_argument("--was", type=Path, help="with --change-of, the cutout it was bui
 p.add_argument("--marks", help="with --change-of, JSON, a list of [x, y, z, radius] in the coordinates of its .glb")
 p.add_argument("--side", type=Path, help="with --change-of, the changed cutout when it was drawn from another side than the picture")
 p.add_argument("--view", help="with --side, the camera that place told")
+p.add_argument("--image-scale", type=float, default=1., help="how much a border shrunk the picture around its middle")
 p.add_argument("--skin-of", type=Path)
 p = sub.add_parser("finish")
 p.add_argument("kind", choices=KINDS)
@@ -1001,7 +1013,6 @@ p.add_argument("stem", type=Path)
 p.add_argument("marks", help="as for touch")
 p.add_argument("picture", type=Path)
 p.add_argument("out", type=Path)
-p.add_argument("--close-up", action="store_true", help="its head is built from a close-up of the picture")
 p = sub.add_parser("touch")
 p.add_argument("kind", choices=KINDS)
 p.add_argument("stem", type=Path)
