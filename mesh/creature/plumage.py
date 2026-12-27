@@ -130,7 +130,8 @@ def feathered(onto):
     lead, line = front(a)
     back = line + np.interp(a, [0, 0.45, 0.66], [0.075, 0.05, 0.015])
     thick = np.interp(a, [ROOT, 0.21, 0.45, 0.60, 0.665], [0.043, 0.036, 0.024, 0.014, 0.002])
-    turn = np.linspace(0, 2 * np.pi, 13)
+    # below first, so that its outside is outside
+    turn = np.linspace(2 * np.pi, 0, 13)
     # a round front edge and a thin back edge that stays under the feathers
     chord = 0.5 - 0.5 * np.cos(turn)
     bulge = np.where(turn <= np.pi, 1, -0.75) * 1.7 * np.sqrt(chord) * (1 - chord) ** 0.9
@@ -144,19 +145,25 @@ def feathered(onto):
     fore = step((p[..., 0] - elbow[0]) / (2 * room) + 0.5)
     hand = step((p[..., 0] - wrist[0]) / 0.09 + 0.5)
     i = mesh.sheet(p, uv, mesh.hold(b.shape, UpperArm=1 - fore, ForeArm=fore * (1 - hand), Hand=fore * hand), False)
-    mesh.shoulder(p[0], i[0, 0], onto, lambda t, turn: (x + w * SHARE * t, y + h * (0.02 + 0.96 * turn)))
+    mesh.shoulder(p[0], i[0, 0], onto, lambda t, turn: (x + w * SHARE * t, y + h * (0.98 - 0.96 * turn)))
     return mesh.done()
 
-def tube(mesh, line, thick, box, hold, flat=1.0, sides=9, low=0.02):
-    """A limb around a line of points: (out, back, up). low: where in its part of the texture it starts."""
+def tube(mesh, line, thick, box, hold, flat=1.0, sides=9, low=0.02, joint=None):
+    """A limb around a line of points: (out, back, up). low: where in its part of the texture it starts.
+    joint: the row where it meets another limb and the way halfway between both, so that they end in the same ring."""
     d = np.gradient(line, axis=0)
     d /= np.linalg.norm(d, axis=1, keepdims=True)
+    wide = np.ones((len(line), 1, 1))
+    if joint:
+        row, half = joint
+        wide[row] = 1 / (d[row] @ half)
+        d[row] = half
     aside = np.cross(np.array([0, 0, 1.0]), d)
     aside /= np.linalg.norm(aside, axis=1, keepdims=True)
     over = np.cross(d, aside)
     turn = np.linspace(0, 2 * np.pi, sides)
     r = np.array(thick)[:, None, None]
-    p = line[:, None] + r * (np.cos(turn)[:, None] * aside[:, None] + flat * np.sin(turn)[:, None] * over[:, None])
+    p = line[:, None] + r * (wide * np.cos(turn)[:, None] * aside[:, None] + flat * np.sin(turn)[:, None] * over[:, None])
     x, y, w, h = box
     along = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
     uv = np.stack(np.broadcast_arrays((x + w * (0.05 + 0.9 * turn / (2 * np.pi))), (y + h * (low + (0.98 - low) * along / along[-1]))[:, None]), -1)
@@ -223,16 +230,18 @@ def skinned(kind, body_line, onto):
     fore = step((s - 0.5) / (0.12 + 0.8 * across[..., 0]) + 0.5)
     both(q[:, ::-1], q[:, ::-1], mesh.hold(fore.shape, UpperArm=1 - fore, ForeArm=fore)[:, ::-1])
     # arm, fingers and claws
+    half = sum((b - a) / np.linalg.norm(b - a) for a, b in ((shoulder, elbow), (elbow, wrist)))
+    half = np.r_[half / np.linalg.norm(half), 0]
     s = np.r_[0.3, np.linspace(0.4, 1, 7)]
     line = np.c_[shoulder + s[:, None] * (elbow - shoulder), np.zeros(len(s))]
     bend = step((s - 0.9) / 0.2)[:, None]
-    p, i = tube(mesh, line, np.interp(s, [0.3, 0.45, 0.85, 1], [0.042, 0.036, 0.022, 0.024]), limb(0), mesh.hold((len(s), 1), UpperArm=1 - bend, ForeArm=bend), sides=13, low=SHARE)
+    p, i = tube(mesh, line, np.interp(s, [0.3, 0.45, 0.85, 1], [0.042, 0.036, 0.022, 0.024]), limb(0), mesh.hold((len(s), 1), UpperArm=1 - bend, ForeArm=bend), sides=13, low=SHARE, joint=(-1, half))
     x, y, w, h = limb(0)
     mesh.shoulder(p[0], i[0, 0], onto, lambda t, turn: (x + w * (0.05 + 0.9 * turn), y + h * SHARE * t))
     s = np.linspace(0, 1, 9)
     line = np.c_[elbow + s[:, None] * (wrist - elbow), np.zeros(9)]
     bend = step((0.1 - s) / 0.2)[:, None]
-    tube(mesh, line, np.interp(s, [0, 0.25, 0.8, 0.95, 1], [0.024, 0.029, 0.018, 0.022, 0.018]), limb(1), mesh.hold((9, 1), UpperArm=bend, ForeArm=1 - bend))
+    tube(mesh, line, np.interp(s, [0, 0.25, 0.8, 0.95, 1], [0.024, 0.029, 0.018, 0.022, 0.018]), limb(1), mesh.hold((9, 1), UpperArm=bend, ForeArm=1 - bend), sides=13, joint=(0, half))
     for k in range(5) if kind == 'skin' else range(FINGERS[kind]):
         s = np.r_[np.linspace(0, 1, 9), 1.05]
         line = ray(kind, k, s) + [0, 0, 0.002]
