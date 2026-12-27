@@ -476,6 +476,13 @@ export type ModelFiles = {
   models: Record<string, { bytes: number; elsewhere: boolean }>;
 };
 export const loadModelFiles = () => api<ModelFiles>("/api/models");
+/** Looks for model files that are gone, and for ones Windows can't read. */
+export const checkModelFiles = () =>
+  api<{
+    ok: boolean;
+    brokenLinks: { model: string; target: string }[];
+    lxssSymlinksOnWindowsDrive: { model: string; path: string }[];
+  }>("/api/models/doctor");
 /** "move" takes a folder, and cancel also ends a "move". */
 export type ModelAction = "on" | "off" | "install" | "uninstall" | "cancel" | "move";
 export const changeModel = (action: ModelAction, id: string) =>
@@ -783,15 +790,21 @@ export const searchAssets = (
     ids: string;
     /** "1" keeps assets with a label in any project. */
     labeled: string;
+    /** Words of animations a character has, comma-separated; it has every one. */
+    withAnimation: string;
+    /** How many clips a character has at least. */
+    minAnimations: string;
     offset: number;
     limit?: string;
   },
   signal: AbortSignal,
 ) => {
-  const { tag, ids, ...rest } = query;
+  const { tag, ids, withAnimation, minAnimations, ...rest } = query;
   const params = new URLSearchParams({ ...rest, offset: String(query.offset) });
   if (ids) params.set("ids", ids);
   for (const each of tag.split(",").filter(Boolean)) params.append("tag", each);
+  for (const each of withAnimation.split(",").filter(Boolean)) params.append("withAnimation", each);
+  if (minAnimations) params.set("minAnimations", minAnimations);
   if (query.offset === 0) params.set("coverage", "1");
   return api<{ results: Asset[]; nextOffset: number | null; kindCounts?: Record<string, number> }>(
     `/api/search?${params}`,
@@ -913,11 +926,16 @@ export const loadPicks = (list: string, signal?: AbortSignal) =>
     signal,
   );
 
+/** Where a project wants what is added to it, as paths under /Game, from its supplydrop.json. */
+export type ImportSettings = Partial<
+  Record<"packsFolder" | "characterSkeleton" | "characterPostProcess" | "chest", string>
+>;
 /** engine is null when the .uproject file is gone. */
-type Project = {
+export type Project = {
   name: string;
   file: string;
   engine: string | null;
+  settings: ImportSettings;
   /** The notes Generate adds to prompts, once any were saved. */
   brief?: Omit<Brief, "id" | "name">;
 };
@@ -1003,6 +1021,7 @@ export const changeProjects = (
   change:
     | { add: string }
     | { remove: string }
+    | { settings: { project: string } & ImportSettings }
     | { brief: { project: string } & Omit<Brief, "id" | "name" | "revision"> },
 ) => api<Projects>("/api/projects", change);
 

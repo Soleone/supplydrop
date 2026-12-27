@@ -133,6 +133,8 @@ import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AnchoredDialogContent } from "@/components/variants/dialog";
 
+import { AnimationFilter } from "@/AnimationFilter";
+
 const NO_PROJECT = "no-project";
 const NO_GROUPS: ProjectScan["groups"] = [];
 const MANAGE_PROJECTS = "manage-projects";
@@ -147,6 +149,8 @@ const NO_FILTERS = {
   tag: "",
   ids: "",
   labeled: "",
+  withAnimation: "",
+  minAnimations: "",
 };
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 // Below this width the sidebar opens over the results. Matches the lg breakpoint.
@@ -197,6 +201,8 @@ export function App() {
     tag: params.get("tag") ?? "",
     ids: params.get("ids") ?? "",
     labeled: params.get("labeled") ?? "",
+    withAnimation: params.get("withAnimation") ?? "",
+    minAnimations: params.get("minAnimations") ?? "",
   });
   const [view, setView] = useState<"grid" | "list">(localStorage.view === "list" ? "list" : "grid");
   const [autoplay, setAutoplay] = useState(localStorage.autoplay !== "off");
@@ -795,6 +801,9 @@ export function App() {
   const { kindCounts } = page;
   const rigged =
     !SHOWCASE && query.kind !== "" && /^(animation|skeletal-mesh|,)+$/.test(query.kind);
+  const animated =
+    (rigged && query.kind.includes("skeletal-mesh")) ||
+    Boolean(query.withAnimation || query.minAnimations);
   const kindItems = catalog.kinds.map((k) => ({
     value: k,
     label: k,
@@ -829,7 +838,7 @@ export function App() {
     browseAnew();
     setShowPicks(false);
     setShowProject(false);
-    filter({ q: "", pack, kind, packScope: "", tag: "", skeleton: "", ids: "", labeled: "" });
+    filter({ ...NO_FILTERS, in: query.in, composites: query.composites, pack, kind });
     void loadCatalog()
       .then(applyCatalog)
       .catch(() => {});
@@ -1291,49 +1300,64 @@ export function App() {
               />
             </div>
           )}
-          {listing && (page.error || query.skeleton || rigged || query.ids || uncataloged > 0) && (
-            <div className="flex flex-wrap items-center gap-3 px-4 pt-3 text-sm text-muted-foreground">
-              {page.error && <p role="alert">{page.error}</p>}
-              {!query.skeleton && rigged && (
-                <div role="group" aria-label="Skeleton" className="flex items-center gap-1">
-                  <Bone className="size-4" />
-                  {Object.entries(RIGS).map(([skeleton, name]) => (
-                    <Button
-                      key={skeleton}
-                      size="xs"
-                      variant="ghost"
-                      onClick={() => filter({ skeleton })}
-                    >
-                      {name}
-                    </Button>
-                  ))}
-                </div>
-              )}
-              {query.skeleton && (
-                <Badge
-                  variant="secondary"
-                  render={<button type="button" onClick={() => filter({ skeleton: "" })} />}
-                >
-                  <Bone />
-                  On {skeletonName(query.skeleton)}
-                  <X />
-                </Badge>
-              )}
-              {query.ids && (
-                <Badge
-                  variant="secondary"
-                  render={<button type="button" onClick={() => filter({ ids: "" })} />}
-                >
-                  <Bot />
-                  Chosen by the agent
-                  <X />
-                </Badge>
-              )}
-              {uncataloged > 0 && (
-                <p>{uncataloged.toLocaleString()} other project files aren’t in the catalog</p>
-              )}
-            </div>
-          )}
+          {listing &&
+            (page.error ||
+              query.skeleton ||
+              rigged ||
+              animated ||
+              query.ids ||
+              uncataloged > 0) && (
+              <div className="flex flex-wrap items-center gap-3 px-4 pt-3 text-sm text-muted-foreground">
+                {page.error && <p role="alert">{page.error}</p>}
+                {!query.skeleton && rigged && (
+                  <div role="group" aria-label="Skeleton" className="flex items-center gap-1">
+                    <Bone className="size-4" />
+                    {Object.entries(RIGS).map(([skeleton, name]) => (
+                      <Button
+                        key={skeleton}
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => filter({ skeleton })}
+                      >
+                        {name}
+                      </Button>
+                    ))}
+                  </div>
+                )}
+                {query.skeleton && (
+                  <Badge
+                    variant="secondary"
+                    render={<button type="button" onClick={() => filter({ skeleton: "" })} />}
+                  >
+                    <Bone />
+                    On {skeletonName(query.skeleton)}
+                    <X />
+                  </Badge>
+                )}
+                {animated && (
+                  <AnimationFilter
+                    value={{
+                      withAnimation: query.withAnimation,
+                      minAnimations: query.minAnimations,
+                    }}
+                    onChange={filter}
+                  />
+                )}
+                {query.ids && (
+                  <Badge
+                    variant="secondary"
+                    render={<button type="button" onClick={() => filter({ ids: "" })} />}
+                  >
+                    <Bot />
+                    Chosen by the agent
+                    <X />
+                  </Badge>
+                )}
+                {uncataloged > 0 && (
+                  <p>{uncataloged.toLocaleString()} other project files aren’t in the catalog</p>
+                )}
+              </div>
+            )}
           {listing &&
             !welcome &&
             importSummary.connected &&

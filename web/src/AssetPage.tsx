@@ -212,6 +212,7 @@ export function AssetPage({
       Boolean(form.glassy) !== Boolean(current?.glassy) ||
       Boolean(form.opens) !== Boolean(current?.opens) ||
       form.opens?.seam !== current?.opens?.seam ||
+      form.opens?.front !== current?.opens?.front ||
       form.build !== current?.build ||
       (form.heads ?? 1) !== (current?.heads ?? 1) ||
       (draft.kind === "character" &&
@@ -930,48 +931,6 @@ export function AssetPage({
                       </span>
                     </div>
                   )}
-                  {draft.kind === "prop" && (
-                    <label className="flex flex-col gap-1.5 text-sm">
-                      <span className="font-medium">Underside</span>
-                      <Input
-                        maxLength={300}
-                        placeholder="Plain weathered planks"
-                        value={form.underside ?? ""}
-                        onChange={(event) => change({ underside: event.target.value })}
-                      />
-                      <span className="text-xs text-muted-foreground">
-                        The picture doesn't show it. Describe it to have it painted, or leave it
-                        empty.
-                      </span>
-                    </label>
-                  )}
-                  <div className="flex flex-col gap-1.5 text-sm">
-                    <label className="flex items-center justify-between gap-2">
-                      <span className="font-medium">Colors of the picture</span>
-                      <Switch
-                        checked={Boolean(form.match)}
-                        onCheckedChange={(match) => change({ match })}
-                      />
-                    </label>
-                    <p className="text-xs text-muted-foreground">
-                      Mesh models drift to darker and other colors. This corrects them.
-                    </p>
-                  </div>
-                  {draft.kind === "prop" && (
-                    <div className="flex flex-col gap-1.5 text-sm">
-                      <label className="flex items-center justify-between gap-2">
-                        <span className="font-medium">Glass instead of metal</span>
-                        <Switch
-                          checked={Boolean(form.glassy)}
-                          onCheckedChange={(glassy) => change({ glassy })}
-                        />
-                      </label>
-                      <p className="text-xs text-muted-foreground">
-                        For bottles and potions that look like metal. Real metal parts turn to glass
-                        too.
-                      </p>
-                    </div>
-                  )}
                   {draft.kind === "prop" && (form.pivot ?? "stands") === "stands" && (
                     <LidField
                       value={form.opens}
@@ -979,11 +938,66 @@ export function AssetPage({
                       onChange={(opens) => change({ opens })}
                     />
                   )}
-                  <GlowField
-                    value={form.glow}
-                    made={current}
-                    onChange={(glow) => change({ glow })}
-                  />
+                  <details className="text-sm">
+                    <summary className="cursor-pointer font-medium">
+                      Fix the look
+                      {lookFixes(form).length > 0 && (
+                        <span className="font-normal text-muted-foreground">
+                          {" "}
+                          · {lookFixes(form).join(", ")}
+                        </span>
+                      )}
+                    </summary>
+                    <div className="mt-3 flex flex-col gap-4">
+                      {draft.kind === "prop" && (
+                        <label className="flex flex-col gap-1.5 text-sm">
+                          <span className="font-medium">Underside</span>
+                          <Input
+                            maxLength={300}
+                            placeholder="Plain weathered planks"
+                            value={form.underside ?? ""}
+                            onChange={(event) => change({ underside: event.target.value })}
+                          />
+                          <span className="text-xs text-muted-foreground">
+                            The picture doesn't show it. Describe it to have it painted, or leave it
+                            empty.
+                          </span>
+                        </label>
+                      )}
+                      <div className="flex flex-col gap-1.5 text-sm">
+                        <label className="flex items-center justify-between gap-2">
+                          <span className="font-medium">Colors of the picture</span>
+                          <Switch
+                            checked={Boolean(form.match)}
+                            onCheckedChange={(match) => change({ match })}
+                          />
+                        </label>
+                        <p className="text-xs text-muted-foreground">
+                          Mesh models drift to darker and other colors. This corrects them.
+                        </p>
+                      </div>
+                      {draft.kind === "prop" && (
+                        <div className="flex flex-col gap-1.5 text-sm">
+                          <label className="flex items-center justify-between gap-2">
+                            <span className="font-medium">Glass instead of metal</span>
+                            <Switch
+                              checked={Boolean(form.glassy)}
+                              onCheckedChange={(glassy) => change({ glassy })}
+                            />
+                          </label>
+                          <p className="text-xs text-muted-foreground">
+                            For bottles and potions that look like metal. Real metal parts turn to
+                            glass too.
+                          </p>
+                        </div>
+                      )}
+                      <GlowField
+                        value={form.glow}
+                        made={current}
+                        onChange={(glow) => change({ glow })}
+                      />
+                    </div>
+                  </details>
                   <div className="flex flex-col gap-2">
                     <Button
                       variant={outdated ? "default" : "outline"}
@@ -1032,6 +1046,12 @@ export function AssetPage({
     </div>
   );
 }
+
+/** What is changed about how a game mesh looks, for when its settings are folded away. */
+const lookFixes = ({ underside, match, glassy, glow }: Draft["settings"]) =>
+  [underside && "underside", !match && "own colors", glassy && "glass", glow && "glow"].filter(
+    (fix) => typeof fix === "string",
+  );
 
 function PictureRequest({
   label,

@@ -15,6 +15,7 @@ import {
   type ModelAction,
   type ModelFiles,
   changeModel,
+  checkModelFiles,
   loadModelFiles,
   pickFolder,
 } from "@/api";
@@ -312,6 +313,25 @@ function ModelFolder({
   const [folder, setFolder] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   const [pickerFailed, setPickerFailed] = useState(false);
+  const [check, setCheck] = useState<{ checking?: true; problems?: string[] }>({});
+  async function checkFiles() {
+    setCheck({ checking: true });
+    try {
+      const { brokenLinks, lxssSymlinksOnWindowsDrive } = await checkModelFiles();
+      setCheck({
+        problems: [
+          ...brokenLinks.map(
+            ({ model, target }) => `${model}: ${target} is gone. Install it again.`,
+          ),
+          ...lxssSymlinksOnWindowsDrive.map(
+            ({ model, path }) => `${model}: Windows can't read some links in ${path}.`,
+          ),
+        ],
+      });
+    } catch (problem) {
+      setCheck({ problems: [(problem as Error).message] });
+    }
+  }
   async function chooseFolder() {
     setPicking(true);
     setPickerFailed(false);
@@ -334,6 +354,22 @@ function ModelFolder({
           <p className="text-muted-foreground tabular-nums">
             {gigabytes(used)} of models, {gigabytes(files.free)} free here
           </p>
+          <details>
+            <summary className="cursor-pointer text-muted-foreground">
+              If a model doesn’t load
+            </summary>
+            <div className="mt-2 flex flex-col items-start gap-2">
+              <Button variant="outline" size="sm" disabled={check.checking} onClick={checkFiles}>
+                {check.checking ? "Checking…" : "Check the files"}
+              </Button>
+              <div role="status">
+                {check.problems?.length === 0 && <p>Every link to a file works.</p>}
+                {check.problems?.map((problem) => (
+                  <Problem key={problem}>{problem}</Problem>
+                ))}
+              </div>
+            </div>
+          </details>
         </div>
         {move.progress ? (
           <Button variant="outline" size="sm" onClick={() => act("cancel", "move")}>

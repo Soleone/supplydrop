@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { AnchoredDialogContent } from "@/components/variants/dialog";
 import { FilterSelect } from "@/FilterSelect";
+import { ProjectSettings } from "@/ProjectSettings";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 
@@ -38,7 +39,7 @@ export function ProjectsDialog({
   const [path, setPath] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const change = async (what: { add: string } | { remove: string }) => {
+  const change = async (what: Parameters<typeof changeProjects>[0]) => {
     if (pending) return;
     setPending(true);
     try {
@@ -69,24 +70,36 @@ export function ProjectsDialog({
         </DialogHeader>
         <ul className="flex flex-col gap-2">
           {projects.projects.map((project) => (
-            <li key={project.name} className="flex items-center gap-2">
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="font-medium">
-                  {project.name}
-                  <span className="font-normal text-muted-foreground">
-                    {" "}
-                    · {project.engine === null ? "file not found" : `Unreal ${project.engine}`}
+            <li key={project.name} className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-medium">
+                    {project.name}
+                    <span className="font-normal text-muted-foreground">
+                      {" "}
+                      · {project.engine === null ? "file not found" : `Unreal ${project.engine}`}
+                    </span>
                   </span>
-                </span>
-                <span className="text-xs break-all text-muted-foreground">{project.file}</span>
+                  <span className="text-xs break-all text-muted-foreground">{project.file}</span>
+                </div>
+                <Button
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={() => void change({ remove: project.name })}
+                >
+                  Remove
+                </Button>
               </div>
-              <Button
-                variant="ghost"
-                disabled={pending}
-                onClick={() => void change({ remove: project.name })}
-              >
-                Remove
-              </Button>
+              {project.engine !== null && (
+                <ProjectSettings
+                  key={JSON.stringify(project.settings)}
+                  project={project}
+                  disabled={pending}
+                  onSave={(settings) =>
+                    void change({ settings: { project: project.name, ...settings } })
+                  }
+                />
+              )}
             </li>
           ))}
         </ul>

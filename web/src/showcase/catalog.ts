@@ -271,7 +271,7 @@ export function createShowcase(
     if (route === "/api/drafts") return replay.snapshot();
     if (route === "/api/projects")
       return {
-        projects: [{ name: project.name, file: "", engine: null }],
+        projects: [{ name: project.name, file: "", engine: null, settings: {} }],
         canApply: false,
       } satisfies Projects;
     if (route === "/api/projects/scan") return { scan };
