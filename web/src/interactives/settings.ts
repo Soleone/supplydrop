@@ -15,11 +15,15 @@ export type Setting = {
   when?: string;
   /** Its choices are the names of the presets. */
   fromPresets?: boolean;
+  /** The mesh settings beside it whose own material this one replaces, with commas between them. */
+  covers?: string;
 } & (
   | { type: "switch"; value: boolean }
   | { type: "number" | "integer"; value: number }
   | { type: "name"; value: string }
   | { type: "choice"; value: string; options: { value: string; label: string }[] }
+  /** Linear, as Unreal has it. */
+  | { type: "color"; value: [number, number, number] }
   | { type: "vector" | "rotator"; value: [number, number, number] }
   | { type: "mesh" | "asset"; value: string }
   | { type: "group"; settings: Setting[] }
@@ -41,7 +45,7 @@ export type Interactive = {
 export const interactiveOf = (asset: Asset) =>
   (asset.metadata as { interactive?: Interactive }).interactive ?? null;
 
-/** Numbers, switches, names and vectors by the setting's path, such as "Motion.Turns" or "Kit.vine.SegmentLength". */
+/** Numbers, switches, names, colors and vectors by the setting's path, such as "Motion.Turns" or "Kit.vine.SegmentLength". */
 export type Value = boolean | number | string | [number, number, number];
 export type Values = Record<string, Value>;
 
@@ -83,6 +87,17 @@ export function meshSlots(thing: Interactive, values: Values): MeshSlot[] {
       .filter(({ preset }) => !preset || preset === using)
       .map(({ path, setting: { label, help } }) => ({ path, label, help })),
   ];
+}
+
+/** The material that takes the place of a mesh's own, if one is set. */
+export function coverOf(thing: Interactive, values: Values, slot: string) {
+  const name = slot.split(".").at(-1)!;
+  const cover = placedSettings(thing.settings).find(
+    ({ path, setting }) =>
+      setting.covers?.split(",").includes(name) &&
+      path.slice(0, -setting.name.length) === slot.slice(0, -name.length),
+  );
+  return cover && String(values[cover.path]);
 }
 
 export const presetNames = (thing: Interactive) =>

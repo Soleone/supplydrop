@@ -25,15 +25,41 @@ def gap(v, f, head):
                 continue
             same = [h for h in holes if any(k == i - 1 and a <= run[-1] and b >= run[0] for k, a, b in h)]
             holes = [h for h in holes if h not in same] + [sum(same, []) + [(i, run[0], run[-1])]]
-    holes = [h for h in holes if ys[min(h)[0]] < nose + 0.5 * L]
+    # what is far taller than it is long lies below a horn, and what has no thin jaw below it lies between the chin and the chest
+    def thick(h):
+        front = sorted(h)[:max(len(h) // 3, 1)]
+        return np.median([a - 1 - max(np.flatnonzero(air[i, :a]), default=-1) for i, a, _ in front]) * cell
+    gaps = holes
+    holes = [h for h in holes if thick(h) < 0.28 * L and ys[min(h)[0]] < nose + 0.6 * L and max(b - a for _, a, b in h) * cell < max(0.9 * L, 1.25 * len({k for k, _, _ in h}) * cell)]
     if not holes:
         return np.zeros((0, 3)), L
     area = lambda h: sum(b - a + 1 for _, a, b in h)
-    places = lambda h: {k for k, _, _ in h}
+    def wide(y, z):
+        left, right = (skin.ray_cast(Vector((k * far, y, z)), Vector((-k, 0, 0)))[0] for k in (-1, 1))
+        return right[0] - left[0] if left and right else 0
+    def jaw_between(high, low):
+        # a tongue is thinner than a jaw, or much narrower than the snout above it
+        flesh = [(a - b - 1, wide(ys[i], zs[(a + b) // 2]), wide(ys[i], zs[min(top + 3, len(zs) - 1)])) for i, a, top in high for k, _, b in low if i == k and b < a]
+        if not flesh:
+            return False
+        thick, own, snout = np.median(flesh, 0)
+        return thick * cell > 0.15 * L and own > 0.5 * snout
     mouth = max(holes, key=area)
-    # a tongue leaves air above and below it
-    cells = sum((h for h in holes if len(places(h) & places(mouth)) > 0.4 * len(places(mouth))), [])
-    return np.array([(ys[i], zs[min(a for k, a, _ in cells if k == i)], zs[max(b for k, _, b in cells if k == i)] + cell) for i in sorted(places(mouth))]), L
+    # through a whole jaw below the mouth there may be a larger gap, down to the chest
+    for h in holes:
+        if area(h) > 0.25 * area(mouth) and jaw_between(h, mouth):
+            mouth = h
+    places = {i for i, _, _ in mouth}
+    # a tongue leaves air above and below it, sometimes only below its tip
+    around = [h for h in gaps if len({i for i, _, _ in h} & places) > 0.25 * len(places) and not jaw_between(h, mouth) and not jaw_between(mouth, h)]
+    # it may reach further than the jaw, whose lip is below the lowest
+    beside = {i: min(a for k, a, _ in mouth if k == i) for i in places}
+    under = min(around, key=lambda h: np.median([a - beside[i] for i, a, _ in h if i in beside]))
+    tip = min(under)[0]
+    places, cells = {i for i in places if i >= tip}, sum(around, [])
+    # behind that gap one only sees down to the tongue
+    lip = {i for i, _, _ in under} if under is not mouth else places
+    return np.array([(ys[i], zs[min(a for k, a, _ in cells if k == i)] if i in lip else np.nan, zs[max(b for k, _, b in cells if k == i)] + cell) for i in sorted(places)]), L
 
 def jaws(v, f, head):
     """hinge, jaw share per vertex and the skin with the mouth shut. None if it is not open."""
@@ -43,10 +69,12 @@ def jaws(v, f, head):
     y, low, high = hole.T
     # between the teeth one sees down to the lips
     near = [abs(y - at) < 0.08 * np.ptp(y) for at in y]
-    low, high = np.array([low[k].min() for k in near]), np.array([high[k].max() for k in near])
+    seen = np.isfinite(low)
+    low, high = np.array([np.nanmin(low[k]) if seen[k].any() else np.nan for k in near]), np.array([high[k].max() for k in near])
     # both lips as straight lines that meet at the hinge
     k = slice(len(y) // 5, None)
-    a, b = np.polyfit(y[k], low[k], 1), np.polyfit(y[k], high[k], 1)
+    at = np.isfinite(low[k])
+    a, b = np.polyfit(y[k][at], low[k][at], 1), np.polyfit(y[k], high[k], 1)
     long = np.ptp(y)
     if a[0] - b[0] < 0.17:
         return None
@@ -58,12 +86,34 @@ def jaws(v, f, head):
     way, down = np.array([-np.cos(middle), -np.sin(middle)]), np.array([np.sin(middle), -np.cos(middle)])
     ahead, below = (v[:, 1:] - hinge[1:]) @ way, (v[:, 1:] - hinge[1:]) @ down
     angle = np.degrees(np.arctan2(below, ahead))
+    # fur beside the mouth can hide most of it
+    long = max(long, 0.85 * np.percentile(ahead[(angle > 0) & (angle < np.degrees(under - over)) & (ahead < 4 * long)], 98))
     jaw = (angle > 0) * step((165 - angle) / 75) * step(1 + ahead / (0.6 * long))
-    # what hangs further down than a chin is the neck, or an arm
     drop = np.tan((under - over) / 2)
-    chin = below[(angle > 0) & (ahead > 0.2 * long) & (ahead < 0.4 * long) & (below < (1 + drop) * long)]
-    deep = 2.2 * (np.percentile(chin, 98) - 0.3 * long * drop) + 0.1 * long
-    jaw *= np.where(ahead > 0.2 * long, below < (1.2 + drop) * long, step((deep - below) / (0.5 * deep)))
+    # a mane or a ruff beside it stays where it is
+    snout = v[(angle < 0) & (ahead > 0.4 * long) & (ahead < long) & (below > -max(0.6, 1.2 * drop) * long)]
+    # a head can be held to one side
+    slices = [snout[abs(snout[:, 1] - y) < 0.05 * long] for y in np.linspace(*np.percentile(snout[:, 1], [5, 95]), 8)]
+    turn = np.polyfit(*np.array([(x[:, 1].mean(), (x[:, 0].min() + x[:, 0].max()) / 2) for x in slices if len(x) > 5]).T, 1)
+    aside = v[:, 0] - np.polyval(turn, v[:, 1])
+    wide = np.percentile(abs(snout[:, 0] - np.polyval(turn, snout[:, 1])), 98)
+    jaw *= step((2.2 * wide - abs(aside)) / (0.8 * wide))
+    # what hangs further down than a chin is the neck, or an arm
+    at, low = underside(v, f, hinge, way, down, long, drop, wide, turn)
+    if not (at < 0.6 * long).any():
+        return None
+    under_it = np.interp(ahead, at, low) + drop * np.maximum(ahead - at[-1], 0) + (0.15 + 0.3 * drop) * long
+    deep = 2.2 * np.median((low - at * drop)[at < 0.6 * long]) + 0.1 * long
+    chin = step((under_it - below) / (0.1 * long))
+    # but a beard hangs from it, and ends in the air
+    under_chin = f[((ahead > 0.35 * long) & (angle > 0))[f].all(1) & (chin[f] < 1).any(1)]
+    part = pieces(v, under_chin) if len(under_chin) else np.zeros(0, int)
+    beard = np.zeros(len(v), bool)
+    for k in set(part.tolist()):
+        i = np.unique(under_chin[part == k])
+        beard[i] = chin[i].max() > 0 and below[i].max() < 2 * long
+    chin[beard] = np.maximum(chin[beard], step((ahead[beard] / long - 0.35) / 0.15))
+    jaw *= np.where(ahead > 0.2 * long, chin, step((deep - below) / (0.5 * deep)))
     # a long tooth reaches over the middle, but goes with the jaw it grows on
     _, spot = np.unique(v.round(5), axis=0, return_inverse=True)
     spot = spot.ravel()
@@ -96,23 +146,70 @@ def jaws(v, f, head):
     parts = pieces(v, g) if len(g) else np.zeros(0, int)
     for part in set(parts.tolist()):
         i = np.unique(g[parts == part])
-        if np.ptp(ahead[i]) > 0.35 * long and abs(v[i, 0]).min() < 0.05 * long:
+        if np.ptp(ahead[i]) > 0.35 * long and abs(aside[i]).min() < 0.05 * long:
             tongue[i] = True
     if tongue.any():
         share = np.clip(0.5 + angle[tongue].mean() / (2 * open_), 0.3, 1)
         jaw[tongue] = share * step(0.3 + ahead[tongue] / (0.4 * long))
     # turned up, the lower jaw may reach past the upper lip, which is where the snout is as low as the mouth
     # one that gapes wider than skin can fold stays a little open
-    up = turned(v, jaw, hinge, min(2 * open_, 60))
-    lip = lambda k: up[k & (abs((up[:, 1:] - hinge[1:]) @ [np.sin(over), -np.cos(over)]) < 0.08 * long), 1].min()
-    back = np.clip(lip(jaw < 0.01) - lip(jaw > 0.99) + 0.03 * long, 0, 0.25 * long)
-    print('mouth open', round(2 * open_, 1), 'deg, long', round(long / L, 2), 'pulled back', round(back / long, 2), 'hinge', hinge.round(3))
+    # teeth can hide much of a small opening, and little of a wide one
+    gape = 2 * open_
+    # and the upper teeth have to stay inside the lower jaw
+    teeth = (jaw < 0.01) & (angle < open_) & (ahead > 0.3 * long) & (ahead < at[-1]) & (abs(aside) < wide)
+    room = np.degrees(np.arctan2(np.interp(ahead[teeth], at, low), ahead[teeth])) - angle[teeth]
+    most = np.nanpercentile(np.append(room, 90), 1) - 3
+    shut_by = np.clip(min(lips(v, f, jaw, hinge, way, down, long, wide, turn), most), gape, gape + 15 * step((45 - gape) / 25))
+    up = turned(v, jaw, hinge, min(shut_by, 60))
+    upper, lower = (up[k & (abs((up[:, 1:] - hinge[1:]) @ [np.sin(over), -np.cos(over)]) < 0.08 * long), 1] for k in (jaw < 0.01, jaw > 0.99))
+    back = np.clip(upper.min() - lower.min() + 0.03 * long, 0, 0.25 * long) if len(upper) and len(lower) else 0
+    print('mouth open', round(2 * open_, 1), 'deg, lips', round(shut_by, 1), 'deg, long', round(long / L, 2), 'pulled back', round(back / long, 2), 'hinge', hinge.round(3))
     shut = up + jaw[:, None] * [0, back, 0]
     if tongue.any():
         # and stays behind the lips
         out = shut[jaw > 0.99, 1].min() + 0.15 * long - shut[tongue, 1].min()
         shut[tongue, 1] += max(out, 0) * step(ahead[tongue] / long)
     return dict(hinge=hinge, jaw=jaw, shut=shut)
+
+def underside(v, f, hinge, way, down, long, drop, wide, turn):
+    """How far down the lower jaw reaches, from its hinge to its tip."""
+    skin, down = BVHTree.FromPolygons(v.tolist(), f.tolist()), Vector((0, *down))
+    places, chins = [], []
+    for at in np.linspace(0.2, 1, 30) * long:
+        chin = 0
+        for x in (-0.3 * wide, 0, 0.3 * wide):
+            # down from between the jaws, through a tongue, to where the air below the chin begins
+            y, z = hinge[1:] + at * way
+            start = p = Vector((np.polyval(turn, y) + x, y, z))
+            reach = (1 + drop) * long
+            while (hit := skin.ray_cast(p, down, reach))[0]:
+                p, reach = hit[0] + down * (1e-4 * long), 2 * long
+                if hit[1].dot(down) > 0 and (p - start).dot(down) > at * drop:
+                    chin, reach = max(chin, (p - start).dot(down)), 0.18 * long
+        if chin:
+            places.append(at)
+            chins.append(chin)
+    return np.array(places), np.array(chins)
+
+def lips(v, f, jaw, hinge, way, down, long, wide, turn):
+    """How many degrees the lips are apart. Teeth stand behind them, so there the head is narrower than a little further from the mouth."""
+    sides = [BVHTree.FromPolygons(v.tolist(), f[part[f].all(1)].tolist()) for part in (jaw < 0.01, jaw > 0.99)]
+    degrees = np.arange(0, 60)
+    apart = []
+    for at in np.linspace(0.4, 0.95, 24) * long:
+        edges = []
+        for skin, sign in zip(sides, (-1, 1)):
+            reach = []
+            for a in np.radians(sign * degrees):
+                y, z = hinge[1:] + at * (np.cos(a) * way + np.sin(a) * down)
+                hits = [skin.ray_cast(Vector((np.polyval(turn, y) + k * 3 * wide, y, z)), Vector((-k, 0, 0)), 3 * wide)[0] for k in (-1, 1)]
+                reach.append(np.mean([abs(h[0] - np.polyval(turn, y)) for h in hits]) if all(hits) else 0)
+            reach = np.array(reach)
+            further = np.minimum(degrees + round(np.degrees(0.12 * long / at)), degrees[-1])
+            lip = np.flatnonzero((reach > 0) & (reach > 0.85 * reach[further]) & (reach[further] > 0))
+            edges.append(lip[0] if len(lip) else np.nan)
+        apart.append(sum(edges))
+    return np.nanpercentile(apart, 35) if np.isfinite(apart).sum() > 5 else 0
 
 def turned(v, jaw, hinge, degrees):
     """The skin with the lower jaw turned up."""

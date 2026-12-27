@@ -3,7 +3,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
-import { openCatalog, packs, search } from '../src/catalog.js';
+import { Document, NodeIO } from '@gltf-transform/core';
+import sharp from 'sharp';
+import { ingest, openCatalog, packs, scene, search } from '../src/catalog.js';
+import { addProject, projects } from '../src/fetch.js';
+import { planInteractives, usePlugin } from '../src/game-interactives.js';
 import { noteStore, takeInteractives } from '../src/interactives.js';
 
 function setup(t) {
@@ -27,8 +31,11 @@ test('a project shows the interactives of its plugins, and the newest version st
   const { root, db, project, span } = setup(t);
   await takeInteractives(db, root, join(root, 'Empty', 'Empty.uproject'));
   assert.equal(await span(), undefined);
-  // A game has the plugin's repo as a submodule, so the plugin is a folder deeper there.
-  const game = project('Game', 'Plugins/Interactives/Plugins/Interactives', '2026-12-27T10:00:00+00:00', 1000);
+  // A game names the plugin's own folder.
+  project('Shared', 'Plugins/Interactives', '2026-12-27T10:00:00+00:00', 1000);
+  const game = join(root, 'Game', 'Game.uproject');
+  mkdirSync(dirname(game));
+  writeFileSync(game, JSON.stringify({ AdditionalPluginDirectories: ['../Shared/Plugins'] }));
   await takeInteractives(db, root, game);
   assert.equal(await span(), 1000);
   assert.deepEqual(packs(db).map(({ title }) => title), ['Interactives']);
@@ -38,14 +45,21 @@ test('a project shows the interactives of its plugins, and the newest version st
   assert.equal(await span(), 1200);
 });
 
-test('a demo finds its shared Interactives plugin beside the project', async t => {
-  const { root, db, project, span } = setup(t);
-  project('Shared', 'Plugins/Interactives', '2026-12-27T10:00:00+00:00', 950);
-  const file = join(root, 'Shared', 'Project', 'Demo.uproject');
-  mkdirSync(dirname(file));
-  writeFileSync(file, JSON.stringify({ AdditionalPluginDirectories: ['../Plugins'] }));
-  await takeInteractives(db, root, file);
-  assert.equal(await span(), 950);
+test('a mesh with its materials baked in keeps their pictures', async t => {
+  const { root, db } = setup(t);
+  const doc = new Document();
+  const buffer = doc.createBuffer();
+  const position = doc.createAccessor().setType('VEC3').setBuffer(buffer).setArray(new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]));
+  const color = doc.createTexture('color').setMimeType('image/png')
+    .setImage(await sharp({ create: { width: 8, height: 8, channels: 3, background: '#a63' } }).png().toBuffer());
+  const primitive = doc.createPrimitive().setAttribute('POSITION', position).setMaterial(doc.createMaterial('M_Wood').setBaseColorTexture(color));
+  doc.createScene().addChild(doc.createNode().setMesh(doc.createMesh().addPrimitive(primitive)));
+  writeFileSync(join(root, 'door.glb'), await new NodeIO().writeBinary(doc));
+  writeFileSync(join(root, 'catalog.json'), JSON.stringify({ pack: 'Game', assets: [{ path: '/Game/SM_Door.SM_Door', name: 'SM_Door', kind: 'static-mesh',
+    media: [{ role: 'model', file: 'door.glb' }], metadata: { embeddedMaterials: true } }] }));
+  await ingest(db, join(root, 'catalog.json'), root);
+  const glb = readFileSync(join(root, scene(db, 'Game', '/Game/SM_Door.SM_Door', root).model.split('/').at(-1)));
+  assert.equal(JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12))).images.length, 1);
 });
 
 test('a note keeps its settings and picture until it is done', async t => {
@@ -63,4 +77,33 @@ test('a note keeps its settings and picture until it is done', async t => {
   assert.throws(() => notes.done('../../x'), /No note/);
   notes.done(note.id);
   assert.deepEqual(notes.list(), []);
+});
+
+test('what was tried is saved in a game that uses the plugin, with a name of its own', async t => {
+  const { root, db, project } = setup(t);
+  const listed = (name, settings) => {
+    const file = join(root, name, `${name}.uproject`);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, JSON.stringify({ EngineAssociation: '5.9', ...settings }));
+    addProject(db, file);
+    return file;
+  };
+  await assert.rejects(usePlugin(db, (listed('Bare'), 'Bare')), /InteractivesDemo\.uproject/);
+  project('Shared', 'Plugins/Interactives', '2026-12-27T10:00:00+00:00', 1000);
+  writeFileSync(join(root, 'Shared', 'Plugins', 'Interactives', 'Interactives.uplugin'), '{}');
+  const game = listed('Game', { AdditionalPluginDirectories: ['../Shared/Plugins'] });
+  assert.deepEqual(projects(db).map(({ name, interactives }) => [name, interactives]), [['Bare', false], ['Game', true]]);
+  await assert.rejects(usePlugin(db, 'Game'), /has the Interactives plugin already/);
+  await takeInteractives(db, root, game);
+
+  const save = { pack: 'Interactives', path: '/Interactives/BP_Bridge.BP_Bridge', to: '/Game/World/BP_Rope', values: { Span: 1500 } };
+  const plan = (change, name = 'Game') => planInteractives(db, { project: name, interactives: { save: { ...save, ...change } } });
+  assert.deepEqual([plan().blockers, plan().interactives.save.to], [[], '/Game/World/BP_Rope']);
+  assert.throws(() => plan({}, 'Bare'), /Add the Interactives plugin to Bare/);
+  assert.throws(() => plan({ to: undefined }), /name of its own/);
+  assert.throws(() => plan({ to: '/Game/../BP_Rope' }), /Give a place/);
+  assert.throws(() => plan({ path: '/Interactives/BP_None.BP_None' }), /No interactive/);
+  mkdirSync(join(root, 'Game', 'Content', 'World'), { recursive: true });
+  writeFileSync(join(root, 'Game', 'Content', 'World', 'BP_Rope.uasset'), '');
+  assert.throws(() => plan(), /exists already/);
 });

@@ -27,7 +27,10 @@ import {
 
 // What the render page hands the driver (src/render.js), as WebPs (or PNG fallback) with a transparent background:
 // one picture, and for an animation a sheet of poses and how far it moves on the ground in meters. Or why it drew nothing.
-type Rendered = { still: string; poses?: string; travel?: number } | { skipped: string };
+type Rendered =
+  | { still: string; poses?: string; travel?: number }
+  | { skipped: string }
+  | { unknown: true };
 type Target = { pack: string; path: string };
 declare global {
   interface Window {
@@ -69,7 +72,7 @@ export function Render({ pack, path }: Target) {
         if (!current) return;
         const sphere = !found.model && !found.animation;
         if (found.interactive && !behaviors[found.interactive.type])
-          window.rendered = { skipped: "no preview for this type of interactive" };
+          window.rendered = { unknown: true };
         else if (sphere && !found.interactive && plain(found))
           window.rendered = { skipped: "a material without textures" };
         else setScene({ key, data: found });

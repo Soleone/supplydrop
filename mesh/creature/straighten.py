@@ -9,7 +9,7 @@ from fit import surface_points, clusters
 from gate import torn
 LENGTH = 1.5
 # where the skull may end, as shares of the length
-NECK = {'snake': (0.05, 0.13), 'naga': (0.02, 0.05), 'lizard': (0.13, 0.27)}
+NECK = {'snake': (0.09, 0.14), 'naga': (0.02, 0.05), 'lizard': (0.13, 0.27)}
 unit = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
 
 def flood(cells, start):
@@ -72,22 +72,26 @@ def centreline(p, legs):
         detour = d + flood(cells, tip)[inv] * cell
         body &= detour < 1.12 * detour.min()
     p, d = (p[body], d[body])
-    line, wide = ([], [])
+    line, wide, slices = ([], [], [])
     for a in np.arange(0, d.max(), 1.5 * cell):
         q = p[(d >= a) & (d < a + 1.5 * cell)]
         if len(q) < 6:
             continue
+        slices.append(q)
         # legs are clusters of their own; the body goes on from where it was
         l, n = clusters(q[:, :2], 1.5 * cell)
         near = min(range(n), key=lambda i: np.linalg.norm(q[l == i].mean(0) - line[-1]) if line else -(l == i).sum())
         q = q[l == near]
         line.append(q.mean(0))
-        wide.append(np.linalg.norm(q - q.mean(0), axis=1).mean())
+        # as much skin as it has: the two tips of a forked tail are far apart, but thin
+        wide.append(len(q))
     line, wide = (np.array(line), np.array(wide))
     n = len(line)
     # the head is thicker than the tip of the tail
     if not legs and wide[n // 50 + 1:n // 7].mean() < wide[-n // 7:-n // 50 - 1].mean():
-        line = line[::-1]
+        line, slices = line[::-1], slices[::-1]
+    if not legs and sum(any(clusters(q[:, k], 1.5 * cell)[1] > 1 for k in ([0, 1], [0, 2], [1, 2])) for q in slices[-n // 5:]) > 0.05 * n:
+        raise Reject('The tail of this mesh is forked')
     return resample(smooth(line, 3), 121)
 
 def carried(ways):
@@ -237,6 +241,9 @@ def main(src, out, kind):
                 bend = np.stack([np.polyval(np.polyfit(t, c, 5, w=trust), t) for c in line.T], 1)
                 trust = 1 / (1 + (np.linalg.norm((line - bend)[:, :2], axis=1) / (0.01 * whole)) ** 2)
             line = resample(bend, len(line))
+    # the skull is one bone, so it keeps its shape
+    lo, hi = (int(k * 120) for k in NECK[kind])
+    n = (lo + hi) // 2
     for _ in range(0 if flat else 3):
         # move each point to the middle of the slice across it; legs reach out of the slice on both sides
         s, x, z, whole = along(p, line, False, left)
@@ -249,7 +256,8 @@ def main(src, out, kind):
         up = np.cross(side, w)
         for i, k in enumerate(near):
             k = k & (np.hypot(x, z) < 2.2 * r[i])
-            if k.sum() > 8:
+            # the middle of a slice through an open mouth can be in either jaw
+            if i > n and k.sum() > 8:
                 line[i] += 0.7 * (np.percentile(x[k], [3, 97]).mean() * side[i] + np.percentile(z[k], [3, 97]).mean() * up[i])
         # The train of a skirt pulls the middle aside, a little more each time.
         line = resample(smooth(line, 3 if left is None else 16), len(line))
@@ -258,13 +266,10 @@ def main(src, out, kind):
         waist = human['at']
         below = line[np.linalg.norm(line - waist, axis=1) > 0.14]
         line = resample(smooth(np.r_[waist + np.outer(np.linspace(0, 0.1, 9), [0, 0, -1.0]), resample(below, 111)], 2), len(line))
-    # the skull is one bone, so it keeps its shape
-    lo, hi = (int(k * 120) for k in NECK[kind])
-    n = (lo + hi) // 2
     c = line[1:n + 1].mean(0)
     w = np.linalg.svd(line[1:n + 1] - c)[2][0]
     line[:n + 1] = c + ((line[:n + 1] - c) @ w)[:, None] * w
-    line = resample(line, len(line))
+    line = resample(smooth(line, 1 if flat else 4), len(line))
     raised = (line[0, 2] - line[:, 2].min()) / np.linalg.norm(np.diff(line, axis=0), axis=1).sum()
     s, x, z, whole = along(v, line, flat, left)
     k = LENGTH / np.ptp(s)
@@ -275,12 +280,18 @@ def main(src, out, kind):
     near = [p[abs(p[:, 1] - a) < 0.015 * LENGTH] for a in u]
     fill = lambda x: np.interp(u, u[np.isfinite(x)], x[np.isfinite(x)])
     if flat:
+        # one that was built tilted gets all its feet on the ground
+        front, hind = (p[(p[:, 1] > a * LENGTH) & (p[:, 1] < b * LENGTH)] for a, b in ((0.13, 0.42), (0.42, 0.75)))
+        (_, y0, z0), (_, y1, z1) = (q[q[:, 2].argmin()] for q in (front, hind))
+        if abs(z1 - z0) > 0.02:
+            v[:, 2] -= (z1 - z0) / (y1 - y0) * (v[:, 1] - y0)
         v[:, 2] -= v[:, 2].min()
         floor = np.zeros(61)
     else:
         # a snake lies on its belly all the way
         floor = fill(np.array([np.percentile(q[:, 2], 0.5) if len(q) > 8 else np.nan for q in near]))
         floor = smooth(floor[:, None], 2)[:, 0]
+        floor[:n // 2] = floor[n // 2]
         v[:, 2] -= np.interp(v[:, 1], u, floor)
         v[:, 2] -= min(np.percentile(v[:, 2], 0.05), 0)
     p = surface_points(v, f, 60000)
@@ -297,6 +308,8 @@ def main(src, out, kind):
         # Legs join the trunk above the lower flanks, so where it is much wider than those, that is legs. The trunk's width lies between the slices around them.
         flank = fill(np.array([np.percentile(x, 25) if len(x := abs(q[abs(q[:, 2] - a - 0.25 * h) < 0.1 * h, 0])) > 8 else np.nan for q, a, h in zip(near, low, high - low)]))
         leg = half > np.maximum(1.5 * flank, 0.04 * LENGTH)
+        # and where the belly drops for a moment, that is a foot under it
+        leg |= [z < 0.6 * min(low[max(i - 8, 0):i + 1].max(), low[i:i + 9].max()) for i, z in enumerate(low)]
         leg = np.convolve(leg, [1, 1, 1], 'same') > 0
         first = np.flatnonzero(leg & (u > 0.1 * LENGTH))
         neck = int(np.clip(first[0] - 1, lo, hi)) if len(first) else hi

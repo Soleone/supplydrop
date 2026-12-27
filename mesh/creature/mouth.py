@@ -1,5 +1,5 @@
-"""Cut a mouth into a closed muzzle: split the skin along the mouth line and line both halves, so a jaw bone can open it.
-blender -b -P mouth.py -- folder fangs|snout|flat|beak [open]. open: it was drawn with an open mouth. snout: fangs in a long head on a neck that comes from below. Writes mouth.blend and mouth.npz (v, f, the closed mesh, jaw share per vertex, hinge)."""
+"""Shut the mouth of an animal that was drawn with it open, or cut one into a closed muzzle: split the skin along the mouth line and line both halves, so a jaw bone can open it.
+blender -b -P mouth.py -- folder fangs|snout|flat|beak. snout: fangs in a long head on a neck that comes from below. Writes mouth.blend and mouth.npz (v, f, the closed mesh, jaw share per vertex, hinge)."""
 import bpy, bmesh, sys, numpy as np
 from pathlib import Path
 from mathutils import Vector
@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from fit import fit, pieces, surface_points
 from shut import jaws
 from weights import step
-out, kind, *drawn = sys.argv[sys.argv.index('--') + 1:]
+out, kind = sys.argv[sys.argv.index('--') + 1:]
 bpy.ops.wm.open_mainfile(filepath=out + '/shape.blend')
 m = np.load(out + '/shape.npz')
 v, f = (m['v'].astype(float), m['f'])
@@ -28,7 +28,7 @@ else:
     H = info['height']
 
 # one that was drawn with its mouth open has real lips and teeth and needs no cut
-mouth = drawn == ['open'] and jaws(v, f, head)
+mouth = jaws(v, f, head)
 if mouth:
     me = bpy.data.objects['Creature'].data
     me.vertices.foreach_set('co', mouth['shut'].ravel())

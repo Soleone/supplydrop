@@ -3,7 +3,8 @@ import { OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { type ReactNode, Suspense, useMemo, useRef, useState } from "react";
 import type { WebGLRenderer } from "three";
-import type { Asset } from "@/api";
+import { type Asset, SHOWCASE } from "@/api";
+import { InteractiveSave } from "@/InteractiveSave";
 import { InteractiveNotes } from "@/InteractiveNotes";
 import { InteractiveSettings } from "@/InteractiveSettings";
 import snareExample from "@/interactives/snare.json";
@@ -52,18 +53,12 @@ function Playing({
   // From the side and a little above, to see it open and what falls through.
   const direction = useRef<ViewDirection | null>(snare ? [0.32, 0.38, 1] : [0.75, 0.6, 1]);
   const renderer = useRef<WebGLRenderer>(null);
-  const known = Boolean(behaviors[thing.type]);
+  const kind = behaviors[thing.type];
+  const known = Boolean(kind);
   const changed = useMemo(() => changedValues(thing, values), [thing, values]);
   const meshes = meshSlots(thing, values)
     .map(({ path }) => values[path])
     .join("|");
-  const solid = ["MovingPart", "HangingBridge"].includes(thing.type);
-  const verb = {
-    TentacleSnare: "Attack now",
-    MovingPart: "Open or close",
-    HangingBridge: "Shake",
-    HangingStrand: "Push",
-  }[thing.type];
   return (
     <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="flex min-w-0 flex-col gap-3 self-start md:sticky md:top-0">
@@ -127,16 +122,16 @@ function Playing({
         </div>
         {known ? (
           <div className="flex flex-wrap items-center gap-2">
-            {verb && (
+            {kind.verb && (
               <Button
-                size="sm"
                 disabled={snare && phase !== "Tracking"}
+                size="sm"
                 onClick={() => controls.current?.act()}
               >
-                {verb}
+                {kind.verb}
               </Button>
             )}
-            {["HangingBridge", "HangingStrand", "TentacleSnare"].includes(thing.type) && (
+            {kind.walk && (
               <Button
                 size="sm"
                 variant={walker ? "secondary" : "outline"}
@@ -148,7 +143,7 @@ function Playing({
               </Button>
             )}
             {snare && <span className="text-xs text-muted-foreground">{phase}</span>}
-            {solid && (
+            {kind.balls && (
               <>
                 <Button size="sm" variant="outline" onClick={() => controls.current?.dropBall()}>
                   <CircleDot />
@@ -190,6 +185,7 @@ function Playing({
         <InteractiveSettings thing={thing} values={values} changed={changed} onChange={setValues} />
         {asset && (
           <>
+            {!SHOWCASE && <InteractiveSave asset={asset} thing={thing} changed={changed} />}
             <InteractiveNotes
               asset={asset}
               changed={changed}

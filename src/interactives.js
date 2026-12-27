@@ -1,20 +1,29 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { nativePath } from './windows.js';
 import { ingest } from './catalog.js';
+import { nativePath } from './windows.js';
 
-// The Interactives plugin of a project writes down its interactives, with their settings and meshes, each time one changes
-// (Tools/export_preview.py in its repo). A game has the plugin's repo as a submodule, one folder deeper.
-export function interactiveCatalogs(project) {
+export const plugin = 'Interactives';
+
+// Where Unreal looks for a project's plugins. A game names the plugin's own folder instead of having a copy of it.
+function pluginFolders(project) {
   const root = dirname(project);
-  const shared = existsSync(project) ? JSON.parse(readFileSync(project, 'utf8')).AdditionalPluginDirectories ?? [] : [];
-  const folders = [join(root, 'Plugins'), ...shared.map(folder => resolve(root, nativePath(folder)))];
-  return folders.flatMap(cwd => globSync(['*/Preview/catalog.json', '*/Plugins/*/Preview/catalog.json'], { cwd })
-    .map(file => join(cwd, file)));
+  const elsewhere = existsSync(project) ? JSON.parse(readFileSync(project, 'utf8')).AdditionalPluginDirectories ?? [] : [];
+  return [join(root, 'Plugins'), ...elsewhere.map(folder => resolve(root, nativePath(folder)))];
 }
 
-// Takes in what a project's plugins have to show. Two games can have different versions of a plugin: the newest stays.
+export const pluginFolder = project => pluginFolders(project).find(folder => existsSync(join(folder, plugin, `${plugin}.uplugin`)));
+
+// Where Supplydrop has Unreal write down a game's own interactives (game-interactives.js).
+export const gameExport = project => join(dirname(project), 'Saved', 'Supplydrop', plugin, 'catalog.json');
+
+// A plugin writes down its interactives, with their settings and meshes, each time one changes (Tools/export_preview.py in
+// its repo).
+export const interactiveCatalogs = project => [...pluginFolders(project).flatMap(folder =>
+  globSync('*/Preview/catalog.json', { cwd: folder }).map(file => join(folder, file))), gameExport(project)].filter(file => existsSync(file));
+
+// Takes in what a project and its plugins have to show. Two games can have different versions of a plugin: the newest stays.
 export async function takeInteractives(db, previewDir, project) {
   for (const file of interactiveCatalogs(project)) {
     const { pack, assets } = JSON.parse(readFileSync(file, 'utf8'));
@@ -22,6 +31,13 @@ export async function takeInteractives(db, previewDir, project) {
     const { known } = db.prepare("SELECT max(source ->> '$.exportedAt') AS known FROM assets WHERE pack = ? AND kind = 'interactive'").get(pack);
     if (!known || newest > known) await ingest(db, file, previewDir);
   }
+}
+
+// Draws the interactives that have no picture of how they are now, which only the browser can.
+export async function drawInteractives(db, previewDir, signal) {
+  const { renderAssets } = await import('./render.js');
+  const ids = db.prepare("SELECT id FROM assets WHERE kind = 'interactive'").all().map(({ id }) => id);
+  return renderAssets(db, previewDir, { ids, signal, executablePath: process.env.SUPPLYDROP_CHROME });
 }
 
 const text = value => typeof value === 'string' && value.trim() !== '';

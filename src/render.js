@@ -102,6 +102,11 @@ export async function renderAssets(db, previewDir, { pack, limit, ids, executabl
       renderer ??= await openRenderer(`http://127.0.0.1:${server.address().port}`, executablePath);
       try {
         const shot = await renderer.render(asset);
+        // A new type of interactive is listed without a picture until the browser has a preview of it.
+        if (shot.unknown) {
+          done.skipped++;
+          continue;
+        }
         if (shot.skipped) throw new Error(shot.skipped);
         const entry = async (role, shotImage) => {
           const bytes = shotImage.webp ? shotImage.bytes : await sharp(shotImage.bytes).webp({ quality: 90 }).toBuffer();

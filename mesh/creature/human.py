@@ -303,7 +303,7 @@ class Human:
         if 'Jaw' in b:
             # a muzzle hangs lower than the skull it belongs to
             skull = w['trunk'][3]
-            ahead = step((skull[1] - was[:, 1] - 0.09) / 0.05) * (was[:, 2] >= was[jaw > 0.9, 2].min()) * human
+            ahead = step((skull[1] - was[:, 1] - 0.09) / 0.05) * step(1 + (was[:, 2] - was[jaw > 0.9, 2].min()) / 0.08) * human
             for name, much in (('Head', ahead), ('Jaw', jaw)):
                 W *= 1 - much[:, None]
                 W[:, b[name]] += much

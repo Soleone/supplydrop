@@ -42,7 +42,7 @@ The target follows an authored lift. The spring response affects the arm only. T
 
 ## Try a live snare
 
-Open **Generate → Creature → Tentacles → Live snare** to try the built-in example without a project. It resets when closed. For the catalog version, scan **InteractivesDemo.uproject** or a project using the shared Interactives plugin and find **BP_TentacleSnare** under **Kinds → Interactive**. Use **Target room** for choreographing multiple arms and baking GLBs.
+Open **Generate → Creature → Tentacles → Live snare** to try the built-in example without a project. It resets when closed. For the catalog version, scan **InteractivesDemo.uproject** or a project using the shared Interactives plugin and find **BP_TentacleSnare** under **Kinds → Interactive**. Tune it there and choose **Use it in a game** to save a child Blueprint in a project with the plugin enabled. The shared original stays unchanged. Use **Target room** for choreographing multiple arms and baking GLBs.
 
 The snare starts deployed. Try **Move target**, then **Attack now**. Stop the target for an inspection. Choose Grab for one to three turns, Spike for a needle or flared lance, Axe for a weighted swing or Barbs for five teeth. **Delay** counts seconds of tracking between attacks. Set it to zero to cue every attack yourself. The browser uses the Target room skin and a player-sized capsule, without level collision or restraint.
 

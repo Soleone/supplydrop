@@ -593,7 +593,7 @@ test('browse.adding: plans dependency closures and streams page and CLI fetches'
   const project = join(f.dir, 'Game', 'Game.uproject');
   mkdirSync(join(f.dir, 'Game', 'Content', 'Props'), { recursive: true });
   writeFileSync(project, JSON.stringify({ EngineAssociation: '5.9' }));
-  assert.deepEqual((await f.cli('projects', 'add', join(f.dir, 'Game'))).projects, [{ name: 'Game', file: project, engine: '5.9', settings: {} }]);
+  assert.deepEqual((await f.cli('projects', 'add', join(f.dir, 'Game'))).projects, [{ name: 'Game', file: project, engine: '5.9', settings: {}, interactives: false }]);
   await assert.rejects(f.cli('projects', 'add', join(f.dir, 'Nowhere.uproject')), /No Unreal project/);
   const plan = (...args) => f.cli('fetch', '--project', 'Game', '--pack', 'Ruins', '--path', ...args);
 

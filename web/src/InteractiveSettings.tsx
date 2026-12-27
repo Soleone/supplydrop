@@ -1,4 +1,5 @@
 import { RotateCcw } from "lucide-react";
+import { Color } from "three";
 import { FilterSelect } from "@/FilterSelect";
 import { unseen } from "@/interactives/behaviors";
 import {
@@ -155,21 +156,6 @@ function SettingField({
       <RotateCcw />
     </IconButton>
   );
-  if (setting.type === "choice")
-    return (
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex min-h-6 items-center gap-1">
-          {name}
-          {back}
-        </span>
-        <FilterSelect
-          label={label}
-          items={setting.options}
-          value={String(value)}
-          onChange={onChange}
-        />
-      </div>
-    );
   if (setting.type === "switch")
     return (
       <div className="flex items-center justify-between gap-2">
@@ -210,6 +196,34 @@ function SettingField({
       </div>
     );
   }
+  if (setting.type === "choice" || setting.type === "color")
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-h-6 items-center gap-1">
+          {name}
+          {back}
+        </span>
+        {setting.type === "choice" ? (
+          <FilterSelect
+            label={label}
+            items={setting.options}
+            value={value as string}
+            onChange={onChange}
+          />
+        ) : (
+          <input
+            type="color"
+            aria-label={label}
+            className="h-7 w-12 cursor-pointer rounded-md border bg-transparent disabled:opacity-50"
+            disabled={disabled}
+            value={`#${new Color(...(value as [number, number, number])).getHexString()}`}
+            onChange={({ target }) =>
+              onChange(new Color(target.value).toArray() as [number, number, number])
+            }
+          />
+        )}
+      </div>
+    );
   if (setting.type !== "number" && setting.type !== "integer") return null;
   const number = value as number;
   const min = setting.sliderMin ?? setting.min ?? 0;

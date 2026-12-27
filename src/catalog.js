@@ -272,7 +272,7 @@ async function convertAll(previewDir, jobs, onProgress) {
   let converted = 0;
   const worker = async () => {
     for (let job; (job = queue.shift());) {
-      const { extension, bytes } = await convertMedia(job.role, job.input);
+      const { extension, bytes } = await convertMedia(job.role, job.input, { keepMaterials: job.keepMaterials });
       Object.assign(job.entry, { file: store(previewDir, bytes, extension), bytes: bytes.length });
       converted++;
       onProgress?.('converting media', `${converted} of ${jobs.length} files`);
@@ -310,7 +310,7 @@ export async function ingest(db, file, previewDir, onProgress) {
     });
     previewInputs.push(images);
     const stored = media.map(({ role }) => ({ role }));
-    media.forEach(({ role, file: from }, i) => jobs.push({ role, input: resolve(dirname(file), from), entry: stored[i] }));
+    media.forEach(({ role, file: from }, i) => jobs.push({ role, input: resolve(dirname(file), from), entry: stored[i], keepMaterials: metadata.embeddedMaterials }));
     return { path, name, kind, source: JSON.stringify(metadata), previews: '[]', previewKey: '', media: stored };
   });
   const { previewWebp } = await import('./media.js');

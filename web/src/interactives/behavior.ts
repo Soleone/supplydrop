@@ -27,6 +27,12 @@ export type Behavior = {
   stand?: (at: Vector3) => Vector3;
   /** Simple boxes to stand on or bump into, for what has no mesh of its own that fits. */
   solids?: () => Solid[];
+  /** Where a ball starts to fall, for what isn't best hit from above its middle. */
+  over?: () => Vector3;
+  /** How high the ground is in cm, for what lets things fall through. Else it is right below. */
+  ground?: number;
+  /** Cloth that is made here rather than of a mesh: its corners in cm, the triangles between them, and its color. */
+  cloth?: () => { corners: Vector3[]; triangles: number[]; color: number[] };
 };
 
 export type MakeBehavior = (

@@ -11,7 +11,8 @@ import { addList, addPicks, assetAt, changeTags, characters, coverage, describeF
   setClipCategory, setLabels, setPick, similar, similarClips, tagCounts, usedLabels, workRevision } from './catalog.js';
 import { addFolder, folders, removeFolder } from './folders.js';
 import { addProject, fetchChoices, findProject, planFetch, planPackDownload, projects, removeProject, setInProject, setProjectSettings } from './fetch.js';
-import { noteStore, takeInteractives } from './interactives.js';
+import { drawInteractives, noteStore, takeInteractives } from './interactives.js';
+import { planInteractives, usePlugin } from './game-interactives.js';
 import { groupsOfAsset, projectAssets, projectLabels, scanProject, shownScan } from './project-assets.js';
 import { planRemoval, removeAssets, restoreRemoval } from './project-removal.js';
 import { fetchJobs } from './fetch-jobs.js';
@@ -127,6 +128,7 @@ function listedProject(db, name) {
 }
 
 function fetchPlan(db, previewDir, input) {
+  if (input.interactives) return planInteractives(db, input);
   const target = listedProject(db, input.project);
   return planFetch(db, fetchChoices(db, input, previewDir), target, input.nanite, input.update, {
     keepExisting: input.set !== undefined,
@@ -139,6 +141,7 @@ const scanSummary = ({ revision, ids, uncataloged, groups }) => ({ revision, ass
   groups: groups.map(({ id, label, name, assets, unplaced }) => ({ id, label, name, assets, unplaced })) });
 
 let directing = false;
+let drawing = null;
 
 async function route(db, previewDir, embedder, fetching, adds, importing, selection, sounds, generation, meshes, agent, setup, req, res) {
   const briefs = sounds && briefStore(db, sounds.briefRoot);
@@ -340,6 +343,7 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
   if (url.pathname === '/api/projects') {
     const change = req.method === 'POST' ? await readJson(req) : {};
     const listed = change.add ? addProject(db, change.add) : change.remove ? removeProject(db, change.remove)
+      : change.interactives ? await usePlugin(db, change.interactives)
       : change.settings ? setProjectSettings(db, change.settings)
       : change.brief && briefs ? briefs.saveProject(change.brief) : projects(db);
     return sendJson(res, 200, { projects: listed, canApply: Boolean(fetching) });
@@ -356,6 +360,7 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
   if (req.method === 'POST' && url.pathname === '/api/projects/scan') {
     const project = listedProject(db, (await readJson(req)).project);
     await takeInteractives(db, previewDir, project);
+    drawing ??= drawInteractives(db, previewDir).catch(error => console.error(`No pictures of interactives: ${error.message}`)).finally(() => { drawing = null; });
     return sendJson(res, 200, scanSummary(await scanProject(db, project)));
   }
   if (req.method === 'GET' && url.pathname === '/api/projects/scan') {
@@ -675,7 +680,7 @@ function profileServer(server) {
 // catalog file whose lock keeps it from starting a scratch editor while the import runs one. importing holds the settings
 // the import runs with when started from the page. reopen makes changed settings take effect.
 export function serve(db, previewDir, port, embedder, fetching, importing, soundSettings, reopen) {
-  const adds = fetchJobs(db, fetching);
+  const adds = fetchJobs(db, previewDir, fetching);
   const selection = { current: [] };
   const imports = importing && importJob(db, embedder, importing);
   const sounds = soundSettings && customPacks(db, soundSettings.file, soundSettings.generatedSounds);

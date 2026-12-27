@@ -103,12 +103,12 @@ export function publishUpdate(locations, staged, next) {
   }
 }
 
-async function requireClosed(project) {
+export async function requireClosed(project) {
   const { stdout } = await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
     `$ErrorActionPreference='Stop'; ConvertTo-Json -Compress -InputObject @(Get-CimInstance Win32_Process -Filter "Name LIKE 'UnrealEditor%.exe'" | Select-Object -ExpandProperty CommandLine)`], { timeout: 15000 });
   const name = basename(project).toLowerCase();
   if (JSON.parse(stdout).some(line => !line || !/\.uproject/i.test(line) || line.toLowerCase().includes(name))) {
-    throw new Error(`Close ${basename(project)} and any unidentified Unreal editors before updating`);
+    throw new Error(`Close ${basename(project)} and any unidentified Unreal editors first`);
   }
 }
 

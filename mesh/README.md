@@ -151,11 +151,17 @@ and badgers, or one of its own for everything that isn't an ordinary animal on f
 | --- | --- |
 | `prep.py` | Turns the mesh to face -Y at 1.5 m, the length every later step is tuned for. `gate.py` refuses fused legs and large holes. |
 | `shape.py` | Gives it the legs and tail of its build, since a pose picture gives every animal drawn over it the same ones. `BUILDS` in `make.py` lists them. |
-| `mouth.py` | Cuts the closed muzzle open and adds a lining, teeth and a tongue, each small enough to stay hidden in the closed mouth. |
+| `mouth.py` | Shuts the open mouth it was drawn with, see below. A mesh whose mouth came out closed gets a cut instead, with a lining, teeth and a tongue small enough to stay hidden. |
 | `rig.py` | Finds the joints from the surface (`fit.py`) and weights the skin (`weights.py`). |
 | `plant.py` | Idle, Walk, Trot (`walk.py`) and Run, with feet locked to the ground at one speed. Hooves gallop and keep their front knees straight under load. |
 | `clips.py` | The other clips, keyed by hand in degrees and hip heights in `CLIPS`. Hooves kick instead of swiping and pouncing. |
 | `bake.py` | Back to the asked size; writes GLB, FBX in centimeters down to the bones, because a ragdoll of scaled bones sinks into the floor, the preview and `rigged.json` with each clip's length and speed. |
+
+Every animal with a mouth or beak has it wide open in its pose picture, and its prompt says so twice: once with what is inside, once more at
+the end. Then the picture and the mesh get real lips, teeth, a tongue and a throat, which nothing cut into a closed muzzle comes near.
+`shut.py` looks from the side for the air between the jaws, gives everything below it to the jaw bone and turns that shut, which is how
+the creature rests. Below a mouth there has to be a thin jaw: air above a tongue, a horn, a ruff or the chest is no mouth. Beards and
+dewlaps that hang from the chin turn with it, manes and ruffs stay with the neck.
 
 Lizards and snakes share only `mouth.py` and `bake.py` with those. `straighten.py` finds the line through the middle of the
 body and lays it out straight, whatever curve it was drawn in; `reptile.py` puts a chain of joints along it, finds a
@@ -203,10 +209,6 @@ Sharks, fish, dolphins and whales: `afloat.py` lays them out straight, tells the
 its fins. `swim.py` gives them the spine of `reptile.py` with fewer joints, one stiff bone for the tail fin and two for the fin at each
 side. A wave runs down the body, small at the head and wide at the tail, and `BEATS` says how far each beat brings them. The
 wave goes from side to side, or up and down for those with a flat tail fin (`FLUKES`).
-
-Their pose pictures have the mouth wide open, so that the picture and the mesh get real lips, teeth, a tongue and a throat. `shut.py` finds
-the air between the jaws from the side, gives everything below it to the jaw bone and turns that shut, which is how the creature rests.
-Nothing is cut: a mesh whose mouth came out closed gets the cut of `mouth.py` like the other animals.
 
 Griffins, pegasi and dragons take the four-legged way with two steps more. `pluck.py` cuts the wings off before `prep.py`
 looks for the legs and presses what is left of them onto the back. `graft.py` hangs new ones from the spine joint between the
