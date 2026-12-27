@@ -29,7 +29,7 @@ def gap(v, f, head):
     def thick(h):
         front = sorted(h)[:max(len(h) // 3, 1)]
         return np.median([a - 1 - max(np.flatnonzero(air[i, :a]), default=-1) for i, a, _ in front]) * cell
-    holes = [h for h in holes if thick(h) < 0.28 * L and ys[min(h)[0]] < nose + 0.5 * L and max(b - a for _, a, b in h) * cell < max(0.9 * L, 1.25 * len({k for k, _, _ in h}) * cell)]
+    holes = [h for h in holes if thick(h) < 0.28 * L and ys[min(h)[0]] < nose + 0.6 * L and max(b - a for _, a, b in h) * cell < max(0.9 * L, 1.25 * len({k for k, _, _ in h}) * cell)]
     if not holes:
         return np.zeros((0, 3)), L
     area = lambda h: sum(b - a + 1 for _, a, b in h)
