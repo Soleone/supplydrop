@@ -1899,6 +1899,126 @@
         "embeddedMaterials": true,
         "sizeCm": [13.7682, 13.4672, 41.484]
       }
+    },
+    {
+      "path": "/Interactives/BP_TentacleSnare.BP_TentacleSnare",
+      "name": "BP_TentacleSnare",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "Watches the player, then grabs or strikes. Set Delay to zero for manual attacks. Contact animates the arm only.",
+        "exportedAt": "2026-12-27T07:06:23+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_TentacleSnare.BP_TentacleSnare",
+          "name": "BP_TentacleSnare",
+          "type": "TentacleSnare",
+          "settings": [
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bWatchPlayer",
+              "label": "Watch Player",
+              "help": "Follow the first local player through respawns. Turn off for a trigger or AI using Watch.",
+              "category": "Target"
+            },
+            {
+              "options": [
+                {
+                  "value": "Grab",
+                  "label": "Grab"
+                },
+                {
+                  "value": "Spike",
+                  "label": "Spike"
+                },
+                {
+                  "value": "Axe",
+                  "label": "Axe"
+                },
+                {
+                  "value": "Barbs",
+                  "label": "Barbs"
+                }
+              ],
+              "type": "choice",
+              "value": "Grab",
+              "name": "Attack",
+              "label": "Attack",
+              "help": "",
+              "category": "Attack"
+            },
+            {
+              "type": "number",
+              "value": 3,
+              "name": "Delay",
+              "label": "Delay",
+              "help": "Seconds spent tracking before each attack. Zero waits for Attack Now.",
+              "category": "Attack",
+              "min": 0,
+              "sliderMax": 10
+            },
+            {
+              "type": "integer",
+              "value": 2,
+              "name": "SnapTurns",
+              "label": "Snap Turns",
+              "help": "Number of coils for Grab.",
+              "category": "Attack",
+              "min": 1,
+              "max": 3
+            },
+            {
+              "type": "number",
+              "value": 0,
+              "name": "SpikeFlare",
+              "label": "Spike Flare",
+              "help": "Width of the Spike, from needle to broad lance.",
+              "category": "Attack",
+              "min": 0,
+              "max": 1
+            },
+            {
+              "type": "number",
+              "value": 1,
+              "name": "Curiosity",
+              "label": "Curiosity",
+              "help": "How far the tip probes when its target stands still.",
+              "category": "Motion",
+              "min": 0,
+              "max": 1
+            },
+            {
+              "type": "number",
+              "value": 0.75,
+              "name": "TipWeight",
+              "label": "Tip Weight",
+              "help": "Lag of the leading end and weight of the downward swing.",
+              "category": "Motion",
+              "min": 0,
+              "max": 1
+            },
+            {
+              "type": "number",
+              "value": 0.7,
+              "name": "MotionWeight",
+              "label": "Motion Weight",
+              "help": "Sag and follow-through of the body.",
+              "category": "Motion",
+              "min": 0,
+              "max": 1
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bCheckObstacles",
+              "label": "Check Obstacles",
+              "help": "Stop at geometry that blocks Visibility.",
+              "category": "Motion"
+            }
+          ],
+          "slots": []
+        }
+      }
     }
   ]
 }

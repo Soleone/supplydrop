@@ -3,10 +3,15 @@ import { hangingBridge } from "@/interactives/hanging-bridge";
 import { hangingStrand } from "@/interactives/hanging-strand";
 import { movingPart } from "@/interactives/moving-part";
 import type { Setting } from "@/interactives/settings";
+import { makeSnare } from "@/interactives/tentacle-snare";
 import { surfaceSpline } from "@/interactives/surface-spline";
 
 /** By Unreal class: how it behaves here, and which of its settings make no difference to it here. */
 export const behaviors: Record<string, { make: MakeBehavior; unseen: string[] }> = {
+  TentacleSnare: {
+    make: (_, values) => makeSnare(values),
+    unseen: ["bCheckObstacles", "bWatchPlayer"],
+  },
   MovingPart: { make: movingPart, unseen: [] },
   HangingBridge: { make: hangingBridge, unseen: ["CreakVolume", "CreakGap"] },
   HangingStrand: { make: hangingStrand, unseen: ["Volume", "LoudSpeed", "SoundGap"] },

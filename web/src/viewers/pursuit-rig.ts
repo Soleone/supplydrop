@@ -279,8 +279,8 @@ function payload({ shape, radius: r }: Trial) {
   return target;
 }
 
-function makeArm(trial: Trial, attack?: Attack) {
-  const arm = skin(trial.mode, attack);
+export function makeArm(mode: Trial["mode"], attack?: Attack) {
+  const arm = skin(mode, attack);
   const bones = arm.skeleton.bones;
   const tangent = new Vector3(),
     prior = new Vector3(),
@@ -312,6 +312,10 @@ function makeArm(trial: Trial, attack?: Attack) {
         for (let i = 0; i < bands; i++) weights[i + 2] = pulse * Math.max(0, 1 - Math.abs(i - at));
       }
     }
+    bend(centers, !attack && weights ? path[frame] : undefined);
+    return length;
+  }
+  function bend(centers: Vector3[], aim?: Vector3, roll = 0) {
     prior.copy(up);
     rotation.identity();
     for (let i = 0; i < joints; i++) {
@@ -320,19 +324,18 @@ function makeArm(trial: Trial, attack?: Attack) {
       tangent
         .subVectors(centers[Math.min(i + 1, joints - 1)], centers[Math.max(i - 1, 0)])
         .normalize();
-      if (!attack && weights && i === joints - 1)
-        tangent.subVectors(path[frame], centers[i]).normalize();
+      if (aim && i === joints - 1) tangent.subVectors(aim, centers[i]).normalize();
       inverse.copy(rotation).invert();
       const bone = bones[i];
       if (i) bone.position.subVectors(centers[i], centers[i - 1]).applyQuaternion(inverse);
       else bone.position.copy(centers[i]);
       rotation.premultiply(bone.quaternion.setFromUnitVectors(prior, tangent)).normalize();
+      if (i === 0 && roll) rotation.multiply(new Quaternion().setFromAxisAngle(up, roll));
       bone.quaternion.multiplyQuaternions(inverse, rotation);
       prior.copy(tangent);
     }
-    return length;
   }
-  return { arm, pose };
+  return { arm, pose, bend };
 }
 
 export function makeRig(trial: Trial) {
@@ -340,8 +343,8 @@ export function makeRig(trial: Trial) {
     target = payload(trial);
   const parts =
     trial.mode === "Ambush"
-      ? (trial.arms === "All" ? attacks : [trial.arms]).map((action) => makeArm(trial, action))
-      : [makeArm(trial)];
+      ? (trial.arms === "All" ? attacks : [trial.arms]).map((action) => makeArm(trial.mode, action))
+      : [makeArm(trial.mode)];
   const arms = parts.map((part) => part.arm);
   group.add(...arms, target);
   function pose(path: Vector3[], frame: number, settings = trial) {

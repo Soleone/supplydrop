@@ -45,10 +45,16 @@ export function InteractiveSettings({
       value={values[placed.path]}
       own={own[placed.path]}
       changed={placed.path in changed}
-      disabled={!inUse(placed, values)}
+      disabled={
+        !inUse(placed, values) ||
+        (thing.type === "TentacleSnare" &&
+          ((placed.path === "SnapTurns" && values.Attack !== "Grab") ||
+            (placed.path === "SpikeFlare" && values.Attack !== "Spike")))
+      }
       onChange={(value) => set(placed.path, value)}
     />
   );
+  const slots = meshSlots(thing, values);
   const shown = all.filter(({ setting }) => !unseen(thing.type, setting));
   const hidden = all.filter(
     ({ setting, preset }) => unseen(thing.type, setting) && (!preset || preset === using),
@@ -70,19 +76,21 @@ export function InteractiveSettings({
         )}
         {shown.filter(({ preset }) => !preset).map(field)}
       </section>
-      <section className="flex flex-col gap-3 rounded-lg border p-3">
-        <h3 className="text-xs font-medium text-muted-foreground">Meshes</h3>
-        {meshSlots(thing, values).map(({ path, label, help }) => (
-          <MeshChoice
-            key={path}
-            label={label}
-            help={help}
-            value={String(values[path])}
-            own={String(own[path])}
-            onChange={(mesh) => set(path, mesh)}
-          />
-        ))}
-      </section>
+      {slots.length > 0 && (
+        <section className="flex flex-col gap-3 rounded-lg border p-3">
+          <h3 className="text-xs font-medium text-muted-foreground">Meshes</h3>
+          {slots.map(({ path, label, help }) => (
+            <MeshChoice
+              key={path}
+              label={label}
+              help={help}
+              value={String(values[path])}
+              own={String(own[path])}
+              onChange={(mesh) => set(path, mesh)}
+            />
+          ))}
+        </section>
+      )}
       {ofPreset.length > 0 && (
         <details className="rounded-lg border p-3">
           <summary className="cursor-pointer font-medium">What makes it a {using}</summary>
@@ -147,6 +155,21 @@ function SettingField({
       <RotateCcw />
     </IconButton>
   );
+  if (setting.type === "choice")
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-h-6 items-center gap-1">
+          {name}
+          {back}
+        </span>
+        <FilterSelect
+          label={label}
+          items={setting.options}
+          value={String(value)}
+          onChange={onChange}
+        />
+      </div>
+    );
   if (setting.type === "switch")
     return (
       <div className="flex items-center justify-between gap-2">

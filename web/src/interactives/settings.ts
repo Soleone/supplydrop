@@ -19,6 +19,7 @@ export type Setting = {
   | { type: "switch"; value: boolean }
   | { type: "number" | "integer"; value: number }
   | { type: "name"; value: string }
+  | { type: "choice"; value: string; options: { value: string; label: string }[] }
   | { type: "vector" | "rotator"; value: [number, number, number] }
   | { type: "mesh" | "asset"; value: string }
   | { type: "group"; settings: Setting[] }

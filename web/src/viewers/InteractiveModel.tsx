@@ -132,6 +132,7 @@ export function InteractiveModel({
   values,
   walker = false,
   controls,
+  onPhase,
 }: {
   thing: Interactive;
   /** Where its own meshes are. */
@@ -140,6 +141,7 @@ export function InteractiveModel({
   /** Someone walks to and fro through it. */
   walker?: boolean;
   controls?: Ref<InteractiveControls>;
+  onPhase?: (phase: string) => void;
 }) {
   const slots = meshSlots(thing, values)
     .map(({ path }) => path)
@@ -163,6 +165,7 @@ export function InteractiveModel({
       loaded={loaded}
       walker={walker}
       controls={controls}
+      onPhase={onPhase}
     />
   );
 }
@@ -173,12 +176,14 @@ function Working({
   loaded,
   walker,
   controls,
+  onPhase,
 }: {
   thing: Interactive;
   values: Values;
   loaded: Record<string, Loaded>;
   walker: boolean;
   controls?: Ref<InteractiveControls>;
+  onPhase?: (phase: string) => void;
 }) {
   const invalidate = useThree((state) => state.invalidate);
   const camera = useThree((state) => state.camera);
@@ -186,7 +191,7 @@ function Working({
   const person = useRef<Mesh>(null);
   const balls = useRef<Group>(null);
   const physics = useRef<Physics | null>(null);
-  const stride = useRef({ along: 0, way: 1 });
+  const stride = useRef({ along: thing.type === "TentacleSnare" ? 0.5 : 0, way: 1 });
   const running = useRef<{ behavior: Behavior; values: Values } | null>(null);
 
   // Written so a slot without a model still has a size.
@@ -213,6 +218,18 @@ function Working({
     running.current = { behavior: made, values };
     return made;
   }, [thing, values, bounds]);
+
+  const arm = behavior.arm;
+  useEffect(
+    () => () => {
+      if (!arm) return;
+      arm.skeleton.dispose();
+      arm.geometry.dispose();
+      for (const material of [arm.material].flat()) material.dispose();
+    },
+    [arm],
+  );
+  const lastPhase = useRef("");
 
   // Something that drops open gets a floor further down and a bowl that leads things onto it.
   const hatch = useMemo(() => {
@@ -282,11 +299,11 @@ function Working({
   useFrame((_, delta) => {
     const seconds = Math.min(delta, 0.05);
     let someone: Person | null = null;
-    if (walker && person.current && behavior.walk) {
+    if ((walker || arm) && person.current && behavior.walk) {
       const [from, to] = behavior.walk;
       const long = from.distanceTo(to);
       const { current } = stride;
-      current.along += (current.way * PERSON.speed * seconds) / long;
+      if (walker) current.along += (current.way * PERSON.speed * seconds) / long;
       if (current.along > 1 || current.along < 0) {
         current.along = Math.min(1, Math.max(0, current.along));
         current.way = -current.way;
@@ -298,11 +315,16 @@ function Working({
         .clone()
         .sub(from)
         .normalize()
-        .multiplyScalar(PERSON.speed * current.way);
+        .multiplyScalar(walker ? PERSON.speed * current.way : 0);
       someone = { at, velocity, radius: PERSON.radius, height: PERSON.height };
     }
     const moves = behavior.step(seconds, someone);
     if (moves) place();
+    const phase = behavior.phase?.();
+    if (phase && phase !== lastPhase.current) {
+      lastPhase.current = phase;
+      onPhase?.(phase);
+    }
     const rolling = physics.current?.step(seconds, behavior) ?? false;
     if (moves || someone || rolling) invalidate();
   });
@@ -319,6 +341,7 @@ function Working({
   return (
     <>
       <group onClick={click}>
+        {arm && <primitive object={arm} />}
         {Object.entries(loaded).map(([slot, each]) => (
           <WithMaterials key={slot} scene={each.scene}>
             {(materials) => (
@@ -335,7 +358,7 @@ function Working({
         ))}
       </group>
       {hatch && controls && <Bowl box={hatch.box} floor={hatch.floor} />}
-      {walker && behavior.walk && (
+      {(walker || arm) && behavior.walk && (
         <mesh ref={person} geometry={personShape} material={personMaterial} />
       )}
       <group ref={balls} />

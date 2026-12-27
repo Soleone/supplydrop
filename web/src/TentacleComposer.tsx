@@ -219,15 +219,33 @@ export function TentacleJobs({
         <h3 className="font-medium">
           {form.label} · {model ? "Latest result" : "Example"}
         </h3>
-        <Dialog open={roomOpen} onOpenChange={setRoomOpen}>
-          <DialogTrigger render={<Button variant="outline" />}>Target room</DialogTrigger>
-          <AnchoredDialogContent className="sm:max-w-5xl">
-            <DialogTitle>Target room</DialogTitle>
-            <Suspense fallback={<p>Loading the room…</p>}>
-              <TargetRoom />
-            </Suspense>
-          </AnchoredDialogContent>
-        </Dialog>
+        <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={() => {
+              setError("");
+              void loadAsset(
+                "Interactives",
+                "/Interactives/BP_TentacleSnare.BP_TentacleSnare",
+              ).then(onOpen, (problem: Error) =>
+                setError(
+                  `Scan a project with the Interactives plugin to open the live snare. ${problem.message}`,
+                ),
+              );
+            }}
+          >
+            Live snare
+          </Button>
+          <Dialog open={roomOpen} onOpenChange={setRoomOpen}>
+            <DialogTrigger render={<Button variant="outline" />}>Target room</DialogTrigger>
+            <AnchoredDialogContent className="sm:max-w-5xl">
+              <DialogTitle>Target room</DialogTitle>
+              <Suspense fallback={<p>Loading the room…</p>}>
+                <TargetRoom />
+              </Suspense>
+            </AnchoredDialogContent>
+          </Dialog>
+        </div>
       </div>
       {error && (
         <p role="alert" className="text-destructive">

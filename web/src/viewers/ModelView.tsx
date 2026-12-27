@@ -411,6 +411,7 @@ export function Fit({
   refit,
   reset = 0,
   direction,
+  reach,
   mount,
   still = false,
   children,
@@ -420,6 +421,8 @@ export function Fit({
   reset?: unknown;
   /** Shared ref to remember the chosen camera angle even if the viewer unmounts between assets. */
   direction?: RefObject<ViewDirection | null>;
+  /** Furthest extent of an action that starts outside the initial pose. */
+  reach?: [number, number, number];
   mount?: string;
   still?: boolean;
   children: ReactNode;
@@ -473,6 +476,7 @@ export function Fit({
       if ((object as Bone).isBone) box.expandByPoint(object.getWorldPosition(new Vector3()));
     });
     if (box.isEmpty()) return;
+    if (reach) box.expandByPoint(new Vector3(...reach));
     if (side) {
       const height = box.max.y - box.min.y;
       box.min.y = side > 0 ? 0 : -height;

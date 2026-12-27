@@ -31,11 +31,13 @@ export default function InteractiveDetail({ asset, about }: { asset: Asset; abou
 
 function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; about: ReactNode }) {
   const [values, setValues] = useState(() => defaultValues(thing));
+  const snare = thing.type === "TentacleSnare";
+  const [phase, setPhase] = useState("Tracking");
   const [walker, setWalker] = useState(false);
   const [framed, setFramed] = useState(0);
   const controls = useRef<InteractiveControls>(null);
   // From the side and a little above, to see it open and what falls through.
-  const direction = useRef<ViewDirection | null>([0.75, 0.6, 1]);
+  const direction = useRef<ViewDirection | null>(snare ? [0.32, 0.38, 1] : [0.75, 0.6, 1]);
   const renderer = useRef<WebGLRenderer>(null);
   const known = Boolean(behaviors[thing.type]);
   const changed = useMemo(() => changedValues(thing, values), [thing, values]);
@@ -43,9 +45,12 @@ function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; ab
     .map(({ path }) => values[path])
     .join("|");
   const solid = ["MovingPart", "HangingBridge"].includes(thing.type);
-  const verb = { MovingPart: "Open or close", HangingBridge: "Shake", HangingStrand: "Push" }[
-    thing.type
-  ];
+  const verb = {
+    TentacleSnare: "Attack now",
+    MovingPart: "Open or close",
+    HangingBridge: "Shake",
+    HangingStrand: "Push",
+  }[thing.type];
   return (
     <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="flex min-w-0 flex-col gap-3 self-start md:sticky md:top-0">
@@ -72,13 +77,18 @@ function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; ab
                 >
                   <WebGLContextGuard onLost={() => {}} />
                   <Suspense fallback={null}>
-                    <Fit refit={framed} direction={direction}>
+                    <Fit
+                      refit={framed}
+                      direction={direction}
+                      reach={snare ? [6.1, 3.4, 0] : undefined}
+                    >
                       <InteractiveModel
                         thing={thing}
                         pack={asset.pack}
                         values={values}
                         walker={walker}
                         controls={controls}
+                        onPhase={setPhase}
                       />
                     </Fit>
                   </Suspense>
@@ -107,11 +117,15 @@ function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; ab
         {known ? (
           <div className="flex flex-wrap items-center gap-2">
             {verb && (
-              <Button size="sm" onClick={() => controls.current?.act()}>
+              <Button
+                size="sm"
+                disabled={snare && phase !== "Tracking"}
+                onClick={() => controls.current?.act()}
+              >
                 {verb}
               </Button>
             )}
-            {["HangingBridge", "HangingStrand"].includes(thing.type) && (
+            {["HangingBridge", "HangingStrand", "TentacleSnare"].includes(thing.type) && (
               <Button
                 size="sm"
                 variant={walker ? "secondary" : "outline"}
@@ -119,9 +133,10 @@ function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; ab
                 onClick={() => setWalker((on) => !on)}
               >
                 <PersonStanding />
-                Walk through it
+                {snare ? "Move target" : "Walk through it"}
               </Button>
             )}
+            {snare && <span className="text-xs text-muted-foreground">{phase}</span>}
             {solid && (
               <>
                 <Button size="sm" variant="outline" onClick={() => controls.current?.dropBall()}>

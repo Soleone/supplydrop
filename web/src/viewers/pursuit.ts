@@ -392,6 +392,35 @@ export const mounts = {
   Axe: new Vector3(4, 0, 0.95),
 };
 
+export function inspection(t: number) {
+  const peek = smoothstep(t, 0.25, 1) - smoothstep(t, 1.32, 1.7);
+  const lean = smoothstep(t, 1.95, 3.18) - smoothstep(t, 4, 5.35);
+  const tilt = smoothstep(t, 1.45, 2.48) - smoothstep(t, 3, 4.85);
+  return new Vector3(0.2 * peek + 0.29 * lean, 0.12 * tilt - 0.08 * peek, -0.17 * tilt);
+}
+
+export function watchCurve(
+  root: Vector3,
+  base: Vector3,
+  shoulder: Vector3,
+  arch: Vector3,
+  neck: Vector3,
+  tip: Vector3,
+) {
+  return Array.from({ length: joints }, (_, i) => {
+    const u = i / (joints - 1),
+      v = 1 - u;
+    return root
+      .clone()
+      .multiplyScalar(v ** 5)
+      .addScaledVector(base, 5 * u * v ** 4)
+      .addScaledVector(shoulder, 10 * u ** 2 * v ** 3)
+      .addScaledVector(arch, 10 * u ** 3 * v ** 2)
+      .addScaledVector(neck, 5 * u ** 4 * v)
+      .addScaledVector(tip, u ** 5);
+  });
+}
+
 function track(trial: Trial, path: Vector3[], frame: number, attack?: Attack) {
   const root = attack ? mounts[attack] : new Vector3(-3.4, 0, 0);
   const tempo = attack === "Spike" ? 0.63 : attack === "Axe" ? 1.43 : 1;
@@ -404,10 +433,7 @@ function track(trial: Trial, path: Vector3[], frame: number, attack?: Attack) {
     const target = path[i];
     still = i && target.distanceTo(path[i - 1]) * fps <= 0.35 ? still + 1 : 0;
     const t = ((still * tempo) / fps) % 5.5;
-    const peek = smoothstep(t, 0.25, 1) - smoothstep(t, 1.32, 1.7);
-    const lean = smoothstep(t, 1.95, 3.18) - smoothstep(t, 4, 5.35);
-    const tilt = smoothstep(t, 1.45, 2.48) - smoothstep(t, 3, 4.85);
-    const gesture = new Vector3(0.2 * peek + 0.29 * lean, 0.12 * tilt - 0.08 * peek, -0.17 * tilt);
+    const gesture = inspection(t);
     intent.lerp(gesture.multiplyScalar(trial.curiosity), response);
     look.lerp(intent, response);
 
@@ -452,18 +478,7 @@ function track(trial: Trial, path: Vector3[], frame: number, attack?: Attack) {
     .clone()
     .setY(attack === "Grab" ? 3.7 : 2.6)
     .addScaledVector(bend, 0.45);
-  const centers = Array.from({ length: joints }, (_, i) => {
-    const u = i / (joints - 1),
-      v = 1 - u;
-    return root
-      .clone()
-      .multiplyScalar(v ** 5)
-      .addScaledVector(base, 5 * u * v ** 4)
-      .addScaledVector(shoulder, 10 * u ** 2 * v ** 3)
-      .addScaledVector(arch, 10 * u ** 3 * v ** 2)
-      .addScaledVector(neck, 5 * u ** 4 * v)
-      .addScaledVector(tip, u ** 5);
-  });
+  const centers = watchCurve(root, base, shoulder, arch, neck, tip);
   return { centers, length: arcLength(centers) };
 }
 
@@ -491,6 +506,59 @@ function strike(trial: Trial, path: Vector3[], frame: number) {
     .addScaledVector(tip.clone().sub(target).normalize(), size * (0.19 + 0.13 * reach));
   const points = new CubicBezierCurve3(root, shoulder, neck, tip).getPoints(80);
   return sample(points, Infinity);
+}
+
+export function swing(
+  root: Vector3,
+  target: Vector3,
+  radius: number,
+  axe: boolean,
+  mass: number,
+  t: number,
+) {
+  const forward = target.clone().sub(root).setY(0).normalize();
+  // Accelerate the edge into the cut. The shoulder follows through while
+  // the blade sticks, then the arm hauls it free against its weight.
+
+  const load = smoothstep(t, 0.38, 0.85);
+  const drop = clamp((t - 0.78 - 0.1 * mass) / (0.35 - 0.1 * mass), 0, 1);
+  const rebound = smoothstep(t, 1.13, 1.23) - smoothstep(t, 1.23, 1.35);
+  const impact = smoothstep(t, 1.06, 1.21) - smoothstep(t, 1.24, 1.56);
+  const hit = axe
+    ? drop ** (1.6 + mass) - smoothstep(t, 1.34 + 0.17 * mass, 2.1) - 0.065 * rebound
+    : smoothstep(t, 0.57, 0.78) - smoothstep(t, 1.12, 1.56);
+  const distance = target.clone().sub(root).dot(forward);
+  const pull = Math.min(distance * 0.39, 0.92 + radius);
+  const end = target
+    .clone()
+    .addScaledVector(
+      forward,
+      axe ? -0.84 - 0.44 * load + 2.04 * hit : -pull + (radius + 1.46 + pull) * hit,
+    );
+  if (axe) {
+    end.y += radius + 1.55 + 0.61 * load - 1.86 * hit - 0.18 * mass * impact;
+    end.addScaledVector(new Vector3(-forward.z, 0, forward.x), 0.55 * (load - hit));
+  }
+  // A straight end gives the hardened edge a rigid spine during the swing.
+  const spine = forward
+    .clone()
+    .setY(axe ? 0.27 + 0.64 * load - 1.1 * hit + 0.16 * impact : 0)
+    .normalize();
+  const run = end.clone().sub(root).dot(forward);
+  const start = end.clone().addScaledVector(spine, -Math.min(axe ? 1.44 : 1.12, run * 0.57));
+  const curve = new CubicBezierCurve3(
+    root,
+    root
+      .clone()
+      .setY(
+        axe
+          ? 3.8 + 0.74 * load - (0.72 + 0.95 * mass) * impact
+          : Math.min(2.85, target.y + 0.52 * run),
+      ),
+    start.clone().addScaledVector(spine, -Math.min(0.85, run * 0.29)),
+    start,
+  );
+  return { curve, end };
 }
 
 // Each arm keeps tracking through its own attack, so release blends back
@@ -522,48 +590,8 @@ function ambush(trial: Trial, path: Vector3[], frame: number, attack: Attack) {
       ).getPoints(80);
       action = wind(lead, coil, grip, 60 + 12 * trial.turns, (length) => length);
     } else {
-      const forward = target.clone().sub(root).setY(0).normalize();
-      // Accelerate the edge into the cut. The shoulder follows through while
-      // the blade sticks, then the arm hauls it free against its weight.
-      const mass = trial.headWeight;
-      const load = smoothstep(t, 0.38, 0.85);
-      const drop = clamp((t - 0.78 - 0.1 * mass) / (0.35 - 0.1 * mass), 0, 1);
-      const rebound = smoothstep(t, 1.13, 1.23) - smoothstep(t, 1.23, 1.35);
-      const impact = smoothstep(t, 1.06, 1.21) - smoothstep(t, 1.24, 1.56);
-      const hit = axe
-        ? drop ** (1.6 + mass) - smoothstep(t, 1.34 + 0.17 * mass, 2.1) - 0.065 * rebound
-        : smoothstep(t, 0.57, 0.78) - smoothstep(t, 1.12, 1.56);
-      const distance = target.clone().sub(root).dot(forward);
-      const pull = Math.min(distance * 0.39, 0.92 + trial.radius);
-      const end = target
-        .clone()
-        .addScaledVector(
-          forward,
-          axe ? -0.84 - 0.44 * load + 2.04 * hit : -pull + (trial.radius + 1.46 + pull) * hit,
-        );
-      if (axe) {
-        end.y += trial.radius + 1.55 + 0.61 * load - 1.86 * hit - 0.18 * mass * impact;
-        end.addScaledVector(new Vector3(-forward.z, 0, forward.x), 0.55 * (load - hit));
-      }
-      // A straight end gives the hardened edge a rigid spine during the swing.
-      const spine = forward
-        .clone()
-        .setY(axe ? 0.27 + 0.64 * load - 1.1 * hit + 0.16 * impact : 0)
-        .normalize();
-      const run = end.clone().sub(root).dot(forward);
-      const start = end.clone().addScaledVector(spine, -Math.min(axe ? 1.44 : 1.12, run * 0.57));
-      const lead = new CubicBezierCurve3(
-        root,
-        root
-          .clone()
-          .setY(
-            axe
-              ? 3.8 + 0.74 * load - (0.72 + 0.95 * mass) * impact
-              : Math.min(2.85, target.y + 0.52 * run),
-          ),
-        start.clone().addScaledVector(spine, -Math.min(0.85, run * 0.29)),
-        start,
-      ).getPoints(80);
+      const { curve, end } = swing(root, target, trial.radius, axe, trial.headWeight, t);
+      const lead = curve.getPoints(80);
       action = sample([...lead, end], Infinity, { at: arcLength(lead), joint: 108 });
     }
     centers.forEach((point, i) => {
