@@ -207,14 +207,21 @@ export function generationQueue(db) {
   };
 }
 
-// A line of its own for work that needs no GPU, one at a time, first come first served.
-export function onlineQueue() {
-  let last = Promise.resolve();
+// A line of its own for work that needs no GPU, so many at a time, first come first served.
+export function onlineQueue(most = 1) {
+  const waiting = [];
+  let busy = 0;
+  const next = () => {
+    if (busy === most || !waiting.length) return;
+    busy++;
+    void waiting.shift()().finally(() => { busy--; next(); });
+  };
   return (work, signal) => {
     if (signal?.aborted) return Promise.reject(signal.reason);
     const { promise, resolve, reject } = Promise.withResolvers();
     signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
-    last = last.then(() => signal?.aborted ? undefined : Promise.resolve().then(work).then(resolve, reject));
+    waiting.push(async () => { if (!signal?.aborted) await Promise.resolve().then(work).then(resolve, reject); });
+    next();
     return promise;
   };
 }

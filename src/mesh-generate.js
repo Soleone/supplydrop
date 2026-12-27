@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomInt, randomUUID } from 'node:crypto';
 import { closeSync, constants, copyFileSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -123,8 +123,8 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   const queue = sounds?.queue ?? generationQueue(db);
   // Pictures are drawn online for one asset while the GPU builds another.
   const online = onlineQueue();
-  // Language models write code for a long time, beside both.
-  const writing = onlineQueue();
+  // Language models write code for a long time, beside both. Mostly they think, but each look keeps a few cores busy.
+  const writing = onlineQueue(Math.max(1, Math.min(4, availableParallelism() >> 2)));
   let onGpu;
   let worker;
   let loading;
