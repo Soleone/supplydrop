@@ -56,8 +56,9 @@ def centreline(p, legs):
         raised = np.flatnonzero(p[:, 2] > low + 0.35 * (high - low))
         q = p[raised] - p[raised].mean(0)
         ahead = np.linalg.svd(q[:, :2], full_matrices=False)[2][0]
-        thick = lambda a: np.std(q[(a > a.max() - 0.14 * np.ptp(a)) & (a < a.max() - 0.02 * np.ptp(a))] @ [-ahead[1], ahead[0], 0])
-        if thick(q[:, :2] @ -ahead) > thick(q[:, :2] @ ahead):
+        # a snout has more skin around its tip than a tail; a raised knee beside the tail is not near enough to count
+        skin = lambda a: (np.linalg.norm(q - q[a.argmax()], axis=1) < 0.12 * np.ptp(a)).sum()
+        if skin(q[:, :2] @ -ahead) > skin(q[:, :2] @ ahead):
             ahead = -ahead
         end = inv[raised[(q[:, :2] @ ahead).argmax()]]
         tip = inv[(p[:, :2] @ ahead).argmin()]
@@ -71,6 +72,8 @@ def centreline(p, legs):
         # out to a foot and back is a detour on the way to the tail
         detour = d + flood(cells, tip)[inv] * cell
         body &= detour < 1.12 * detour.min()
+        if not body.any():
+            raise Reject('This mesh is in several pieces')
     p, d = (p[body], d[body])
     line, wide, slices = ([], [], [])
     for a in np.arange(0, d.max(), 1.5 * cell):
@@ -311,8 +314,6 @@ def main(src, out, kind):
         # and where the belly drops for a moment, that is a foot under it
         leg |= [z < 0.6 * min(low[max(i - 8, 0):i + 1].max(), low[i:i + 9].max()) for i, z in enumerate(low)]
         leg = np.convolve(leg, [1, 1, 1], 'same') > 0
-        first = np.flatnonzero(leg & (u > 0.1 * LENGTH))
-        neck = int(np.clip(first[0] - 1, lo, hi)) if len(first) else hi
         half, low = (np.interp(u, u[~leg], x[~leg]) for x in (half, low))
     else:
         neck = lo + int(np.argmin(smooth(half[:, None], 1)[lo:hi + 1, 0]))
@@ -328,6 +329,9 @@ def main(src, out, kind):
             raise Reject('The left and right legs of this mesh do not match')
         if loose_end(p, wide):
             raise Reject('A leg of this mesh is put together wrong')
+        # the neck ends where the front legs join the body; an open mouth can look as wide as legs do
+        joint = min(np.percentile(q[abs(q[:, 0]) < np.percentile(abs(q[:, 0]), 15), 1], 5) for q in (p[leg] for leg in limbs(p, wide)[::2]))
+        neck = int(np.clip(joint / LENGTH * 60 - 1, lo, hi))
     v[:, 1] -= LENGTH / 2
     print('neck at', round(neck / 60, 3), 'half width', half[::6].round(3), 'middle', mid[::6].round(3), 'size', np.ptp(v, 0).round(3))
     save(body, v, out / 'shape.blend')
