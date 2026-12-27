@@ -243,7 +243,9 @@ def main(src, out, kind):
             for _ in range(10):
                 bend = np.stack([np.polyval(np.polyfit(t, c, 5, w=trust), t) for c in line.T], 1)
                 trust = 1 / (1 + (np.linalg.norm((line - bend)[:, :2], axis=1) / (0.01 * whole)) ** 2)
-            line = resample(bend, len(line))
+            # past the tip of a curved tail it would bend on, towards a foot
+            inside = np.flatnonzero([np.linalg.norm((p - c)[:, :2], axis=1).min() < 0.01 * whole for c in bend])
+            line = resample(bend[inside[0]:inside[-1] + 1], len(line))
     # the skull is one bone, so it keeps its shape
     lo, hi = (int(k * 120) for k in NECK[kind])
     n = (lo + hi) // 2
