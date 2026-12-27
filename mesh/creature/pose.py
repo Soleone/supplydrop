@@ -4,6 +4,7 @@ import bpy, math, sys
 from mathutils import Matrix, Vector
 
 RAISED = ((0, .40, .76, .035), (0, .55, .80, .03), (0, .70, .83, .026), (0, .86, .88, .018))
+STUB = ((0, .40, .76, .05), (0, .46, .76, .05), (0, .54, .74, .035))
 HANGING = ((0, .39, .77, .04), (0, .52, .72, .045), (0, .63, .56, .05), (0, .70, .38, .045), (0, .76, .22, .02))
 SOFT = bpy.data.metaballs.new('Soft')
 
@@ -233,7 +234,7 @@ def main(out, build, *parts):
     if grow:
         grow(rump)
     else:
-        tail(rump, RAISED if build in RAISES else HANGING)
+        tail(rump, STUB if build == 'bear' else RAISED if build in RAISES else HANGING)
     own = {'goat-horns': goat_horns, 'bull-horns': bull_horns, 'antlers': antlers}
     next((own[part] for part in parts if part in own), ears)(crown)
     outlines = [outline for part, look in (('feathered-wings', FEATHERED), ('bat-wings', BAT)) if part in parts for outline in wings(shoulder, look)]

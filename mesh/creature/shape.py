@@ -45,7 +45,8 @@ limb = np.min([np.hypot(v[:, 0] - x, v[:, 1] - y) + 9 * (v[:, 2] - z0 > top) for
 root = line[0]
 reach = ((far < 0.13 * H) | (v[:, 1] > root[1] + 0.08 * H) & (far < 0.35 * H)) & (limb > 0.05 * H) & (v[:, 1] >
     root[1] - 0.02 * H)
-k = look_tail
+# a tail drawn short already keeps its length: the ones in the pose pictures are half as long as the animal is high
+k = look_tail if look_tail >= 1 else min(1, look_tail * max(1, 0.5 * H / s))
 # Shorten along the tail so that it never folds back: full length at the root, easing to k; then thin it a little and let it hang.
 r = np.linspace(0, s, 200)
 short = np.interp(along, r, np.r_[0, np.cumsum((1 + (k - 1) * step(r / (0.3 * s)))[1:]) * r[1]])

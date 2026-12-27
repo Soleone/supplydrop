@@ -11,11 +11,12 @@ const openMouth = teeth => `its mouth wide open exactly as on the model, with cl
 // FLUX gives a roaring bull fangs.
 const grazers = ['horse', 'deer', 'bull', 'minotaur', 'pegasus', 'stegosaurus', 'sauropod'];
 // TRELLIS builds a mane of loose hair as paper-like shards. Said about any other animal, this gives it a mane.
-const maned = (subject, body) => ['legs', 'hanging', 'heavy'].includes(body) && /\b(manes?|maned|lion|horse|stallion|mare|pony|zebra|unicorn)\b/i.test(subject);
+const maned = (subject, body) => ['legs', 'hanging', 'heavy', 'bear'].includes(body) && /\b(manes?|maned|lion|horse|stallion|mare|pony|zebra|unicorn)\b/i.test(subject);
 const openBeak = 'its beak wide open exactly as on the model, the upper and the lower half clean, hard and solid up to the tips, a small tongue far back in the lower one and a dark throat behind it';
 const creaturePose = {
   legs: `${openMouth(ownTeeth)}, all four legs apart with clear gaps between them, and its one tail raised exactly where the model has it. A single animal with four legs and one tail`,
   heavy: `${openMouth(ownTeeth)}, its body just as thick and heavy and its legs just as short, all four legs apart with clear gaps between them, and its one tail raised exactly where the model has it. A single animal with four legs and one tail`,
+  bear: `${openMouth(ownTeeth)}, its body just as thick and heavy and its legs just as short, all four legs apart with clear gaps between them, and its one tail just as short as on the model. A single animal with four legs and one very short tail`,
   hanging: `${openMouth(ownTeeth)}, all four legs apart with clear gaps between them, and its one tail hanging down behind it exactly where the model has it. A single animal with four legs and one tail`,
   lizard: `${openMouth(ownTeeth)}, its four legs reaching out to the sides with a clear gap between each leg and the body, and its one tail stretched out behind it. A single animal with four legs and one tail`,
   snake: `its head where the model has its eyes, ${openMouth('two long curved fangs in the upper jaw')}, and its body in exactly the same curves, never touching itself. A single animal without legs, with one head at the near end and the thin tip of its one tail at the far end`,
@@ -56,8 +57,9 @@ const creaturePose = {
   arachne: 'seen from the front and from high above, looking down onto a flat floor on which all eight feet of the model stand, also the hind ones, its eight spider legs spread wide with clear gaps between them, and a human upper body from the waist up with two arms and one head: a human portrait face with human eyes, nose and mouth, and short hair or hair tied up in a knot on top, both arms held out to the sides and slightly down exactly where the model has them, clear of the body, hands open and empty with five straight fingers spread apart, turned exactly as on the model, the chest covered by clothes or armor. A single spider woman or man: the human waist grows out of the front of the spider body where its head would be. All eight legs are the ones the model already shows: add none, and keep the ground under and behind the body empty. There is no skirt and there are no human legs: under the spider body are only its legs. No spider head, exactly eight legs, four on each side, one round abdomen and two arms',
 };
 // A hybrid is drawn over a body and parts that were put together for it, so its wording is too.
-const bodyShape = { heavy: 'its body just as thick and heavy and its legs just as short, ' };
-const ownTail = { legs: 'its one tail raised exactly where the model has it', heavy: 'its one tail raised exactly where the model has it', hanging: 'its one tail hanging down behind it exactly where the model has it' };
+const thickset = 'its body just as thick and heavy and its legs just as short, ';
+const bodyShape = { heavy: thickset, bear: thickset };
+const ownTail = { legs: 'its one tail raised exactly where the model has it', heavy: 'its one tail raised exactly where the model has it', bear: 'its one tail just as short as on the model', hanging: 'its one tail hanging down behind it exactly where the model has it' };
 export const creatureParts = {
   'scorpion-tail': { place: 'tail', name: 'the tail of a scorpion', pose: 'one thick scorpion tail of hard segments that grows out of its rump in the same curve as on the model, up behind it and over its back, ending in a bulb with one stinger, clear of the body all the way. The scorpion tail takes the place of the tail it was born with: below it, behind the hind legs, there is only empty background' },
   'snake-tail': { place: 'tail', name: 'a live snake for a tail', pose: 'one thick snake with scales that grows out of its rump in the same curve as on the model, up behind it and over its back, and ends in the head of the snake, looking forward with its mouth closed, clear of the body all the way. The snake takes the place of the tail it was born with: below it, behind the hind legs, there is only empty background' },

@@ -55,7 +55,8 @@ MESH_MODELS = ("trellis2", "pixal3d")
 POSES = {"character": POSE, "legs": HERE / "creature/pose-legs.png",
          # Over a raised tail FLUX draws the hanging one these are known for as a second one.
          **dict.fromkeys(("wolf", "lion", "horse"), HERE / "creature/pose-hanging.png"),
-         **dict.fromkeys(("bear", "bull", "boar", "badger"), HERE / "creature/pose-heavy.png"),
+         **dict.fromkeys(("bull", "boar", "badger"), HERE / "creature/pose-heavy.png"),
+         "bear": HERE / "creature/pose-bear.png",
          "lizard": HERE / "creature/pose-lizard.png", "snake": HERE / "creature/pose-snake.png",
          "spider": HERE / "creature/pose-spider.png", "ant": HERE / "creature/pose-ant.png",
          "scorpion": HERE / "creature/pose-scorpion.png", "crab": HERE / "creature/pose-crab.png",
@@ -80,7 +81,7 @@ POSES = {"character": POSE, "legs": HERE / "creature/pose-legs.png",
 BUILDS = {
     "wolf": (0.95, 1, 45, "fangs", "paws"),
     "lion": (0.88, 1, 45, "fangs", "paws"),
-    "bear": (1, 0.22, 20, "fangs", "paws"),
+    "bear": (1, 0.5, 20, "fangs", "paws"),
     "horse": (1, 0.9, 40, "flat", "hooves"),
     "deer": (1, 0.3, 20, "flat", "hooves"),
     "bull": (1, 0.8, 60, "flat", "hooves"),
