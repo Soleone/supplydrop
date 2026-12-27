@@ -1,16 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
+import sharp from 'sharp';
 import { imageModels, meshModels } from './generation-models.js';
 import { pivots, validSize } from './checks.js';
 import { meshSizeCm } from './mesh-size.js';
 import { triangleLimits } from './mesh-master.js';
-import { defaultStyle, isGarment } from './openai-images.js';
+import { assetRequest, llmOf } from './llm-builder.js';
+import { creatureParts, defaultStyle, isGarment } from './openai-images.js';
 import { approvedDirection } from './direction.js';
 
 // An asset on its way to a pack is a folder: draft.json and every take of every step. Each take names the take it was
 // made from, so picking an earlier one brings back what was already made from it, and only the rest runs again.
 export const steps = ['image', 'cutout', 'mesh', 'finish'];
+// A language model that writes Blender code makes the game mesh right away.
+export const stepsFor = ({ settings }) => settings.llm ? ['finish'] : steps;
 // These two need someone's eye. The others follow from them.
 const stops = ['image', 'mesh'];
 const referenceName = 'reference.png';
@@ -20,6 +24,7 @@ const seeds = [42, 1, 2, 3, 4, 5];
 const uuid = /^[a-f0-9-]{36}$/;
 // Until someone picks the colors, the brightest parts glow.
 const glowStrength = [0.1, 100];
+const lidSeam = [0.2, 0.95];
 // Edges with a face on one side only are holes or ragged rims. More of them than this can be seen: most meshes have none,
 // and a dense one has some in its creases.
 const ragged = triangles => triangles >= 20000 ? 60 : 10;
@@ -27,26 +32,43 @@ const mostBuilds = 3;
 const humanAssemblies = ['freeform', 'metahuman-garment'];
 // What a creature can be built like, and the body that goes with it: how it is drawn, rigged and animated.
 // mesh/make.py knows the proportions.
-export const creatureBuilds = { wolf: 'hanging', lion: 'hanging', bear: 'heavy', horse: 'hanging', deer: 'legs', bull: 'heavy', boar: 'heavy', badger: 'heavy', rat: 'legs', lizard: 'lizard', snake: 'snake', spider: 'spider', scorpion: 'scorpion', crab: 'crab', ant: 'ant', beetle: 'beetle', wasp: 'wasp', dragonfly: 'dragonfly', moth: 'moth', bird: 'bird', bat: 'bat', wyvern: 'wyvern', griffin: 'griffin', pegasus: 'pegasus', dragon: 'dragon', raptor: 'raptor', rex: 'rex', ostrich: 'ostrich', triceratops: 'triceratops', stegosaurus: 'stegosaurus', sauropod: 'sauropod', hydra: 'hydra', centaur: 'centaur', naga: 'naga', arachne: 'arachne' };
+export const creatureBuilds = { wolf: 'hanging', lion: 'hanging', bear: 'heavy', horse: 'hanging', deer: 'legs', bull: 'heavy', boar: 'heavy', badger: 'heavy', rat: 'legs', lizard: 'lizard', snake: 'snake', spider: 'spider', scorpion: 'scorpion', crab: 'crab', ant: 'ant', beetle: 'beetle', wasp: 'wasp', dragonfly: 'dragonfly', moth: 'moth', bird: 'bird', bat: 'bat', wyvern: 'wyvern', pterosaur: 'pterosaur', griffin: 'griffin', pegasus: 'pegasus', dragon: 'dragon', raptor: 'raptor', rex: 'rex', ostrich: 'ostrich', triceratops: 'triceratops', stegosaurus: 'stegosaurus', ankylosaurus: 'ankylosaurus', sauropod: 'sauropod', hydra: 'hydra', centaur: 'centaur', naga: 'naga', arachne: 'arachne', satyr: 'satyr', minotaur: 'minotaur', werewolf: 'werewolf' };
+// The bodies that can have parts of other animals, and where. The rest have wings or moves of their own.
+const anywhere = ['head', 'back', 'tail'];
+export const partPlaces = { legs: anywhere, hanging: anywhere, heavy: anywhere, satyr: ['back'], minotaur: ['back'], werewolf: ['back'] };
+export const buildsWith = place => Object.keys(creatureBuilds).filter(name => partPlaces[creatureBuilds[name]]?.includes(place)).join(', ');
+export const partNames = Object.keys(creatureParts);
+export function checkParts(build, parts) {
+  if (!Array.isArray(parts) || parts.some(part => !partNames.includes(part))) throw new Error(`Choose its parts: ${partNames.join(', ')}`);
+  for (const { place, name } of parts.map(part => creatureParts[part])) {
+    if (!partPlaces[creatureBuilds[build]]?.includes(place)) throw new Error(`Only these can have ${name}: ${buildsWith(place)}`);
+  }
+  if (new Set(parts.map(part => creatureParts[part].place)).size < parts.length) throw new Error('Choose one kind of wings, tail and horns');
+}
+const sameParts = (a = [], b = []) => [...a].sort().join() === [...b].sort().join();
 // A creature is drawn with one head. More are copied from it when the game mesh is made, which takes a neck.
 export const headCounts = [1, 2, 3, 5];
-export const halfHuman = ['centaur', 'naga', 'arachne'];
+export const halfHuman = ['centaur', 'naga', 'arachne', 'satyr', 'minotaur', 'werewolf'];
 // A character's head, like a half-human's, is too small a part of the mesh for a face. An outfit has no head, and a rough mesh is only for a look.
 export const headFrom = ({ kind, skinOf, settings: { assembly, build, quality } }) => skinOf ? undefined
-  : halfHuman.includes(build) ? build
+  : halfHuman.includes(build) ? (['minotaur', 'werewolf'].includes(build) ? undefined : build)
   : kind === 'character' && quality === 'standard' && !isGarment({ kind, assembly }) ? 'character' : undefined;
+// A mesh that got another of its heads shares everything else with the one the heads were built for.
+const bodyOf = ({ id, headOf }) => headOf ?? id;
 export const oneHeaded = ['spider', 'scorpion', 'crab', 'ant', 'beetle', 'wasp', 'dragonfly', 'moth', ...halfHuman];
 // The bodies whose skeleton and first animations come from the Khronos Fox, so they carry its credit.
-export const foxBodies = ['legs', 'hanging', 'heavy', 'griffin', 'pegasus', 'dragon', 'triceratops', 'stegosaurus', 'sauropod', 'hydra', 'centaur'];
+export const foxBodies = ['legs', 'hanging', 'heavy', 'griffin', 'pegasus', 'dragon', 'triceratops', 'stegosaurus', 'ankylosaurus', 'sauropod', 'hydra', 'centaur'];
 export const medium = { prop: 'Prop', character: 'Character', creature: 'Creature' };
 
 // What an asset has to show: its description, what was changed about the picture it is built from, and what the user
 // wanted fixed in its earlier meshes.
-export function wanted({ kind, prompt, settings: { assembly, heads, build }, takes, pick }) {
+export function wanted({ kind, prompt, settings: { assembly, heads, build, parts = [] }, takes, pick }) {
   const { changes = [] } = takes.image.find(({ id }) => id === pick.image) ?? {};
+  const tailed = parts.some(part => creatureParts[part].place === 'tail');
+  const asked = parts.length ? `${prompt}. It has the body of a ${build} with ${parts.map(part => creatureParts[part].name).join(' and ')}${tailed ? '. The ordinary tail it was born with may still hang down behind it in a picture: that one is cut off the mesh later, so leave it out when counting tails' : ''}` : prompt;
   const subject = isGarment({ kind, assembly }) ? `Only the outfit of this character, on a plain grey mannequin whose head and hands stay bare: ${prompt}`
-    : heads > 1 ? `${prompt}. Shown with one head: the other ${heads - 1} are added later`
-    : halfHuman.includes(build) ? `${prompt}. Its hands are empty and nothing hangs on its back: weapons and bags are added later` : prompt;
+    : heads > 1 ? `${asked}. Shown with one head: the other ${heads - 1} are added later`
+    : halfHuman.includes(build) ? `${asked}. Its hands are empty and ${parts.length ? 'it carries nothing' : 'nothing hangs on its back'}: weapons and bags are added later` : asked;
   const fixes = takes.finish.filter(({ review }) => review?.fix).map(({ review }) => review.reason);
   return [subject, ...changes.map(change => `Changed afterwards: ${change}`), ...fixes.map(fix => `An earlier mesh was rejected for this, so it has to be right now: ${fix}`)].join('\n');
 }
@@ -62,6 +84,13 @@ function checked(draft) {
   if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000) throw new Error('Enter a description of 1 to 2000 characters');
   if (typeof draft.style !== 'string' || draft.style.length > 500) throw new Error('Enter a style of up to 500 characters');
   if (size != null && !validSize(size)) throw new Error('Choose a size of up to 100 meters, or none to have it estimated');
+  const [least, limit] = triangleLimits[kind];
+  if (!Number.isInteger(settings.triangles) || settings.triangles < least || settings.triangles > limit) throw new Error(`Choose ${least} to ${limit} triangles`);
+  if (settings.llm) {
+    llmOf(settings.llm);
+    if (kind === 'character') throw new Error('A language model can build props and creatures, but its faces are too weak for characters');
+    return draft;
+  }
   // A skin's picture must keep the outline, which only FLUX.2 klein is known to do.
   oneOf('an image model', settings.imageModel, draft.skinOf ? ['flux2'] : Object.keys(imageModels));
   if (draft.reference && (kind !== 'prop' || settings.imageModel !== 'openai')) throw new Error('Only OpenAI can draw from a reference picture, and only props');
@@ -70,15 +99,22 @@ function checked(draft) {
   oneOf('a mesh model', settings.meshModel, Object.keys(meshModels));
   oneOf('a quality', settings.quality, ['draft', 'standard']);
   if (settings.quality === 'draft' && !meshModels[settings.meshModel].rough) throw new Error(`${meshModels[settings.meshModel].label} has no rough detail. Choose Standard or another mesh model`);
-  const [least, limit] = triangleLimits[kind];
-  if (!Number.isInteger(settings.triangles) || settings.triangles < least || settings.triangles > limit) throw new Error(`Choose ${least} to ${limit} triangles`);
-  const { glow, underside, assembly, match, check, back, pivot, build, heads } = settings;
+  const { glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts } = settings;
   if (match !== undefined && typeof match !== 'boolean') throw new Error('Match the colors of the picture: true or false');
+  if (glassy !== undefined && typeof glassy !== 'boolean') throw new Error('Make its metal glass: true or false');
+  if (glassy && kind !== 'prop') throw new Error('Only props can be glass');
+  if (opens != null) {
+    if (typeof opens !== 'object' || Object.keys(opens).some(key => !['seam', 'front'].includes(key))) throw new Error('Say where the lid begins as { seam, front }, or leave them out to have them found');
+    if (kind !== 'prop' || (pivot ?? 'stands') !== 'stands') throw new Error('Only a prop that stands can have a lid that opens');
+    if (opens.seam !== undefined && !(opens.seam >= lidSeam[0] && opens.seam <= lidSeam[1])) throw new Error(`The lid begins at ${lidSeam.join(' to ')} of the height`);
+    if (opens.front !== undefined) oneOf('the side with the lock', opens.front, ['-x', 'x', '-y', 'y']);
+  }
   if (check !== undefined && typeof check !== 'boolean') throw new Error('Check the results: true or false');
   if (back !== undefined && typeof back !== 'boolean') throw new Error('Draw the back too: true or false');
   if (kind === 'creature') oneOf('what the creature is built like', build, Object.keys(creatureBuilds));
   else if (build) throw new Error('Only creatures are built like an animal');
   if (heads !== undefined) oneOf('how many heads it has', heads, kind === 'creature' && !oneHeaded.includes(creatureBuilds[build]) ? headCounts : [1]);
+  if (parts !== undefined) checkParts(build, parts);
   if (assembly && (kind !== 'character' || !humanAssemblies.includes(assembly))) throw new Error(`Choose a character assembly: ${humanAssemblies.join(', ')}`);
   if (pivot) oneOf('a use', pivot, kind === 'prop' ? pivots : ['stands']);
   if (underside && (kind !== 'prop' || typeof underside !== 'string' || underside.length > 300)) throw new Error('Describe the underside of a prop in up to 300 characters');
@@ -90,6 +126,8 @@ function checked(draft) {
 const sameGlow = (asked, made) => !asked === !made && (!asked || (asked.strength === made.strength
   && (!asked.colors || [...asked.colors].sort().join() === [...made.colors].sort().join())));
 
+const sameLid = (asked, made) => !asked === !made && (!asked || (asked.seam === made.seam && asked.front === made.front));
+
 // A brief's notes stay with an asset whose description changes. Wording that was edited by hand belongs to the old one.
 function redirected({ direction, prompt: before }, prompt) {
   if (!direction || !before || prompt === undefined || prompt === before) return direction;
@@ -98,15 +136,17 @@ function redirected({ direction, prompt: before }, prompt) {
   return { ...direction, raw: prompt, effective: prompt.trim() + direction.effective.slice(old.length) };
 }
 
-function withChanges(draft, { prompt, style, size, imageModel, takes, meshModel, quality, triangles, glow, underside, assembly, match, check, back, pivot, build, heads }) {
+function withChanges(draft, { prompt, style, size, imageModel, takes, meshModel, quality, triangles, glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm }) {
+  if (llm && draft.takes.image.length) throw new Error('This asset is built from its picture. Make a new one to build with a language model');
   const given = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
   // Another painter starts at its own number of pictures.
   if (imageModel && imageModel !== draft.settings.imageModel) takes ??= imageModels[imageModel]?.takes;
   if (build && draft.takes.image.length && creatureBuilds[build] !== creatureBuilds[draft.settings.build]) {
     throw new Error(`Its picture was drawn with the body of a ${draft.settings.build}. Make a new creature that is built like a ${build}`);
   }
+  if (parts && draft.takes.image.length && !sameParts(parts, draft.settings.parts)) throw new Error('Its picture was drawn with other parts. Make a new creature with these');
   return checked({ ...draft, ...given({ prompt, style: typeof style === 'string' ? style.trim() : style, size }), direction: redirected(draft, prompt),
-    settings: { ...draft.settings, ...given({ imageModel, takes, meshModel, quality, triangles, underside, assembly, match, check, back, pivot, build, heads,
+    settings: { ...draft.settings, ...given({ imageModel, takes, meshModel, quality, triangles, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm,
       glow: glow && { strength: glow.strength, colors: glow.colors } }) } });
 }
 
@@ -117,7 +157,9 @@ export function draftStore(root) {
   if (existsSync(root)) {
     for (const id of readdirSync(root)) {
       const file = join(root, id, 'draft.json');
-      if (uuid.test(id) && existsSync(file)) byId.set(id, JSON.parse(readFileSync(file, 'utf8')));
+      if (!uuid.test(id) || !existsSync(file)) continue;
+      try { byId.set(id, JSON.parse(readFileSync(file, 'utf8'))); }
+      catch (error) { console.error(`supplydrop: skipping unreadable draft ${file}: ${error.message}`); }
     }
   }
   const invalidate = () => { sorted = null; bySaved = null; };
@@ -155,12 +197,18 @@ export function draftStore(root) {
     save({ ...rest, size: picked(rest, 'finish')?.size });
   }
 
-  // Later steps follow a pick: what was already made from it comes back, the rest waits to run.
+  // Later steps follow a pick: what was already made from it comes back, the rest waits to run. The size follows a mesh that
+  // got longer or shorter at a marked spot, so the rest of the asset stays as big as it was.
   function choose(draft, step, take) {
     if (!draft.takes[step]?.some(({ id }) => id === take)) throw new Error('That take no longer exists');
     draft.pick[step] = take;
     for (let i = steps.indexOf(step) + 1; i < steps.length; i++) {
       draft.pick[steps[i]] = draft.takes[steps[i]].findLast(({ from }) => from && from === draft.pick[steps[i - 1]])?.id ?? null;
+    }
+    const { grew = 1 } = picked(draft, 'mesh') ?? { grew: draft.grew };
+    if (grew !== (draft.grew ?? 1)) {
+      if (draft.size) draft.size = Math.round(draft.size * grew / (draft.grew ?? 1) * 1e4) / 1e4;
+      draft.grew = grew;
     }
   }
 
@@ -181,12 +229,15 @@ export function draftStore(root) {
     return save(draft);
   }
 
+  // How much longer a mesh is than the first one it was changed from.
+  const growth = (before, grew = 1) => grew * (before.grew ?? 1) === 1 ? {} : { grew: grew * (before.grew ?? 1) };
+
   // A skin has the same steps, but paints over the picture and the mesh of the asset it is for.
   const skinArgs = (draft, dir) => draft.skinOf ? ['--skin-of', join(dir, 'original')] : [];
 
   // Each step makes its takes in the draft's folder with the tools the mesh queue lends it.
   const make = {
-    async image(draft, dir, { draw, wording, change }) {
+    async image(draft, dir, { run, draw, wording, change, marks }) {
       const { imageModel } = draft.settings;
       const takes = change ? 1 : draft.settings.takes;
       const before = change && picked(draft, 'image');
@@ -195,11 +246,26 @@ export function draftStore(root) {
       const effective = wording || (draft.direction?.effective ?? draft.prompt);
       mkdirSync(join(dir, 'image'), { recursive: true });
       const made = [];
+      const place = marks && { mesh: draft.pick.mesh, marks };
+      const shown = marks && `image/${randomUUID()}`;
+      let redone = false;
+      let scale = before?.scale;
+      const marked = marks && join(dir, `${shown}-marked.png`);
+      if (marks) {
+        const { picture } = picked(draft, 'cutout');
+        const [changed] = await run(['place', join(dir, picture), join(dir, 'mesh', bodyOf(picked(draft, 'mesh'))), JSON.stringify(marks), join(dir, over), marked]);
+        // The picture doesn't show the spot, or has no room there. What is drawn over instead is the mesh from another side, or
+        // the picture with a border.
+        redone = Boolean(changed);
+        if (changed?.view) place.view = changed.view;
+        else if (changed?.border) scale = (scale ?? 1) * (1 + 2 * changed.border);
+      }
       // Each picture is kept as soon as it is there, so it can be looked at while the next one is drawn. The first is picked.
-      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, prompt: change || effective, over: over && join(dir, over), part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
+      await draw({ kind: draft.kind, style: draft.style, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: redone ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
         const id = randomUUID();
         writeFileSync(join(dir, 'image', `${id}.png`), bytes);
-        const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), seed, picture: `image/${id}.png` };
+        const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed,
+          ...(place?.view ? { picture: over, side: `image/${id}.png` } : { picture: `image/${id}.png` }), ...(redone && { was: `${shown}-was.png` }), ...(scale && scale !== 1 && { scale }) };
         made.push(take);
         add(draft.id, 'image', [take], made[0].id);
       });
@@ -208,10 +274,16 @@ export function draftStore(root) {
     async cutout(draft, dir, { run, drawBack }) {
       const image = picked(draft, 'image');
       const id = randomUUID();
+      if (image.side) {
+        await run(['cutout', join(dir, image.side), join(dir, 'cutout', `${id}.png`)]);
+        const { from } = draft.takes.mesh.find(({ id }) => id === image.place.mesh);
+        return [{ id, from: image.id, picture: draft.takes.cutout.find(({ id }) => id === from).picture, side: `cutout/${id}.png` }];
+      }
       const take = { id, from: image.id, picture: `cutout/${id}.png` };
       await run(['cutout', join(dir, image.picture), join(dir, take.picture), ...skinArgs(draft, dir)]);
       const { back, imageModel, meshModel } = draft.settings;
-      if (!back || draft.skinOf || !meshModels[meshModel].back) return [take];
+      // A mesh that only changes in one place keeps the back it has.
+      if (!back || draft.skinOf || image.place || !meshModels[meshModel].back) return [take];
       const { bytes, warning } = await drawBack({ kind: draft.kind, over: join(dir, image.picture), model: imageModel });
       if (warning) return [{ ...take, warnings: [warning] }];
       const drawn = join(dir, 'image', `${id}-back.png`);
@@ -223,21 +295,27 @@ export function draftStore(root) {
       if (touch) {
         const { warnings, seconds, touched = [], headChoices, headOf, head: _, ...before } = picked(draft, 'mesh');
         const id = randomUUID();
-        await run(['touch', join(dir, 'mesh', before.id), join(dir, 'mesh', id), touch.mode, JSON.stringify(touch.marks)]);
-        return [{ ...before, id, scene: `mesh/${id}.glb`, touched: [...touched, touch.mode], review: undefined }];
+        const [{ grew } = {}] = await run(['touch', draft.kind, join(dir, 'mesh', before.id), join(dir, 'mesh', id), touch.mode, JSON.stringify(touch.marks)]);
+        return [{ ...before, ...growth(before, grew), id, before: before.id, scene: `mesh/${id}.glb`, touched: [...touched, touch.mode], review: undefined }];
       }
       const cutout = picked(draft, 'cutout');
-      const { meshModel, triangles } = draft.settings;
+      const imageScale = draft.takes.image.find(({ id }) => id === cutout.from)?.scale;
+      const scaleArgs = imageScale ? ['--image-scale', imageScale] : [];
+      const { triangles } = draft.settings;
       const closeUp = headFrom(draft);
       const warned = openEdges => openEdges > ragged(triangles) && { warnings: [`${openEdges.toLocaleString('en')} open edges. Look for holes and ragged rims.`] };
       if (head !== undefined) {
         const { headOf, ...before } = picked(draft, 'mesh');
         const [id, body] = [randomUUID(), headOf ?? before.id];
         const [{ open_edges: openEdges }] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', before.seed,
-          '--triangles', triangles, '--build', draft.settings.build ?? 'character', '--head-of', join(dir, 'mesh', body), '--head', head]);
-        return [{ id, from: before.from, model: before.model, quality: before.quality, seed: before.seed, scene: `mesh/${id}.glb`, headOf: body, head, openEdges, ...warned(openEdges) }];
+          '--triangles', triangles, '--build', draft.settings.build ?? 'character', '--head-of', join(dir, 'mesh', body), '--head', head, ...scaleArgs]);
+        return [{ id, from: before.from, model: before.model, quality: before.quality, seed: before.seed, ...growth(before), scene: `mesh/${id}.glb`, headOf: body, head, openEdges, ...warned(openEdges) }];
       }
-      const quality = draft.skinOf ? undefined : draft.settings.quality;
+      const { place, was } = picked(draft, 'image');
+      const before = place && draft.takes.mesh.find(({ id }) => id === place.mesh);
+      // Only a place of an earlier mesh changes, so the new one is made like that one.
+      const meshModel = before?.model ?? draft.settings.meshModel;
+      const quality = draft.skinOf ? undefined : before?.quality ?? draft.settings.quality;
       const same = draft.takes.mesh.filter(take => !take.touched && take.from === cutout.id && take.model === meshModel && take.quality === quality);
       const built = [];
       for (;;) {
@@ -245,30 +323,35 @@ export function draftStore(root) {
         const seed = seeds[number] ?? number;
         const id = randomUUID();
         const started = Date.now();
-        const [{ open_edges: openEdges } = {}] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', seed,
-          ...(draft.skinOf ? skinArgs(draft, dir) : ['--model', meshModel, '--quality', quality, '--triangles', triangles, ...(closeUp ? ['--build', closeUp] : []), ...(cutout.back && meshModels[meshModel].back ? ['--back', join(dir, cutout.back)] : [])])]);
+        const [{ open_edges: openEdges, head, grew } = {}] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', seed,
+          ...(before ? ['--triangles', triangles, '--change-of', join(dir, 'mesh', bodyOf(before)), '--was', join(dir, was ?? draft.takes.cutout.find(({ id }) => id === before.from).picture), '--marks', JSON.stringify(place.marks),
+            ...(place.view ? ['--side', join(dir, cutout.side), '--view', JSON.stringify(place.view)] : []),
+            ...(before.head === undefined ? [] : ['--build', closeUp, '--head', before.head, ...scaleArgs])]
+            : draft.skinOf ? skinArgs(draft, dir) : ['--model', meshModel, '--quality', quality, '--triangles', triangles, ...(closeUp ? ['--build', closeUp] : []), ...(cutout.back && meshModels[meshModel].back ? ['--back', join(dir, cutout.back)] : [])])]);
         const holes = warned(openEdges);
         built.push({ id, from: cutout.id, model: meshModel, quality, seed, seconds: (Date.now() - started) / 1000, scene: `mesh/${id}.glb`,
-          openEdges, ...holes });
-        // Nobody looks at it before the game mesh, so the most closed of a few goes on.
-        if (!through || !holes || built.length === mostBuilds) break;
+          openEdges, ...(before && { before: before.id, ...growth(before, grew), ...(head !== undefined && { head, headChoices }) }), ...holes });
+        // Nobody looks at it before the game mesh, so the most closed of a few goes on. Where only a place changes, most
+        // holes are in what stays.
+        if (!through || before || !holes || built.length === mostBuilds) break;
       }
       built.sort((a, b) => a.openEdges - b.openEdges);
-      if (closeUp) {
+      // A mesh whose head was marked comes back without it.
+      if (closeUp && (!before || before.head !== undefined && built[0].head === undefined)) {
         const { warnings, ...best } = built[0];
         const started = Date.now();
         const [{ open_edges: openEdges, head }] = await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', best.id), '--seed', best.seed,
-          '--triangles', triangles, '--build', closeUp, '--heads']);
+          '--triangles', triangles, '--build', closeUp, '--heads', ...scaleArgs]);
         built[0] = { ...best, seconds: best.seconds + (Date.now() - started) / 1000, openEdges, head, headChoices, ...warned(openEdges) };
       }
       return built;
     },
     async finish(draft, dir, { run, estimateSize }) {
       const mesh = picked(draft, 'mesh');
-      const { triangles, glow, underside, assembly, match = false, build, heads = 1 } = draft.settings;
+      const { triangles, glow, underside, assembly, match = false, glassy = false, opens, build, heads = 1, parts = [] } = draft.settings;
       const mode = draft.kind === 'character' ? (assembly || 'freeform') : undefined;
       let { size } = draft;
-      let { pivot } = draft.settings;
+      let pivot = opens ? 'stands' : draft.settings.pivot;
       if (mode === 'metahuman-garment') size = undefined; // it fits the MetaHuman's body
       else if (!size || (draft.kind === 'prop' && !pivot)) {
         const guess = await estimateSize(draft, join(dir, picked(draft, 'image').picture))
@@ -280,24 +363,68 @@ export function draftStore(root) {
       }
       pivot ??= 'stands';
       const done = draft.takes.finish.find(take => take.from === mesh.id && take.triangles === triangles && take.size === size
-        && take.build === build && (take.heads ?? 1) === heads && sameGlow(glow, take.glow) && (take.underside || '') === (underside || '') && (take.match ?? false) === match && (take.pivot ?? 'stands') === pivot
+        && take.build === build && (take.heads ?? 1) === heads && sameGlow(glow, take.glow) && (take.underside || '') === (underside || '') && (take.match ?? false) === match && (take.glassy ?? false) === glassy && sameLid(opens, take.opens) && (take.pivot ?? 'stands') === pivot
         && (draft.kind !== 'character' || (take.assembly || 'freeform') === mode));
       if (done) return [done];
       const id = randomUUID();
       const started = Date.now();
       const [built] = await run(['finish', draft.kind, join(dir, 'finish', id), join(dir, 'mesh', mesh.id),
         join(dir, picked(draft, 'image').picture), join(dir, picked(draft, 'cutout').picture),
-        ...(size ? ['--size', size] : []), '--pivot', pivot, '--triangles', triangles, ...(underside ? [`--underside=${underside}`] : []), ...(match ? ['--match'] : []),
+        ...(size ? ['--size', size] : []), '--pivot', pivot, '--triangles', triangles, ...(underside ? [`--underside=${underside}`] : []), ...(match ? ['--match'] : []), ...(glassy ? ['--glassy'] : []),
+        ...(opens ? ['--opens', ...Object.entries(opens).map(([name, value]) => `--${name}=${value}`)] : []),
         ...(mode && mode !== 'freeform' ? ['--assembly', mode] : []),
-        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []),
+        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []),
         ...(glow ? ['--glow', glow.strength, ...(glow.colors ? ['--glow-colors', ...glow.colors] : [])] : [])]);
       const inside = file => relative(dir, file).replaceAll('\\', '/');
       const files = Object.fromEntries(['glb', 'fbx', 'hands', 'preview', 'stats', 'rig', 'master'].flatMap(key => built[key] ? [[key, inside(built[key])]] : []));
       const textures = built.textures ? Object.fromEntries(Object.entries(built.textures).map(([k, v]) => [k, inside(v)])) : undefined;
-      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), clips: built.clips && Object.keys(built.clips), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview,
+      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(opens && { opens, clips: ['Open'], lid: built.delivery.opens }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), ...(built.clips && { clips: Object.keys(built.clips) }), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview,
         files, ...(textures && { textures }), warnings: built.delivery.warnings, built: { ...built, ...files, image: undefined } }];
     },
   };
+
+  // Everything at once, from the description. change is what to fix about the picked one.
+  async function buildFromWords(draft, dir, { build, change, clipsOnly, llm = draft.settings.llm }) {
+    const { triangles } = draft.settings;
+    const earlier = change && picked(draft, 'finish');
+    // A creature the app rigged itself. Its first game mesh stays what every later change to its animations starts from.
+    const rigged = !draft.settings.llm && (earlier.animated?.rigged ?? earlier.files.glb);
+    const { files, moves, report, model, seconds, usd } = await build({ spec: llm, dir, change, clipsOnly,
+      ...(rigged ? { creature: join(dir, rigged), from: earlier.animated && join(dir, earlier.animated.code) } : { from: earlier && join(dir, earlier.files.master) }),
+      reference: draft.reference && join(dir, referenceName), examples: clipsOnly ? undefined : draft.examples?.map(file => join(dir, file)),
+      request: rigged ? `A creature for a game: ${draft.prompt}` : assetRequest({ kind: draft.kind, prompt: draft.direction?.effective ?? draft.prompt, style: draft.style, size: draft.size, triangles }) });
+    const id = randomUUID();
+    mkdirSync(join(dir, 'finish', id), { recursive: true });
+    // Copied, because on Windows a moved file would stay open to the sandbox.
+    const keep = file => {
+      const to = `finish/${id}/${basename(file)}`;
+      copyFileSync(file, join(dir, to));
+      return to;
+    };
+    const kept = Object.fromEntries(Object.entries(files).map(([key, file]) => [key, keep(file)]));
+    const keptMoves = moves && keep(moves);
+    for (const name of ['build', 'build.json', 'look.jpg']) rmSync(join(dir, name), { recursive: true, force: true });
+    const { meshFront } = await import('./media.js');
+    const picture = `finish/${id}/front.png`;
+    await sharp(await meshFront(join(dir, kept.preview))).png().toFile(join(dir, picture));
+    const sizeCm = report.size_m.map(meters => Math.round(meters * 1000) / 10);
+    const unchanged = report.unchanged_clips;
+    const clips = Object.fromEntries(Object.entries((unchanged && earlier.built.clips) ?? {}).filter(([name]) => unchanged.includes(name)));
+    Object.assign(clips, Object.fromEntries(Object.entries(report.clips).map(([name, { frames: [first, last], metres_per_second = 0 }]) =>
+      // As for the app's own creatures, a gait counts without its last frame, which is its first again.
+      [name, { frames: last - first + (metres_per_second ? 0 : 1), metres_per_second }])));
+    const made = { scene: kept.glb, picture, moves: keptMoves, clips: moves && Object.keys(clips), unchanged, ...(change && { changes: [...(earlier.changes ?? []), change] }) };
+    if (rigged) {
+      const { review, metahuman, ...rest } = earlier;
+      const { master: code, ...delivered } = kept;
+      const files = { ...earlier.files, ...delivered };
+      return [{ ...rest, ...made, id, files, animated: { by: llm, rigged, code, seconds, usd },
+        built: { ...earlier.built, ...delivered, clips, animatedBy: llm } }];
+    }
+    const warnings = report.triangles > triangles ? [`It has ${report.triangles.toLocaleString('en')} triangles, more than asked for.`] : [];
+    const delivery = { triangles: report.triangles, requestedTriangles: triangles, route: 'llm', sizeCm, model, warnings, ...(report.glows && { glow: { strength: 3 } }) };
+    return [{ ...made, id, model: llm, triangles, size: Math.max(...sizeCm) / 100, sizeCm, seconds, usd, files: kept, warnings, built: { delivery, llm, ...(moves && { clips }) } }];
+  }
 
   return {
     list, get, lastStyle, folder, review,
@@ -323,10 +450,11 @@ export function draftStore(root) {
       }
       return bySaved.get(`${pack}\0${path}`);
     },
-    next: draft => steps.find(step => !draft.pick[step]),
+    next: draft => stepsFor(draft).find(step => !draft.pick[step]),
     /** The steps a run would do, up to its next stop. */
     ahead(draft, step = this.next(draft), through) {
-      const left = step ? steps.slice(steps.indexOf(step)) : [];
+      const all = stepsFor(draft);
+      const left = step ? all.slice(all.indexOf(step)) : [];
       return through ? left : left.slice(0, left.findIndex(name => stops.includes(name)) + 1 || undefined);
     },
     // A caller that may lose the answer names the asset itself, so it can find it again. A skin brings the working files
@@ -337,7 +465,7 @@ export function draftStore(root) {
       if (!uuid.test(id) || existsSync(join(root, id))) throw new Error('Choose a new id');
       const approved = supplied || skinOf ? undefined : approvedDirection(medium[kind], input.prompt, direction);
       const draft = withChanges({ id, kind, skinOf, ...(reference && { reference: true }), ...(approved && { direction: approved }), createdAt: Date.now(), style: lastStyle(),
-        settings: { imageModel: 'openai', takes: imageModels.openai.takes, meshModel: 'trellis2', quality: 'standard', match: true, back: kind === 'character', triangles: triangleLimits[kind]?.[0] * (input.quality === 'draft' ? 1 : 2), ...(kind === 'creature' && { build: 'wolf' }) },
+        settings: { imageModel: 'openai', takes: imageModels.openai.takes, meshModel: 'trellis2', quality: 'standard', match: true, back: kind === 'character', triangles: triangleLimits[kind]?.[0] * (input.quality === 'draft' ? 1 : 2), ...(kind === 'creature' && !input.llm && { build: 'wolf' }) },
         takes: { image: [], cutout: [], mesh: [], finish: [] }, pick: { image: null, cutout: null, mesh: null, finish: null }, saved: [] }, input);
       const dir = join(root, draft.id);
       mkdirSync(join(dir, 'image'), { recursive: true });
@@ -381,14 +509,14 @@ export function draftStore(root) {
       for (step ??= this.next(get(id)); step; step = this.next(get(id))) {
         tools.onStep(step);
         const draft = get(id);
-        const takes = await make[step](draft, folder(id), { ...tools, through });
+        const takes = await (draft.settings.llm || tools.clipsOnly ? buildFromWords : make[step])(draft, folder(id), { ...tools, through });
         if (get(id).takes[step].some(take => take.id === takes[0].id)) this.pick(id, step, takes[0].id);
         else add(id, step, takes);
         if (!through && stops.includes(step)) return;
       }
     },
     file(id, take, type) {
-      const found = Object.values(get(id).takes).flat().find(entry => entry.id === take)?.[oneOf('a file', type, ['picture', 'scene', 'back'])];
+      const found = Object.values(get(id).takes).flat().find(entry => entry.id === take)?.[oneOf('a file', type, ['picture', 'scene', 'back', 'side'])];
       return found && join(folder(id), found);
     },
     /** One of the heads built for a mesh, or "picture" for what they were built from. */
@@ -396,6 +524,8 @@ export function draftStore(root) {
       const made = get(id).takes.mesh.find(entry => entry.id === take);
       return made?.headChoices && (name === 'picture' || name < made.headChoices) ? join(folder(id), 'mesh', `${take}-heads`, `${name}.png`) : undefined;
     },
+    /** What a language model saw last of what it is building. */
+    lookFile: id => join(folder(id), 'look.jpg'),
     referenceFile: id => get(id).reference && join(folder(id), referenceName),
     metahumanFile(id, take, view) {
       const found = get(id).takes.finish.find(entry => entry.id === take)?.metahuman?.views?.[view];

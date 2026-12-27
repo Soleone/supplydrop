@@ -50,7 +50,13 @@ export function ImportDialog({
   const logBox = useRef<HTMLDivElement>(null);
   const running = importing(feed);
 
-  const refreshQueue = useCallback(async () => setQueue(await loadImportQueue()), []);
+  const refreshQueue = useCallback(async () => {
+    try {
+      setQueue(await loadImportQueue());
+    } catch (problem) {
+      setError((problem as Error).message);
+    }
+  }, []);
   const refresh = useCallback(async () => {
     setLoadingDetails(true);
     try {

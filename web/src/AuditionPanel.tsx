@@ -15,6 +15,7 @@ import { FilterSelect } from "@/FilterSelect";
 import { Thumb } from "@/Thumb";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 
 const AuditionView = lazy(() => import("@/viewers/AuditionView"));
 const NONE = "none";
@@ -92,15 +93,20 @@ export function AuditionPanel({
         })}
       </div>
       {steps.length > 0 ? (
-        <Suspense
-          fallback={
-            <div className="overflow-hidden rounded-lg">
-              <Thumb asset={character} />
-            </div>
-          }
+        <ViewerErrorBoundary
+          resetKey={`${character.pack}\n${character.path}|${steps.map((s) => s.url).join(",")}`}
+          label="Could not load audition preview"
         >
-          <AuditionView character={character} steps={steps} />
-        </Suspense>
+          <Suspense
+            fallback={
+              <div className="overflow-hidden rounded-lg">
+                <Thumb asset={character} />
+              </div>
+            }
+          >
+            <AuditionView character={character} steps={steps} />
+          </Suspense>
+        </ViewerErrorBoundary>
       ) : (
         <p className="text-sm text-muted-foreground">
           {roles.length ? "Choose a clip to play." : "Name something this character does."}

@@ -48,3 +48,14 @@ test('generate.personas: every page and the CLI share them, and an older page ca
   assert.throws(() => briefs.savePersonas({ ...saved, records: [persona('a'), { ...persona('b'), name: 'A' }] }), /different name/);
   assert.throws(() => briefs.direct('Prop', 'a chest', { persona: 'Rookie' }), /No persona named Rookie. There are: Veteran/);
 });
+
+test('generate.personas: corrupt personas.json is backed up and reset cleanly', t => {
+  const root = mkdtempSync(join(tmpdir(), 'supplydrop-briefs-corrupt-'));
+  const db = openCatalog(join(root, 'catalog.sqlite'));
+  t.after(() => { db.close(); rmSync(root, { recursive: true, force: true }); });
+  const dir = join(root, 'briefs');
+  const briefs = briefStore(db, dir);
+  briefs.savePersonas({ revision: 0, active: 'Veteran', records: [persona('Veteran')] });
+  writeFileSync(join(dir, 'personas.json'), '{broken json');
+  assert.deepEqual(briefs.personas(), { revision: 0, active: '', records: [] });
+});

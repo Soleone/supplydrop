@@ -1,4 +1,5 @@
 {
+  "ankylosaurus": ["Walk", "Run"],
   "ant": ["Walk", "Run"],
   "arachne": ["Walk", "Run"],
   "badger": ["Walk", "Run"],
@@ -22,14 +23,17 @@
   "jellyfish": ["Idle", "Lash"],
   "lion": ["Walk", "Run"],
   "lizard": ["Walk", "Run"],
+  "minotaur": ["Walk", "Run"],
   "moth": ["Walk", "Fly"],
   "naga": ["Slither", "Dash"],
   "octopus": ["Idle", "Lash"],
   "ostrich": ["Walk", "Run"],
   "pegasus": ["Walk", "Run", "Fly"],
+  "pterosaur": ["Walk", "Fly"],
   "raptor": ["Walk", "Run"],
   "rat": ["Walk", "Run"],
   "rex": ["Walk", "Run"],
+  "satyr": ["Walk", "Run"],
   "sauropod": ["Walk", "Run"],
   "scorpion": ["Walk", "Run"],
   "snake": ["Slither", "Dash"],
@@ -38,6 +42,7 @@
   "tail": ["Idle", "Lash"],
   "triceratops": ["Walk", "Run"],
   "wasp": ["Walk", "Fly"],
+  "werewolf": ["Walk", "Run"],
   "wolf": ["Walk", "Run"],
   "wyvern": ["Walk", "Fly"]
 }

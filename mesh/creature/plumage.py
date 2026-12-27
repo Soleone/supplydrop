@@ -2,7 +2,7 @@
 the mesh. Those are one lumpy sheet, which neither folds nor looks right from above."""
 import numpy as np
 from weights import step
-from wing import ARM, PRIMARIES, SECONDARIES, TIPS, bones
+from wing import ARM, FINGERS, PRIMARIES, SECONDARIES, TIPS, bones
 # The share of the texture the wings get, beside what the body has.
 SIZE = 2048
 way = lambda angle: np.stack([np.cos(np.radians(angle)), np.sin(np.radians(angle))], -1)
@@ -58,6 +58,7 @@ class Mesh:
 
 # Where each part is in the texture, from 0 to 1: left, bottom, width, height.
 BOX = {'feathers': dict(flight=(0, 0, 1, 0.5), coverts=(0, 0.5, 1, 0.25), arm=(0, 0.75, 1, 0.25)), 'skin': dict(skin=(0, 0, 1, 0.64), arm=(0, 0.64, 1, 0.36))}
+BOX['membrane'] = BOX['skin']
 
 def flight():
     """The long feathers from the tip of the wing to the body: where each starts, its angle, length and width, and the two bones that hold it with the share of the second."""
@@ -163,11 +164,11 @@ def tube(mesh, line, thick, box, hold, flat=1.0, sides=9, low=0.02):
 
 BEND = 0.035
 
-def ray(k, u):
+def ray(kind, k, u):
     """A point on a finger or on the ray at the elbow, that far along."""
-    joints = ARM['skin']
+    joints = ARM[kind]
     start = joints[2] if k < 4 else joints[1]
-    d = TIPS[k] - start
+    d = TIPS[kind][k] - start
     # fingers bow forward and down
     bow = 0.10 * np.sin(np.pi * u) * (1 if k < 4 else 0.5)
     q = start + u[..., None] * d + bow[..., None] * np.array([d[1], -d[0]]) * (1 if k else 0.6)
@@ -183,10 +184,10 @@ def limb(k):
     """The parts of a skin wing with a tube of their own, in their place in the texture."""
     return cell(BOX['skin']['arm'], k, 8)
 
-def skinned(body_line, onto):
+def skinned(kind, body_line, onto):
     """body_line: where the skin ends at the body, from the shoulder back, as (out, back, up)."""
-    mesh = Mesh('skin')
-    shoulder, elbow, wrist = ARM['skin']
+    mesh, tips = Mesh(kind), TIPS[kind]
+    shoulder, elbow, wrist = ARM[kind]
     x, y, w, h = BOX['skin']['skin']
     lay = lambda p: np.stack([x + w * (0.05 + 0.93 * p[..., 0]), y + h * (0.16 + 0.82 * p[..., 1] / 0.56)], -1)
     def both(p, flat, hold):
@@ -195,19 +196,19 @@ def skinned(body_line, onto):
     u, t = np.linspace(0, 1, 11), np.linspace(0, 1, 9)
     for k in range(5):
         # the edge of the skin runs in an arch from the end of one finger to the next
-        uu = u[:, None] * (1 - (0.20 if k < 4 else 0.26) * np.sin(np.pi * t) ** 0.8)
+        uu = u[:, None] * (1 - (0.03 if kind == 'membrane' else 0.20 if k < 4 else 0.26) * np.sin(np.pi * t) ** 0.8)
         mix = t[None, :, None]
         if k < 4:
-            p = (1 - mix) * ray(k, uu) + mix * ray(k + 1, uu)
+            p = (1 - mix) * ray(kind, k, uu) + mix * ray(kind, k + 1, uu)
             web = np.sin(np.pi * t) ** 1.0 * np.ones_like(uu)
-            p = p + (0.05 * web * uu * np.linalg.norm(TIPS[k] - TIPS[k + 1]) * 2)[..., None] * [0, 0, 1]
+            p = p + ((0.02 if kind == 'membrane' else 0.05) * web * uu * np.linalg.norm(tips[k] - tips[k + 1]) * 2)[..., None] * [0, 0, 1]
             hold = (1 - web[..., None]) * np.where(mix < 0.5, on_ray(mesh, k, uu), on_ray(mesh, k + 1, uu)) + web[..., None] * mesh.hold((1, 1), **{f'Web{k + 1}': 1})
             both(p, p, hold)
         else:
-            far = np.array([0.0, 0.46, 0])
+            far = np.array([0.0, tips[4, 1] - 0.01, 0])
             start, end = body_line
-            q = (1 - mix) * ray(4, uu) + mix * (uu[..., None] * far)
-            p = (1 - mix) * ray(4, uu) + mix * (start + uu[..., None] * (end - start))
+            q = (1 - mix) * ray(kind, 4, uu) + mix * (uu[..., None] * far)
+            p = (1 - mix) * ray(kind, 4, uu) + mix * (start + uu[..., None] * (end - start))
             near = step(t * 1.15 - 0.05) * np.ones_like(uu)
             # beside the arm it moves with the arm
             arm = (1 - step(uu / 0.25)) * (1 - near)
@@ -232,13 +233,14 @@ def skinned(body_line, onto):
     line = np.c_[elbow + s[:, None] * (wrist - elbow), np.zeros(9)]
     bend = step((0.1 - s) / 0.2)[:, None]
     tube(mesh, line, np.interp(s, [0, 0.25, 0.8, 0.95, 1], [0.024, 0.029, 0.018, 0.022, 0.018]), limb(1), mesh.hold((9, 1), UpperArm=bend, ForeArm=1 - bend))
-    for k in range(5):
+    for k in range(5) if kind == 'skin' else range(FINGERS[kind]):
         s = np.r_[np.linspace(0, 1, 9), 1.05]
-        line = ray(k, s) + [0, 0, 0.002]
+        line = ray(kind, k, s) + [0, 0, 0.002]
         thick = np.interp(s, [0, 0.05, 0.42, 0.5, 0.58, 0.97, 1.05], [0.017, 0.014, 0.0095, 0.0115, 0.0085, 0.005, 0.0004]) * (1 if k < 4 else 0.7)
         tube(mesh, line, thick, limb(2 + k), on_ray(mesh, k, s)[:, None], sides=7)
-    # a claw on the wrist
+    # a claw on the wrist, or a hand to walk on
     s = np.linspace(0, 1, 6)
-    line = np.c_[wrist[0] + 0.035 * s ** 1.2, wrist[1] - 0.085 * s, 0.004 - 0.03 * s ** 2]
-    tube(mesh, line, 0.016 * (1 - s) ** 0.8 + 0.0004, limb(7), mesh.hold((6, 1), ForeArm=1), sides=7)
+    for aside in (0,) if kind == 'skin' else (-0.6, 0, 0.6):
+        line = np.c_[wrist[0] + 0.035 * s ** 1.2, wrist[1] - 0.085 * s, 0.004 - 0.03 * s ** 2 + aside * 0.085 * s]
+        tube(mesh, line, 0.016 * (1 - s) ** 0.8 + 0.0004, limb(7), mesh.hold((6, 1), ForeArm=1), sides=7)
     return mesh.done()

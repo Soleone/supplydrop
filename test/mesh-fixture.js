@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -56,6 +56,45 @@ console.log(JSON.stringify({ type: 'thread.started', thread_id: 't1' }));`, { mo
   const env = { SUPPLYDROP_CODEX: process.env.SUPPLYDROP_CODEX, CODEX_HOME: process.env.CODEX_HOME };
   t.after(() => Object.entries(env).forEach(([name, value]) => value === undefined ? delete process.env[name] : process.env[name] = value));
   Object.assign(process.env, { SUPPLYDROP_CODEX: codex, CODEX_HOME: home });
+}
+
+// Claude writing Blender code: each turn is what one session does. It writes the code, looks at it through the server it was
+// given, and ends well or with a problem.
+export function buildingClaude(t, directory, turns) {
+  const claude = join(directory, 'claude');
+  const state = join(directory, 'turns.json');
+  writeFileSync(state, JSON.stringify({ turns, asked: [] }));
+  writeFileSync(claude, `#!/usr/bin/env node
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'auth') { console.log(JSON.stringify({ authMethod: 'claude.ai' })); process.exit(0); }
+const say = event => console.log(JSON.stringify(event));
+const state = JSON.parse(fs.readFileSync(${JSON.stringify(state)}));
+const { code, clips, look = ['final'], problem } = state.turns.shift();
+const { command, args: more } = JSON.parse(args[args.indexOf('--mcp-config') + 1]).mcpServers.blender;
+const server = require('node:child_process').spawn(command, more, { stdio: ['pipe', 'pipe', 'inherit'] });
+const asked = { prompt: fs.readFileSync(0, 'utf8'), found: fs.existsSync('build.py') ? fs.readFileSync('build.py', 'utf8') : null, foundClips: fs.existsSync('clips.py') ? fs.readFileSync('clips.py', 'utf8') : null, args, answers: [] };
+if (code) fs.writeFileSync('build.py', code);
+if (clips) fs.writeFileSync('clips.py', clips);
+look.forEach((mode, id) => {
+  say({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'mcp__blender__look', input: { mode } }] } });
+  server.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name: 'look', arguments: { mode } } }) + '\\n');
+});
+const done = () => {
+  server.stdin.end();
+  state.asked.push(asked);
+  fs.writeFileSync(${JSON.stringify(state)}, JSON.stringify(state));
+  say({ type: 'result', subtype: 'success', is_error: Boolean(problem), result: problem ?? 'Built it', total_cost_usd: 0.5 });
+};
+if (!look.length) done();
+else require('node:readline').createInterface({ input: server.stdout }).on('line', line => {
+  asked.answers.push(JSON.parse(line).result);
+  if (asked.answers.length === look.length) done();
+});`, { mode: 0o755 });
+  const before = process.env.SUPPLYDROP_CLAUDE;
+  t.after(() => { process.env.SUPPLYDROP_CLAUDE = before; });
+  process.env.SUPPLYDROP_CLAUDE = claude;
+  return () => JSON.parse(readFileSync(state, 'utf8')).asked;
 }
 
 export const lid = { action: 'new', kind: 'prop', prompt: 'Chest Lid', size: 1, pivot: 'lid', imageModel: 'flux2', takes: 1, check: true };

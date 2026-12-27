@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import { agentHost } from '@soleone/agent-host';
 import { validSize } from './checks.js';
 import { addList, assetAt, assetIds, changeTags, describe, kinds, packs, picks, pickLists, search, setPick, tagCounts } from './catalog.js';
-import { creatureBuilds, steps } from './drafts.js';
+import { checkParts, creatureBuilds, partNames, steps } from './drafts.js';
 import { soundRequest } from './generate.js';
 import { motionRequest } from './motion.js';
 
@@ -32,15 +32,18 @@ const summary = asset => ({ link: assetLink(asset), kind: asset.kind, pack: asse
 
 /** The asset a link from a tool result names. */
 function linked(link) {
+  if (typeof link !== 'string') throw new Error('Expected an asset: link string from another tool');
   const [, pack, path] = link.match(/asset:([^/)\s]+)\/([^/)\s]+)/) ?? [];
   if (!path) throw new Error(`Expected an asset: link from another tool, not ${link}`);
-  return { pack: decodeURIComponent(pack), path: decodeURIComponent(path) };
+  try { return { pack: decodeURIComponent(pack), path: decodeURIComponent(path) }; }
+  catch { throw new Error(`Malformed asset: link ${link}`); }
 }
 
 const links = description => ({ type: 'array', items: { type: 'string' }, description });
 
 /** The same limits as the server's when the user starts it, so the agent hears about a mistake instead of the user. */
-function checkProposal({ type, prompt, size, seconds, loop, takes, pack, build }, packs) {
+function checkProposal({ type, prompt, size, quality, seconds, loop, takes, pack, build, parts } = {}, packs) {
+  if (typeof prompt !== 'string') throw new Error('Enter a prompt as text');
   if (type === 'sound') {
     soundRequest({ prompt, duration: Number(seconds), takes, pack });
     if (!packs.list().some(each => each.pack === pack)) throw new Error('Choose a pack id from customPacks in list_packs');
@@ -48,7 +51,9 @@ function checkProposal({ type, prompt, size, seconds, loop, takes, pack, build }
   else {
     if (!prompt.trim() || prompt.length > 2000) throw new Error('Enter a prompt of 1 to 2000 characters');
     if (size !== undefined && !validSize(size)) throw new Error('Choose a longest side of up to 100 meters, or none to have it estimated');
+    if (quality !== undefined && !['draft', 'standard'].includes(quality)) throw new Error('Choose a quality: draft or standard');
     if (type === 'creature' && !Object.hasOwn(creatureBuilds, build)) throw new Error('A creature needs a build from the list');
+    if (type === 'creature' && parts) checkParts(build, parts);
   }
 }
 
@@ -104,7 +109,10 @@ export function catalogTools(db, previewDir, embedder, selection, making) {
       name: 'get_selection',
       description: 'The assets the user has selected in the grid right now.',
       inputSchema: { type: 'object', properties: {} },
-      run: () => selection.current.map(({ pack, path }) => summary(assetAt(db, pack, path, previewDir))),
+      run: () => selection.current.flatMap(({ pack, path }) => {
+        try { return [summary(assetAt(db, pack, path, previewDir))]; }
+        catch { return []; }
+      }),
     },
     {
       name: 'get_asset',
@@ -139,6 +147,7 @@ export function catalogTools(db, previewDir, embedder, selection, making) {
         remove: { type: 'array', items: { type: 'string' } },
       } },
       run({ links, add = [], remove = [] }, { notify }) {
+        if (!Array.isArray(links) || !links.length) throw new Error('Provide at least one asset: link');
         const before = links.map(link => { const { pack, path } = linked(link); return assetAt(db, pack, path, previewDir); });
         const results = changeTags(db, before, { add, remove }, previewDir);
         notify({ type: 'tags', tags: tagCounts(db), results: results.map(({ pack, path, userTags, labels, text }) => ({ pack, path, userTags, labels, text })) });
@@ -157,6 +166,8 @@ export function catalogTools(db, previewDir, embedder, selection, making) {
         remove: links('asset: links to remove.'),
       } },
       run({ list: name, add = [], remove = [] }, { notify }) {
+        if (typeof name !== 'string' || !name.trim()) throw new Error('Provide a pick list name');
+        if (!Array.isArray(add) || !Array.isArray(remove)) throw new Error('add and remove must be arrays of asset: links');
         const list = name.trim();
         const created = !pickLists(db).some(each => each.list === list);
         // Every link is checked before anything changes.
@@ -195,9 +206,10 @@ export function catalogTools(db, previewDir, embedder, selection, making) {
           type: { type: 'string', enum: ['prop', 'character', 'creature', 'motion', 'sound'] },
           prompt: { type: 'string', description: 'One asset. A motion is one sentence about what a person does.' },
           size: { type: 'number', description: 'Prop or creature only: its longest side in meters. Leave out to have it estimated.' },
-          quality: { type: 'string', enum: ['draft', 'standard', 'high'], default: 'standard', description: 'Not for a motion or sound.' },
+          quality: { type: 'string', enum: ['draft', 'standard'], default: 'standard', description: 'Not for a motion or sound.' },
           auto: { type: 'boolean', default: false, description: 'Not for a motion or sound: build it in one go. Otherwise it waits for the user to pick a picture. Only when they ask not to be stopped.' },
-          build: { type: 'string', enum: Object.keys(creatureBuilds), description: 'Needed for a creature: the animal whose body it has, also when it is a monster. People and humanoid monsters are characters.' },
+          build: { type: 'string', enum: Object.keys(creatureBuilds), description: 'Needed for a creature: the animal whose body it has, also when it is a monster. People and humanoid monsters are characters, except centaurs, nagas, arachnes, satyrs, minotaurs and werewolves.' },
+          parts: { type: 'array', items: { type: 'string', enum: partNames }, description: 'Creature only, for a hybrid: parts of other animals on the body in build. At most one pair of wings, one tail and one pair of horns or antlers, on a wolf, lion, bear, horse, deer, bull, boar, badger or rat. A satyr, minotaur or werewolf can have wings.' },
           seconds: { type: 'number', description: 'Needed for a motion, 2 to 6 whole seconds, and a sound, 0.5 to 30.' },
           loop: { type: 'boolean', default: false, description: 'Motion only: ends as it starts, for a walk or an idle.' },
           takes: { type: 'integer', minimum: 1, maximum: 4, description: 'Motion or sound only. A motion makes 3 unless told otherwise, a sound 1.' },
@@ -205,7 +217,7 @@ export function catalogTools(db, previewDir, embedder, selection, making) {
         } } },
       } },
       run({ items }) {
-        if (!items.length || items.length > 8) throw new Error('Propose 1 to 8 assets at a time');
+        if (!Array.isArray(items) || !items.length || items.length > 8) throw new Error('Propose 1 to 8 assets at a time');
         for (const item of items) {
           const { setup } = (item.type === 'sound' ? making.sounds : making.meshes).list();
           if (setup) throw new Error(setup);

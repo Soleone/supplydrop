@@ -206,7 +206,7 @@ function SetMenu({
         <ChevronDown data-icon="inline-end" className="ml-auto" />
       </PopoverTrigger>
       <NavMenuContent align="start" side="top">
-        {naming ? (
+        {naming && (naming === "new" || set) ? (
           <NameForm
             naming={naming}
             start={naming === "rename" ? set!.name : naming === "copy" ? `${set!.name} copy` : ""}

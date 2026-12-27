@@ -54,24 +54,28 @@ export class UsageLimit extends Unavailable {
 
 // Epoch milliseconds of the next wall-clock time like "3am" or "3:30pm" in an IANA time zone.
 function nextWallClock(hour, minute, meridiem, zone, now) {
-  const h = (hour % 12) + (meridiem.toLowerCase() === 'pm' ? 12 : 0);
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23',
-    year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
-    .formatToParts(now).map(part => [part.type, Number(part.value)]));
-  const offset = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - Math.floor(now / 60_000) * 60_000;
-  let reset = Date.UTC(parts.year, parts.month - 1, parts.day, h, minute) - offset;
-  if (reset <= now) reset += 86400_000;
-  return reset;
+  try {
+    const h = (hour % 12) + (meridiem.toLowerCase() === 'pm' ? 12 : 0);
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: zone, hourCycle: 'h23',
+      year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' })
+      .formatToParts(now).map(part => [part.type, Number(part.value)]));
+    const offset = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute) - Math.floor(now / 60_000) * 60_000;
+    let reset = Date.UTC(parts.year, parts.month - 1, parts.day, h, minute) - offset;
+    if (reset <= now) reset += 86400_000;
+    return reset;
+  } catch {
+    return null;
+  }
 }
 
-function usageLimit(provider, error) {
+export function usageLimit(provider, error) {
   const output = `${error.stdout ?? ''}\n${error.stderr ?? ''}`.replaceAll('\\"', '"');
-  if (!/usage limit|usage_limit_reached|rate_limit_exceeded|usage_not_included|hit your limit|insufficient[ _](balance|quota)|code"?:\s*"?429/i.test(output)) return null;
+  if (!/usage limit|usage_limit_reached|rate_limit_exceeded|usage_not_included|hit your (?:[\w-]+ )?limit|insufficient[ _](balance|quota)|code"?:\s*"?429/i.test(output)) return null;
   const now = Date.now();
   const epoch = /"resets_at"\s*:\s*"?(\d{10,13})\b/.exec(output)?.[1] ?? /limit reached\|(\d{10,13})\b/i.exec(output)?.[1];
   const seconds = /"resets_in_seconds"\s*:\s*(\d+)\b/.exec(output)?.[1];
   const relative = /try again in\s*~?\s*(\d+)\s*(days?|d\b|hours?|hrs?|h\b|minutes?|mins?|m\b|seconds?|secs?|s\b)(?:\s*(\d+)\s*(minutes?|mins?|m\b))?/i.exec(output);
-  const wall = /resets (?:at )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([\w/+-]+)\)/i.exec(output);
+  const wall = /(?:resets|try again) (?:at )?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([\w/+-]+)\))?/i.exec(output);
   const units = { d: 86400, h: 3600, m: 60, s: 1 };
   const resetAt = epoch ? Number(epoch) * (epoch.length === 10 ? 1000 : 1)
     : seconds ? now + Number(seconds) * 1000
@@ -147,17 +151,26 @@ function codexAsker({ model, effort, signal }) {
         '--output-schema', 'schema.json', '-o', 'answer.json', ...codexImages(filenames), '--', question],
       { cwd, signal, effort, provider: 'Codex' });
       for (const line of stdout.split('\n')) {
-        const event = line.startsWith('{') && JSON.parse(line);
-        if (event?.type === 'turn.completed' && event.usage) onUsage?.(event.usage);
+        if (!line.startsWith('{')) continue;
+        try {
+          const event = JSON.parse(line);
+          if (event?.type === 'turn.completed' && event.usage) onUsage?.(event.usage);
+        } catch { /* ignore non-JSON output lines */ }
       }
-      return JSON.parse(await readFile(join(cwd, 'answer.json'), 'utf8'));
+      try {
+        return JSON.parse(await readFile(join(cwd, 'answer.json'), 'utf8'));
+      } catch (error) {
+        throw new Error(`Codex returned invalid JSON: ${error.message}`, { cause: error });
+      }
     });
   };
 }
 
 export const claudeExecutable = () => process.env.SUPPLYDROP_CLAUDE || 'claude';
-const claudeSignedIn = (executable, signal) => checkSignIn(executable, ['auth', 'status'], signal, stdout => JSON.parse(stdout).authMethod === 'claude.ai',
-  'Claude Code must be signed in with a Claude subscription, not an API key');
+const claudeSignedIn = (executable, signal) => checkSignIn(executable, ['auth', 'status'], signal, stdout => {
+  try { return JSON.parse(stdout)?.authMethod === 'claude.ai'; }
+  catch { return false; }
+}, 'Claude Code must be signed in with a Claude subscription, not an API key');
 
 function claudeAsker({ model, effort, signal }) {
   const executable = claudeExecutable();
@@ -170,9 +183,12 @@ function claudeAsker({ model, effort, signal }) {
         '--allowedTools', 'Read', '--permission-mode', 'dontAsk', '--no-session-persistence', '--model', model, '--effort', effort,
         '--output-format', 'json', '--json-schema', JSON.stringify(answerSchema),
         `${filenames.length ? `Read ${filenames.join(', ')} in the current directory. ` : ''}${question}`], { cwd, signal, effort, provider: 'Claude' });
-      const result = JSON.parse(stdout);
+      let result;
+      try { result = JSON.parse(stdout); }
+      catch (error) { throw new Error(`Claude returned invalid JSON: ${error.message}`, { cause: error }); }
       if (result.is_error) throw usageLimit('Claude', { stdout }) ?? new Error(`Claude failed: ${String(result.result).slice(0, 300)}`);
       if (result.usage) onUsage?.(result.usage);
+      if (result.structured_output == null) throw new Error('Claude returned no structured output');
       return result.structured_output;
     });
   };
@@ -219,7 +235,15 @@ export function codexPainter(signal) {
     if (!signedIn) { await codexSignedIn(executable, signal); signedIn = true; }
     return inBatchDirectory(images, async (cwd, filenames) => {
       const { stdout } = await run(executable, [...codexExec, ...codexImages(filenames), '--', brief], { cwd, signal, provider: 'Codex' });
-      const thread = stdout.split('\n').map(line => line.startsWith('{') && JSON.parse(line)).find(event => event?.type === 'thread.started')?.thread_id;
+      let thread;
+      for (const line of stdout.split('\n')) {
+        if (!line.startsWith('{')) continue;
+        try {
+          const event = JSON.parse(line);
+          if (event?.type === 'thread.started') { thread = event.thread_id; break; }
+        } catch { /* ignore non-JSON output lines */ }
+      }
+      if (!thread) throw new Error('Codex drew no image');
       const dir = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'generated_images', String(thread));
       const files = (await readdir(dir).catch(() => [])).filter(name => name.endsWith('.png')).sort();
       if (!files.length) throw new Error('Codex drew no image');

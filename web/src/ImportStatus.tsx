@@ -121,6 +121,11 @@ export function headline(job: ImportJob | null, now: number): [string, string] {
   if (job.listing && job.state === "done")
     return ["Your Fab library is listed", "Tick the packs to import."];
   const imported = job.live ? broughtIn(job.live) : "";
+  if (job.state === "running" && job.regenerating)
+    return [
+      `Regenerating ${count(job.regenerating.assets)} ${job.regenerating.assets === 1 ? "asset" : "assets"}`,
+      `Since ${clock(job.startedAt)}, ${time}`,
+    ];
   if (job.state === "running")
     return ["Importing", `Since ${clock(job.startedAt)}, ${time}${imported}`];
   if (job.state === "stopping") return ["Stopping", "Ending the current steps and closing Unreal"];

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { fitting, links } from '../src/catalog.js';
 import { briefStore } from '../src/briefs.js';
 import { creatureBuilds, wanted } from '../src/drafts.js';
-import { addProject, planFetch } from '../src/fetch.js';
+import { addProject, planFetch, setProjectSettings } from '../src/fetch.js';
 import { meshJobs } from '../src/mesh-generate.js';
 import { brief } from '../src/openai-images.js';
 import { fakeCodex, fixture, lid, mesh, run, seeingCodex, startJobs } from './mesh-fixture.js';
@@ -56,6 +56,54 @@ test('generate.steps: stop after the pictures and the mesh, keep every take, and
   assert.deepEqual(meshes.drafts().drafts.map(({ id }) => id), [next.id]);
 });
 
+test('generate.opens: a chest opens where its lid was found or said to begin, and a new skin opens at the same place', async t => {
+  const { db, directory, meshes, pack } = fixture(t);
+  const draft = async body => { const made = await meshes.draft(body); await meshes.wait(); return meshes.drafts().drafts.find(({ id }) => id === made.id); };
+  const { id } = await draft({ action: 'new', kind: 'prop', prompt: 'a chest', size: 0.8, imageModel: 'flux2', auto: true });
+  const finish = async opens => {
+    await meshes.draft({ action: 'set', id, opens });
+    const { takes, pick } = await draft({ action: 'run', id, step: 'finish' });
+    return [takes.mesh.length, takes.finish.length, takes.finish.find(take => take.id === pick.finish)];
+  };
+  const [, , found] = await finish({});
+  assert.deepEqual([found.pivot, found.clips, found.lid.seam, found.lid.front], ['stands', ['Open'], 0.62, 'x']);
+  const [meshCount, takeCount, said] = await finish({ seam: 0.5 });
+  assert.deepEqual([meshCount, takeCount, said.lid.seam], [1, 3, 0.5]);
+  assert.equal((await finish(null))[2].lid, undefined);
+  assert.equal((await finish({}))[2].id, found.id);
+
+  const { saved } = await draft({ action: 'save', id, pack: pack.title });
+  writeFileSync(join(directory, 'Breakwater.uproject'), '{}');
+  addProject(db, directory);
+  const imported = () => planFetch(db, [saved[0]], join(directory, 'Breakwater.uproject')).generated[0];
+  assert.deepEqual([Boolean(imported().opens), imported().chest], [true, undefined]);
+  setProjectSettings(db, { project: 'Breakwater', chest: '/Game/World/BP_Chest' });
+  assert.equal(imported().chest, '/Game/World/BP_Chest', "it becomes the game's own chest");
+
+  const skin = await draft({ action: 'new', skinOf: saved[0], prompt: 'polished gold', auto: true });
+  assert.deepEqual(skin.settings.opens, { seam: 0.62, front: 'x' });
+
+  await assert.rejects(meshes.draft({ action: 'set', id, opens: { seam: 1 } }), /begins at 0.2 to 0.95/);
+  await assert.rejects(meshes.draft({ action: 'set', id, opens: {}, pivot: 'hangs' }), /that stands/);
+  await assert.rejects(meshes.draft({ action: 'new', kind: 'character', prompt: 'a knight', imageModel: 'flux2', opens: {} }), /that stands/);
+});
+
+test('generate.metal-glass: turning metal into glass only remakes the game mesh of a prop, and turning it off brings the first one back', async t => {
+  const { meshes } = fixture(t);
+  const { id } = await meshes.draft({ action: 'new', kind: 'prop', prompt: 'a potion', size: 0.15, imageModel: 'flux2', auto: true });
+  await meshes.wait();
+  const finish = async glassy => {
+    await meshes.draft({ action: 'set', id, glassy });
+    await meshes.draft({ action: 'run', id, step: 'finish' });
+    await meshes.wait();
+    const { takes, pick } = meshes.drafts().drafts.find(draft => draft.id === id);
+    return [takes.mesh.length, takes.finish.map(take => take.glassy), takes.finish.findIndex(take => take.id === pick.finish)];
+  };
+  assert.deepEqual(await finish(true), [1, [undefined, true], 1]);
+  assert.deepEqual(await finish(false), [1, [undefined, true], 0]);
+  await assert.rejects(meshes.draft({ action: 'new', kind: 'character', prompt: 'a knight', imageModel: 'flux2', glassy: true }), /Only props can be glass/);
+});
+
 test('generate.pictures: each picture can be seen while the next is drawn, and stays when the rest is stopped', async t => {
   const { meshes } = fixture(t);
   const { id } = await meshes.draft({ action: 'new', kind: 'prop', prompt: 'wait after one', size: 1, imageModel: 'flux2', takes: 3 });
@@ -102,6 +150,8 @@ test('generate.set: a language model plans it for the game, and nothing is made 
   const assets = [{ prompt: 'Hydra: a swamp hydra', size: 6, build: 'hydra', heads: 3 }];
   assert.deepEqual(await meshes.plan(asked), { style: 'Worn', assets });
   assert.deepEqual(await meshes.plan({ ...asked, project: 'Breakwater' }), { style: undefined, assets }, 'the project has a style of its own');
+  seeingCodex(t, directory, [{ style: 'Worn', assets: [{ prompt: 'Hydra: a swamp hydra', size: 6, use: 'stands', glows: false, underside: '' }] }]);
+  assert.deepEqual((await meshes.plan({ ...asked, written: true })).assets, [{ prompt: 'Hydra: a swamp hydra', size: 6 }], 'a language model needs no body to rig');
   assert.deepEqual(meshes.drafts().drafts, []);
 });
 
@@ -116,6 +166,29 @@ test('generate.notify: once nothing is left to do, one note says how it all went
   await make('Lamp: brass');
   await meshes.wait();
   assert.deepEqual(told, [{ title: '3 generation jobs are done', body: '1 saved to a pack, 1 ready to look at, 1 failed.' }, { title: 'Lamp', body: 'Ready to look at.' }]);
+});
+
+test('generate.hybrid: parts of other animals are drawn, rigged and kept with a creature', async t => {
+  const { meshes, pack, packs } = fixture(t);
+  const hybrid = { action: 'new', kind: 'creature', prompt: 'a manticore', size: 3, imageModel: 'flux2', build: 'lion', parts: ['scorpion-tail', 'goat-horns'] };
+  await assert.rejects(meshes.draft({ ...hybrid, parts: ['tentacles'] }), /Choose its parts/);
+  await assert.rejects(meshes.draft({ ...hybrid, parts: ['bat-wings', 'feathered-wings'] }), /one kind of wings/);
+  await assert.rejects(meshes.draft({ ...hybrid, build: 'spider' }), /Only these can have the tail of a scorpion: wolf/);
+  await assert.rejects(meshes.draft({ ...hybrid, build: 'minotaur' }), /Only these can have the tail of a scorpion/);
+  assert.match(brief.creature('a demon', '', 'satyr', 1, ['bat-wings']), /two animal legs.*On its back it has its two bat wings.*with two wings, two arms, two legs/);
+  const { id } = await meshes.draft({ ...hybrid, auto: true, pack: pack.pack });
+  await meshes.wait();
+  const asset = () => meshes.drafts().drafts.find(draft => draft.id === id);
+  assert.equal(asset().error, undefined);
+  assert.deepEqual(asset().takes.finish[0].parts, hybrid.parts);
+  // The game mesh loses the tail it was born with, so the check of its picture must not refuse that one.
+  assert.match(wanted(asset()), /leave it out when counting tails/);
+  const saved = JSON.parse(readFileSync(join(packs.target(pack.pack).directory, `${asset().saved[0].path}.json`), 'utf8'));
+  assert.deepEqual(saved.delivery.parts, hybrid.parts);
+
+  // The picture shows them, so they stay. The body can still become a similar one.
+  await assert.rejects(meshes.draft({ action: 'set', id, parts: [] }), /drawn with other parts/);
+  await meshes.draft({ action: 'set', id, build: 'horse', parts: hybrid.parts.toReversed() });
 });
 
 test('generate.creature: a creature is drawn over its own pose, rigged by its build, and saved with its clips', async t => {
@@ -329,6 +402,88 @@ test('generate.touch: marked spots are removed or smoothed as another mesh, whic
   }
 });
 
+test('generate.spot: a marked spot changes in the picture and in the mesh, and the mesh before stays', async t => {
+  const { meshes, pack } = fixture(t);
+  const asset = () => meshes.drafts().drafts[0];
+  const { id } = await meshes.draft({ ...lid, check: false, auto: true, pack: pack.pack });
+  await meshes.wait();
+  const { pick: finished } = asset();
+  const marks = [[0.1, 0.2, 0.3, 0.05]];
+  await assert.rejects(meshes.draft({ action: 'change', id, change: 'a brass lock', marks: [] }), /Mark 1 to 100/);
+
+  await meshes.draft({ action: 'change', id, change: 'a brass lock', marks, auto: true });
+  assert.deepEqual(meshes.list().jobs[0].steps.map(({ id }) => id).filter(id => !id.startsWith('load')), ['place', 'image 1', 'cutout', 'mesh', 'finish']);
+  await meshes.wait();
+  let { error, takes, pick } = asset();
+  assert.equal(error, undefined);
+  assert.deepEqual([takes.image.at(-1).changes, takes.image.at(-1).place], [['a brass lock'], { mesh: finished.mesh, marks }]);
+  assert.deepEqual([takes.mesh.length, takes.mesh[1].before, takes.mesh[1].from], [2, finished.mesh, pick.cutout]);
+  assert.deepEqual([pick.mesh, pick.finish], [takes.mesh[1].id, takes.finish[1].id]);
+  assert.ok(meshes.list().jobs[0].steps.every(({ endedAt }) => endedAt), 'nothing it planned is left over');
+
+  // Another mesh from that picture holds on to the same one, and a change of the whole picture lets go of it.
+  await meshes.draft({ action: 'run', id, step: 'mesh' });
+  await meshes.wait();
+  assert.equal(asset().takes.mesh[2].before, finished.mesh);
+  await meshes.draft({ action: 'change', id, change: 'all in silver', auto: true });
+  await meshes.wait();
+  assert.equal(asset().takes.mesh[3].before, undefined);
+
+  // A spot the picture doesn't show leaves what there was, and trying again does the same.
+  ({ pick } = asset());
+  for (const input of [{ action: 'change', change: 'a hinge', marks: [[0, 0, 0, 9]], auto: true }, { action: 'retry' }]) {
+    await meshes.draft({ ...input, id });
+    await meshes.wait();
+    assert.match(asset().error.message, /doesn't show the marked spot/);
+    assert.deepEqual(asset().pick, pick);
+  }
+
+  // A spot on its back is changed in a picture from there, beside the one it has.
+  const front = asset().takes.image.find(({ id }) => id === pick.image).picture;
+  await meshes.draft({ action: 'change', id, change: 'a brass handle', marks: [[0, 0, 0, 7]], auto: true });
+  await meshes.wait();
+  ({ error, takes, pick } = asset());
+  assert.equal(error, undefined);
+  const [picture, cutout] = ['image', 'cutout'].map(step => takes[step].find(take => take.id === pick[step]));
+  assert.equal(picture.picture, front);
+  assert.ok([picture, cutout].every(take => existsSync(meshes.draftFile(id, take.id, 'side')) && existsSync(meshes.draftFile(id, take.id, 'picture'))));
+  assert.equal(takes.mesh.at(-1).from, cutout.id);
+
+  // Also after something was removed.
+  await meshes.draft({ action: 'touch', id, mode: 'remove', marks });
+  await meshes.wait();
+  const touched = asset().pick.mesh;
+  await meshes.draft({ action: 'change', id, change: 'a brass lock', marks, auto: true });
+  await meshes.wait();
+  assert.equal(asset().takes.mesh.at(-1).before, touched);
+});
+
+test('generate.spot: the rest stays as big as it was when a change makes the asset longer', async t => {
+  const { meshes } = fixture(t);
+  const asset = () => meshes.drafts().drafts[0];
+  const { id } = await meshes.draft({ ...lid, size: 0.6, check: false, auto: true });
+  await meshes.wait();
+  const { pick } = asset();
+  const sizes = () => { const { size, takes, pick } = asset(); return [size, takes.finish.find(({ id }) => id === pick.finish)?.size]; };
+  await meshes.draft({ action: 'change', id, change: 'a long handle', marks: [[0, 0, 0, 6]], auto: true });
+  await meshes.wait();
+  assert.deepEqual(sizes(), [0.9, 0.9]);
+  const drawn = asset().takes.image.at(-1);
+  assert.deepEqual([drawn.side, drawn.picture, drawn.scale, existsSync(join(meshes.draftFile(id, drawn.id, 'picture'), '../..', drawn.was))], [undefined, `image/${drawn.id}.png`, 1.4, true]);
+  await meshes.draft({ action: 'change', id, change: 'a brass lock', marks: [[0, 0, 0, 0.1]], auto: true });
+  await meshes.wait();
+  assert.equal(asset().takes.image.at(-1).scale, 1.4);
+  assert.deepEqual(sizes(), [0.9, 0.9]);
+  await meshes.draft({ action: 'touch', id, mode: 'remove', marks: [[0, 0, 0, 6]] });
+  await meshes.wait();
+  assert.equal(asset().size, 0.6);
+  // The first mesh has the size it had, also after another one was given by hand.
+  await meshes.draft({ action: 'pick', id, step: 'mesh', take: asset().takes.mesh[2].id });
+  await meshes.draft({ action: 'set', id, size: 1.2 });
+  await meshes.draft({ action: 'pick', id, step: 'mesh', take: pick.mesh });
+  assert.equal(asset().size, 0.8);
+});
+
 test('generate.part: a part of a picture becomes an asset of its own, in the size and style of the whole', async t => {
   const { directory, meshes } = fixture(t);
   await fakeCodex(t, directory);
@@ -459,6 +614,23 @@ test('generate.head: another of the heads built for a half-human goes on the sam
   assert.equal((await swap(5)).pick.mesh, swapped.mesh);
   assert.deepEqual([(await swap(2)).pick.finish, asset().takes.mesh.length], [finish, 3]);
   await assert.rejects(meshes.draft({ action: 'head', id, head: 8 }), /Choose one of its 8 heads/);
+});
+
+test('generate.spot: a marked spot keeps the head of its mesh, unless the head is marked', async t => {
+  const { meshes } = fixture(t);
+  const asset = () => meshes.drafts().drafts[0];
+  const { id } = await meshes.draft({ action: 'new', kind: 'character', prompt: 'a guard', check: false, imageModel: 'flux2', takes: 1, auto: true });
+  await meshes.wait();
+  await meshes.draft({ action: 'head', id, head: 5 });
+  await meshes.wait();
+  for (const radius of [1, 8]) {
+    await meshes.draft({ action: 'change', id, change: 'a horned helmet', marks: [[0, 1, 0, radius]], auto: true });
+    await meshes.wait();
+    assert.equal(asset().error, undefined);
+  }
+  const [, , kept, marked] = asset().takes.mesh;
+  assert.deepEqual([kept.head, marked.head], [5, 2]);
+  assert.ok(existsSync(meshes.draftHeadFile(id, marked.id, 'picture')), 'its new heads are there to choose from');
 });
 
 test('generate.head: a character gets one too, but only its best mesh, and an outfit or a rough mesh none', async t => {

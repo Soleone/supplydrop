@@ -20,11 +20,12 @@ const tasks = {
 };
 
 // Runs a sound step on every sound it hasn't heard yet. The worker starts only when there is work, since loading a
-// model takes a while and most of the GPU.
-export async function hearSounds(db, previewDir, step, { log, signal, onProgress }) {
+// model takes a while and most of the GPU. ids limits it to those assets.
+export async function hearSounds(db, previewDir, step, { ids = null, log, signal, onProgress }) {
   // A redone pack goes first, then the pack with the fewest left, so packs finish one by one.
   const targets = db.prepare(`SELECT id, path, media, ${inputOf(step)} FROM assets a WHERE a.kind = 'sound' AND ${pending(step)}
-    ORDER BY ${redoneFirst('a.pack')}, count(*) OVER (PARTITION BY pack), pack, path`).all();
+    AND (?1 IS NULL OR id IN (SELECT value FROM json_each(?1)))
+    ORDER BY ${redoneFirst('a.pack')}, count(*) OVER (PARTITION BY pack), pack, path`).all(ids && JSON.stringify(ids));
   const done = { heard: 0, failed: 0 };
   if (!targets.length) return done;
   onProgress({ loading: true, total: targets.length, finished: 0 });

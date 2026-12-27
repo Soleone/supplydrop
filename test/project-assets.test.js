@@ -267,4 +267,17 @@ test('browse.remove: takes what nothing else uses, refuses what is used, and und
   assert.deepEqual(crate.map(file => existsSync(join(content, file))), [true, true, true]);
   assert.equal(existsSync(join(dir, 'Game', 'Saved', 'SupplydropRemoved', id)), false);
   await assert.rejects(restoreRemoval(project, '../..'), /no longer kept/);
+
+  // Companion .uexp and .ubulk files leave and come back with their .uasset.
+  put('Content/Ruins/SM_Crate.uexp', Buffer.from('exp'));
+  put('Content/Ruins/SM_Crate.ubulk', Buffer.from('bulk'));
+  const withSplit = await plan('SM_Crate');
+  assert.ok(withSplit.files.includes('Ruins/SM_Crate.uexp'));
+  assert.ok(withSplit.files.includes('Ruins/SM_Crate.ubulk'));
+  const removedSplit = await removeAssets(db, project, { assets: [asset('SM_Crate')], files: withSplit.files });
+  assert.equal(existsSync(join(content, 'Ruins/SM_Crate.uexp')), false);
+  assert.equal(existsSync(join(content, 'Ruins/SM_Crate.ubulk')), false);
+  await restoreRemoval(project, removedSplit.id);
+  assert.equal(existsSync(join(content, 'Ruins/SM_Crate.uexp')), true);
+  assert.equal(existsSync(join(content, 'Ruins/SM_Crate.ubulk')), true);
 });

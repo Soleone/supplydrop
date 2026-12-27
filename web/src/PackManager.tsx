@@ -1,5 +1,5 @@
 import { ArrowRight, Download, Eye, EyeOff, Folder, Pin, Star } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   loadPackInventory,
   openPackFolder,
@@ -154,16 +154,33 @@ export function PackManager({
       setPending(false);
     }
   };
+  const [wasOpen, setWasOpen] = useState(open);
+  if (wasOpen !== open) {
+    setWasOpen(open);
+    if (!open) {
+      setInspection(undefined);
+      setConfirmRemoval(undefined);
+      setDownload(undefined);
+      setNotice("");
+    }
+  }
+  const downloadReqRef = useRef(0);
+  useEffect(() => {
+    if (!open) downloadReqRef.current++;
+  }, [open]);
   const prepareDownload = async (pack: string) => {
+    const reqId = ++downloadReqRef.current;
     setPending(true);
     setNotice("");
     try {
-      setDownload(await planPackDownload(pack));
+      const plan = await planPackDownload(pack);
+      if (reqId !== downloadReqRef.current) return;
+      setDownload(plan);
       setKeep(true);
     } catch (failure) {
-      setNotice((failure as Error).message);
+      if (reqId === downloadReqRef.current) setNotice((failure as Error).message);
     } finally {
-      setPending(false);
+      if (reqId === downloadReqRef.current) setPending(false);
     }
   };
   const queueDownload = async (pack: string) => {

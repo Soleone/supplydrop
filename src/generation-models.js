@@ -24,6 +24,10 @@ export const meshModels = {
 const motionModels = {
   kimodo: { label: 'Kimodo', folder: 'kimodo', gigabytes: 22, native: true, license: 'NVIDIA Open Model License', url: 'https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2', gated: 'https://huggingface.co/meta-llama/Meta-Llama-3-8B-Instruct', gatedName: 'Meta Llama 3', note: 'Makes people move, from a description.' },
 };
+// What a language model builds with. TRELLIS.2 installs it too, but this way takes no graphics card.
+const llmTools = {
+  blender: { label: 'Blender', folder: 'blender', gigabytes: 1, native: true, license: 'GPL', url: 'https://www.blender.org', note: 'What a language model builds with, on the processor.' },
+};
 // Elsewhere sounds have their own folder and Python, see audio/README.md.
 const soundModels = {
   'stable-audio': { label: 'Stable Audio 3', folder: 'stable-audio', gigabytes: 17, native: true, license: 'Stability AI Community License', url: 'https://huggingface.co/stabilityai/stable-audio-3-medium', gated: 'https://huggingface.co/stabilityai/stable-audio-3-medium', note: 'Makes sound effects, from a description.' },
@@ -34,7 +38,7 @@ const soundModels = {
 export function modelLibrary(db, root, python) {
   db.exec('CREATE TABLE IF NOT EXISTS hidden_models (id TEXT PRIMARY KEY)');
   const host = modelHost(root);
-  const groups = { image: imageModels, mesh: meshModels, motion: motionModels, ...(host.native && { sound: soundModels }) };
+  const groups = { image: imageModels, mesh: meshModels, motion: motionModels, llm: llmTools, ...(host.native && { sound: soundModels }) };
   let folders;
   let current;
   // What was asked for while another one was being installed.

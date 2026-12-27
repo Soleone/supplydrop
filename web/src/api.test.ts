@@ -5,6 +5,7 @@ import {
   masterLimits,
   startFetch,
   packSource,
+  searchAssets,
   favoriteMeshes,
   setFavoriteMesh,
 } from "@/api";
@@ -110,4 +111,34 @@ test("browse.copy-path: folder assets copy the full original file path", () => {
 test("browse.copy-path: Unreal assets keep their object path", () => {
   const path = "/Game/Props/SM_Chair.SM_Chair";
   expect(assetCopyPath({ path, metadata: {} })).toBe(path);
+});
+
+test("browse.can-play: each animation is asked for by itself, and an empty filter isn't sent", async () => {
+  const asked: URLSearchParams[] = [];
+  vi.stubGlobal("fetch", (url: string) => {
+    asked.push(new URL(url, "http://localhost").searchParams);
+    return Promise.resolve(Response.json({ results: [], nextOffset: null }));
+  });
+  const query = {
+    q: "",
+    kind: "skeletal-mesh",
+    pack: "",
+    skeleton: "",
+    composites: "",
+    in: "",
+    tag: "",
+    ids: "",
+    labeled: "",
+    offset: 0,
+  };
+  try {
+    const { signal } = new AbortController();
+    await searchAssets({ ...query, withAnimation: "hit,death", minAnimations: "20" }, signal);
+    await searchAssets({ ...query, withAnimation: "", minAnimations: "" }, signal);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(asked[0].getAll("withAnimation")).toEqual(["hit", "death"]);
+  expect(asked[0].get("minAnimations")).toBe("20");
+  expect(asked[1].has("withAnimation") || asked[1].has("minAnimations")).toBe(false);
 });

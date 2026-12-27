@@ -42,7 +42,17 @@ export function Welcome({
   const { job, canStage } = feed;
   const running = importing(feed);
   useEffect(() => {
-    if (canStage && !running) void loadImportQueue().then((queue) => setPacks(queue.packs));
+    if (!canStage || running) return;
+    let current = true;
+    void loadImportQueue().then(
+      (queue) => {
+        if (current) setPacks(queue.packs);
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
   }, [canStage, running]);
 
   const unreal = computer?.unreal[0];

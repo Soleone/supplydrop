@@ -13,7 +13,12 @@ import {
 
 describe("generate.direction", () => {
   test("generate.direction: a listed project without notes changes nothing until it has some", () => {
-    const game = { name: "SoulsLoop", file: "/games/SoulsLoop.uproject", engine: "5.9" };
+    const game = {
+      name: "SoulsLoop",
+      file: "/games/SoulsLoop.uproject",
+      engine: "5.9",
+      settings: {},
+    };
     const directed = (projects: Projects["projects"]) =>
       resolveDirection(
         { ...emptyLibrary(), Project: projectBriefs(projects, "SoulsLoop") },

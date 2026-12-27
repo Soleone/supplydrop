@@ -28,11 +28,12 @@ kind are in the `KINDS` table:
 
 | Kind | Triangles | Rebuild grid | Texture |
 | --- | ---: | ---: | ---: |
-| Prop | 5,000 | 192 | 2048 |
+| Prop | 5,000 | 384 | 2048 |
 | Character | 30,000 | 512 | 4096 |
 | Creature | 20,000 | 512 | 2048 |
 
-Props stay low because the baked normal map carries the detail. Characters need more triangles and a finer grid,
+Props stay low because the baked normal map carries the detail. Their grid costs no triangles: at 192 the gaps between bars and
+planks fuse shut, at 384 they stay open and the mesh is closer to its source. Characters need more triangles and a finer grid,
 or faces turn to mush up close. Creatures need the finer grid as well: at 192 a wolf's toes and a centaur's fingers fuse,
 and more triangles don't bring them back. The page starts creatures at 40,000: the rig replaces the generated wings, which
 take about half of a dragon's.
@@ -45,7 +46,7 @@ What that costs in a game, measured with 24 running wolves at 1440p on an RTX 40
 | Nanite | 5.04 | 5.16 | 5.30 | 5.59 |
 
 Nanite also took about 820 MB more video memory, so creatures are normal meshes. Part of that is a fixed cost that a game already
-using Nanite has paid. A finer grid doesn't help small props: with the normal map 192 and 512 look alike, and 384 tore holes in thin soil.
+using Nanite has paid.
 
 The rebuild wraps both sides of every wall, so a closed object gets a second layer inside that nobody can see.
 For props, `drop_hidden` in `simplify.py` removes what no ray from outside reaches, before simplifying. That nearly doubles the
@@ -54,17 +55,16 @@ Characters keep the hidden layer: without it a cape outweighs the legs in the ri
 Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_hidden_test.py`, which needs the GPU.
 
 The coarse rebuild also pads the shape. Before unwrapping, `cleanup.py` moves each simplified vertex at most
-one grid cell toward the nearest point of the high-poly source. It backs off at folds, collapsing triangles
-and new intersections between triangles without shared vertices. If the checks don't converge, it keeps the
-original mesh. This improves fit without adding triangles; it doesn't repair existing holes or restore missing
-anatomy. Check `lod<budget>_refit` in the cleanup JSON. For manual bakes pass the same `--low-resolution` as
+one grid cell toward the nearest point of the high-poly source, averaged with its neighbors so it leaves no
+dents. Where that would fold, collapse or newly cross triangles, it eases off around the spot. This improves
+fit without adding triangles; it doesn't repair existing holes or restore missing anatomy. For manual bakes pass the same `--low-resolution` as
 in `mesh_trellis.py`; omit it to keep the original positions. `make.py` passes it automatically.
 `QUALITIES` sets what TRELLIS itself spends: `standard` runs `1024_cascade`, `draft` runs `512`. The high-poly mesh always keeps up to 1M faces. In a benchmark of props from 100k to 1M faces, the size
 changed the GPU work by about a second and the bake by about 5 s per take, while 100k lost visible detail.
 
 `make.py finish` writes everything needed to do it again into `winner.master`: colored high PLY, aligned scalar data if present, matching simplified PLY, source, cutout and a checksummed recipe. No model tensors. `python3 mesh/make.py export prop /tmp/new-job winner.master 75000 direct` runs the CuMesh environment and Blender, without loading AI models. Use an empty output folder. `grid` at the original target reads the saved simplified PLY. The application also caches the original FBX for exact restoration. Run `python3 test/mesh_master_test.py` for archive integrity and a model-free replay check.
 
-Test the geometry guards with `$MESH_MODELS/blender -b --python-exit-code 1 --python test/mesh_surface_test.py`.
+Test the geometry guards with `$MESH_MODELS/blender -b --python-exit-code 1 --python test/mesh_surface_test.py`. `test/mesh_collision_test.py` runs the same way.
 
 Characters also recover detail from the front-view cutout directly on the baked base color. `reference_detail.py`
 checks silhouette overlap and head alignment, then blends fine contrast onto visible face and upper-body texels.
@@ -81,6 +81,19 @@ Textures don't come from the vertices: `<take>.grid.npz` keeps the mesh model's 
 times more detail. `cleanup.py` bakes where on the surface every texel lies, and `full_color.py` reads the grid there.
 Meshes made before it was kept still bake from their vertices.
 
+`one_place.py` changes one place of a mesh from a changed picture. `encoding.py` first turns the mesh back into what each of
+TRELLIS.2's steps ends in, within about a thousandth of its size. After every sampling step all cells outside the marked balls
+go back to that, so only the place is made up, and it fits what is around it. Where the picture doesn't show the marked spot,
+or the mesh came out in another shape than its picture, `side_view.py` renders the mesh from the side that shows the spot best.
+The painter changes that, and TRELLIS builds the place from it: it needs no picture from the front, since what is held already
+says which way the mesh faces. Without holding, a new picture gives a new mesh everywhere, even with the same seed: a post came
+out turned by 90 degrees.
+What is drawn past the end of a mesh has no room in the cube TRELLIS builds in, so the mesh shrinks into it first and is put back at
+its own scale afterwards. Such a mesh is larger than 1. `real_size.py` says how much, and the asset's size grows with it.
+A local painter only gets the marked part, up close (`close_up.py`), because it draws tints and masks into the picture.
+Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_place_test.py` and `mesh_close_up_test.py`, and the encoding with
+`mesh_encoding_test.py`, which says how to start it.
+
 `cleanup.py --occlusion` also bakes ambient occlusion, which `make.py` always asks for. It goes in the red of the packed
 texture. FBX has no slot for that one, so it travels in the roughness slot and the importer finds it by its name.
 `--pivot hangs|wall|door|lid` moves the origin from the base to where a game holds the prop (`PIVOTS` in `cleanup.py`).
@@ -93,6 +106,9 @@ Glass needs no option. The grid keeps TRELLIS.2's opacity, which is about .5 on 
 a blended material of their own. The FBX keeps one, and the importer makes its instance masked, with dithering. Characters
 stay solid, or their empty heads would show behind their glasses.
 
+TRELLIS.2 can also take a whole bottle for opaque, slightly dull metal. `make.py finish --glassy` turns everything over half
+metallic into nonmetal with a roughness of .1. It can't tell real metal apart, so it is for things without any.
+
 `make.py finish --match` gives the mesh the colors of its cutout (`tones.py`): it looks for the view where both
 overlap best and learns from there how far each color is off. Below 70% overlap only brightness and strength follow.
 Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_tones_test.py`.
@@ -101,6 +117,17 @@ Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_tones_test.py`.
 from straight below, FLUX.2 klein paints over it, and the result goes back onto the high-poly's vertex colors before
 baking. The master keeps the painted surface.
 
+`open_lid.py` turns a finished closed chest into one that opens, in a few seconds and without the GPU:
+`$MESH_MODELS/blender -b --python mesh/open_lid.py -- chest.glb out_dir`. Asked for a lid alone, the mesh models often made a
+whole small chest, and lid and body never had the same proportions. Cut from one chest they fit exactly, also under a new
+skin. It finds the seam and the side with the lock itself (`--seam .6` and `--front=-x` override it), gives both parts walls, a
+rim and an inside in the chest's own wood, and puts the lid's origin on the hinge. The GLB has a clip that opens it. The JSON
+beside it has the hinge and its limits, the inside, where hands lift the lid and hulls for physics. `crossing` is how deep
+the lid cuts into the body on its way: up to 1 cm where the lid sticks out at the back is normal. `make.py finish --opens` runs it
+on the baked mesh, for the Lid opens switch. In Unreal the importer adds a Blueprint, `BP_<name>`, with the lid on its hinge. In a project that names its own `chest`, it is a child of that. Otherwise roll the
+`Lid` component, or let it simulate physics and it swings between the hinge's limits by itself. Test
+it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_open_lid_test.py`.
+
 Use Browse or `fetch` to import into Unreal. Dragging the FBX directly into Interchange treats roughness as
 shininess and leaves metallic disconnected. `unreal/import_generated.py` instead puts every import on
 one two-sided material per project, `Generated/M_Generated`, whose texture parameters, `GlowStrength` and switches the
@@ -108,6 +135,11 @@ imported instance sets. It is made once and never overwritten, so edits to it sh
 check the saved parent graph and linear scalar maps in a fresh project. On characters, check that the imported
 bone tree starts at `root`, not `pelvis`, and includes `ik_foot_root` and `ik_hand_root`. An assigned skeleton
 alone does not prove that Unreal merged the bone tree. The importer leaves assets that exist alone, so import a changed rig under a new name.
+
+In Unreal 5.9 the importer also gives characters and creatures a physics asset, `PHYS_<name>`, with a capsule or a box on up to
+24 bones, so that shots hit them and they can fall as a ragdoll (`unreal/physics_bodies.py`). Joints bend 45 degrees each way
+and body parts don't collide with each other, as in Unreal's automatic asset. Turn on Simulate Physics with the Ragdoll collision
+profile to try it. Older versions can't make it from a script, and the import says so.
 
 ## Creatures
 
@@ -123,7 +155,7 @@ and badgers, or one of its own for everything that isn't an ordinary animal on f
 | `rig.py` | Finds the joints from the surface (`fit.py`) and weights the skin (`weights.py`). |
 | `plant.py` | Idle, Walk, Trot (`walk.py`) and Run, with feet locked to the ground at one speed. Hooves gallop and keep their front knees straight under load. |
 | `clips.py` | The other clips, keyed by hand in degrees and hip heights in `CLIPS`. Hooves kick instead of swiping and pouncing. |
-| `bake.py` | Back to the asked size; writes GLB, FBX, the preview and `rigged.json` with each clip's length and speed. |
+| `bake.py` | Back to the asked size; writes GLB, FBX in centimeters down to the bones, because a ragdoll of scaled bones sinks into the floor, the preview and `rigged.json` with each clip's length and speed. |
 
 Lizards and snakes share only `mouth.py` and `bake.py` with those. `straighten.py` finds the line through the middle of the
 body and lays it out straight, whatever curve it was drawn in; `reptile.py` puts a chain of joints along it, finds a
@@ -162,6 +194,10 @@ Birds, bats and wyverns: `perch.py` finds the wings, the two legs, the neck and 
 stumps onto the back; `flyer.py` gives
 it new ones, a rig and the clips. Bats and wyverns are drawn upright and nearly from the front: drawn level, every wyvern got hind legs as well as wings. A mesh that
 leans back onto its tail is tipped forward until it stands on its feet, and small scraps that float beside the body are removed.
+
+A pterosaur is a flyer too, with a wing of its own kind in `wing.py`: a `membrane` that hangs from one long finger. It walks on its
+feet and its wrists. `flyer.py` finds how far it has to stoop until its wrists reach the ground, and `grip` in `wing.py` bends each arm so
+that its hand stays where it stands. Its picture has no room for the long wings it really has, so the new ones are a quarter longer.
 
 Griffins, pegasi and dragons take the four-legged way with two steps more. `pluck.py` cuts the wings off before `prep.py`
 looks for the legs and presses what is left of them onto the back. `graft.py` hangs new ones from the spine joint between the
@@ -210,6 +246,20 @@ get four times the triangles, so bent fingers stay round. A mesh whose arms or h
 Good fingers start with the picture: over a guide with fists the image model drew four or six, and the mesh made eight of them. The guides now
 have open hands. A vision model shown a whole picture always counts five fingers, so `handFaults` in `src/checks.js` shows it each hand enlarged,
 and prefers pictures where both are right. If none is, the best one is still built.
+
+Satyrs, minotaurs and werewolves are cut at the waist the same way. `upright.py` gives what is left, two legs and maybe a tail, the rig of a bird
+without its neck and wings, and `human.py` puts the rest on top, animal's head and all. `mouth.py` opens the muzzle of a minotaur or werewolf, from the folder `head`; one without a clear mouth keeps it closed.
+
+With wings, `waist.py` takes those off first, `upright.py` adds the clips in the air, and `soar.py` puts new wings on the ribs, in the
+colors of the old ones. Lying face down, a human back is like that of an animal, so `soar.py` uses the wings of `graft.py` and
+only turns them (`lay` in `wing.py`). Their pose pictures are `pose-<build>-<wings>.png`, with the hands and the head where they are without wings.
+
+Hybrids are one of `BUILDS` with `PARTS` of other animals. `pose.py` puts the grey picture they are painted over together from a
+body and those parts, so a new mix needs no new file. The whole hybrid is one mesh. Horns stay part of the head. Wings are
+replaced by `graft.py`, like a griffin's. `sting.py` cuts the tail off before the animal is rigged, leaving a stub, and puts it back
+at the end with six joints of its own. FLUX often draws the tail the animal was born with as well, whatever the prompt says: that one is cut off too. For `Sting`, or `TailBite` with a snake, it looks for the way over the animal that brings the tip farthest past its nose
+without touching it. To add a part: draw it in `pose.py`, describe it in `creatureParts` in `src/openai-images.js`, name it in `PARTS`,
+and give it a step in `animate` if it moves by itself.
 
 `heads.py` runs last, on any of these with a neck: it copies the neck and head with their joints, leans the copies apart until
 there is room for all, and lets every head act a little later than the first.

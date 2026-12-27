@@ -13,17 +13,31 @@ function isInside(child, parent) {
 
 function walkFiles(root, prefix = '') {
   const results = [];
-  for (const entry of readdirSync(root, { withFileTypes: true })) {
+  let entries;
+  try { entries = readdirSync(root, { withFileTypes: true }); }
+  catch { return results; }
+  for (const entry of entries) {
     if (entry.isSymbolicLink()) continue;
     const full = join(root, entry.name);
     const rel = prefix ? join(prefix, entry.name) : entry.name;
     if (entry.isDirectory()) results.push(...walkFiles(full, rel));
     else if (entry.isFile()) {
-      const stat = lstatSync(full);
-      results.push({ full, rel, size: stat.size, mtimeMs: stat.mtimeMs });
+      const stat = lstatSync(full, { throwIfNoEntry: false });
+      if (stat?.isFile()) results.push({ full, rel, size: stat.size, mtimeMs: stat.mtimeMs });
     }
   }
   return results;
+}
+
+function pruneEmptyDirs(dir, root) {
+  let current = dir;
+  while (current !== root && isInside(current, root)) {
+    try {
+      if (readdirSync(current).length > 0) break;
+      rmSync(current, { recursive: true, force: true });
+    } catch { break; }
+    current = dirname(current);
+  }
 }
 
 function sameFile(source, dest) {
@@ -74,7 +88,8 @@ export function backupPlan(catalog, config = {}, { tier = 'with-masters', target
   if (isInside(dest, sources.dataDir) || sources.dirs.some(({ source }) => isInside(dest, source))) {
     throw new Error('Choose a backup folder outside the Supplydrop data folder');
   }
-  const dbBytes = lstatSync(sources.dbPath, { throwIfNoEntry: false })?.size ?? 0;
+  const dbBytes = (lstatSync(sources.dbPath, { throwIfNoEntry: false })?.size ?? 0)
+    + (lstatSync(`${sources.dbPath}-wal`, { throwIfNoEntry: false })?.size ?? 0);
   let totalFiles = existsSync(sources.dbPath) ? 1 : 0;
   let totalBytes = dbBytes;
   let toCopyFiles = totalFiles;
@@ -169,17 +184,25 @@ export function runBackup(db, catalog, config = {}, { tier = 'with-masters', tar
   copiedFiles++;
   copiedBytes += snapshotBytes;
 
-  // 2. Incremental copy of each included data folder.
+  // 2. Incremental copy of each included data folder (pruning files deleted from source).
   const manifestEntries = [];
   for (const { name, source } of plan.sources.dirs) {
     signal?.throwIfAborted();
     onProgress?.({ phase: name, copiedFiles, totalFiles: plan.toCopyFiles });
     const files = walkFiles(source);
+    const destRoot = join(plan.target, name);
+    const wanted = new Set(files.map(file => file.rel));
     let entryBytes = 0;
-    mkdirSync(join(plan.target, name), { recursive: true });
+    mkdirSync(destRoot, { recursive: true });
+    for (const stale of walkFiles(destRoot)) {
+      if (!wanted.has(stale.rel)) {
+        rmSync(stale.full, { force: true });
+        pruneEmptyDirs(dirname(stale.full), destRoot);
+      }
+    }
     for (const file of files) {
       signal?.throwIfAborted();
-      const destFile = join(plan.target, name, file.rel);
+      const destFile = join(destRoot, file.rel);
       entryBytes += file.size;
       if (sameFile(file, destFile)) {
         skippedFiles++;
@@ -241,7 +264,12 @@ export function verifyBackup(target) {
   const dir = resolve(nativePath(target.trim()));
   const manifestPath = join(dir, 'manifest.json');
   if (!existsSync(manifestPath)) throw new Error(`No backup manifest found at ${manifestPath}`);
-  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  let manifest;
+  try { manifest = JSON.parse(readFileSync(manifestPath, 'utf8')); }
+  catch (error) {
+    return { ok: false, target: dir, tier: null, createdAt: null, dbQuickCheck: 'unreadable',
+      missing: [], mismatches: [`manifest.json could not be parsed: ${error.message}`], files: 0, bytes: 0 };
+  }
   const missing = [];
   const mismatches = [];
 
@@ -250,7 +278,8 @@ export function verifyBackup(target) {
   if (!existsSync(dbPath)) {
     missing.push(manifest.catalog?.file ?? 'catalog.sqlite');
   } else {
-    dbQuickCheck = quickCheck(dbPath);
+    try { dbQuickCheck = quickCheck(dbPath); }
+    catch (error) { dbQuickCheck = `error: ${error.message}`; }
     if (dbQuickCheck !== 'ok') mismatches.push(`catalog.sqlite failed quick_check: ${dbQuickCheck}`);
     const actualBytes = lstatSync(dbPath).size;
     if (manifest.catalog?.bytes && actualBytes !== manifest.catalog.bytes) {

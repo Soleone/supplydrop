@@ -6,7 +6,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mesh/creature'))
 from flyer import Flyer, REST
 from graft import Winged
-from wing import Wing
+from reptile import turn
+from wing import ARM, Wing
 
 # A folded wing with a high sampled tip, an unsampled low tip, a shoulder
 # shared with the body, and a planted point held only by the body.
@@ -58,3 +59,27 @@ np.testing.assert_allclose(flyer.skin(M[0] @ np.linalg.inv(rig.bind)), standing,
 w[3, 0], w[3, 1], w[3, 2] = 0, 0.9999, 0.0001
 wing.share = w[:, 2:].sum(1)
 np.testing.assert_allclose(pose(False)[:3], standing[:3])
+
+# On the back of something that stands upright, a wing moves as if both were lying face down.
+lay = np.eye(4)
+lay[:3, :3] = [[1, 0, 0], [0, 0, -1], [0, 1, 0]]
+flat = Wing([0.1, 0.2, 0.3], 1, 0.9, 'skin')
+steep = Wing(lay[:3, :3].T @ flat.shoulder, 1, 0.9, 'skin', lay[:3, :3])
+for wing in flat, steep:
+    wing.folded, wing.tuck = (50, 10, -20), 0
+for how in (20, 5, 10, 0, -15), (50, 0, 0, 1, 0), (35, -5, 8, .4, 10):
+    np.testing.assert_allclose(np.array(steep.pose(*how)), lay.T @ np.array(flat.pose(*how)) @ lay, atol=1e-9)
+
+# The hand of a pterosaur stays where it stands, whatever its body does.
+arm = Wing([0.1, -0.3, 0.5], -1, 0.9, 'membrane')
+arm.folded, arm.tuck = (0, 0, 0), 0
+body = np.eye(4)
+body[:3, :3] = turn(20, 5, 8)
+body[2, 3] = -0.1
+place = np.array([-0.2, -0.4, 0.02])
+stand, off = arm.grip(body, place)
+hand = body @ arm.pose(30, 5, 0, 1, 0, stand=(1, *stand))[2] @ [*arm.at(ARM['membrane'][2]), 1]
+np.testing.assert_allclose(hand[:3], place, atol=1e-3)
+assert off < 1e-3
+# Out of reach it says by how much.
+assert arm.grip(body, place - [0, 1, 0])[1] > 0.3

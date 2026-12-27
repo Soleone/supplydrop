@@ -70,8 +70,8 @@ impl Backend {
                 };
                 if asked["checkForUpdates"] == true {
                     update::check(&window, true);
-                } else if let Some(note) = asked["notify"].as_object() {
-                    notify(&window, &note["title"], &note["body"]);
+                } else if asked["notify"].is_object() {
+                    notify(&window, &asked["notify"]["title"], &asked["notify"]["body"]);
                 }
             }
         });
@@ -88,7 +88,8 @@ impl Backend {
         ready().map_err(|error| {
             self.stop();
             let details = fs::read_to_string(&log).unwrap_or_default();
-            let last_lines = details.lines().take(12).collect::<Vec<_>>().join("\n");
+            let lines: Vec<&str> = details.lines().collect();
+            let last_lines = lines[lines.len().saturating_sub(12)..].join("\n");
             format!("{last_lines}\n\nStartup: {error}\nLog: {}", log.display()).into()
         })
     }

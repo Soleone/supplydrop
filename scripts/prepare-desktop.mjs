@@ -40,6 +40,36 @@ function isNonRuntimeFile(name) {
   return lower.endsWith('.txt') && !lower.includes('license') && !lower.includes('notice');
 }
 
+function walkManifestDeps(manifestPath, queue, keep) {
+  if (!existsSync(manifestPath)) return;
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
+  for (const field of ['dependencies', 'optionalDependencies']) {
+    for (const dep of Object.keys(manifest[field] ?? {})) {
+      if (!SKIP_PACKAGES.has(dep) && !keep.has(dep)) queue.push(dep);
+    }
+  }
+}
+
+function walkNestedNodeModules(dir, queue, keep) {
+  const nested = join(dir, 'node_modules');
+  if (!existsSync(nested)) return;
+  for (const entry of readdirSync(nested, { withFileTypes: true })) {
+    if (!entry.isDirectory() || entry.name.startsWith('.')) continue;
+    const sub = join(nested, entry.name);
+    if (entry.name.startsWith('@')) {
+      for (const pkg of readdirSync(sub, { withFileTypes: true })) {
+        if (!pkg.isDirectory()) continue;
+        const pkgDir = join(sub, pkg.name);
+        walkManifestDeps(join(pkgDir, 'package.json'), queue, keep);
+        walkNestedNodeModules(pkgDir, queue, keep);
+      }
+    } else {
+      walkManifestDeps(join(sub, 'package.json'), queue, keep);
+      walkNestedNodeModules(sub, queue, keep);
+    }
+  }
+}
+
 function reachablePackages(backend, nodeModules) {
   const root = JSON.parse(readFileSync(join(backend, 'package.json'), 'utf8'));
   const keep = new Set();
@@ -50,14 +80,8 @@ function reachablePackages(backend, nodeModules) {
     const dir = join(nodeModules, name);
     if (!existsSync(dir)) continue;
     keep.add(name);
-    const manifestPath = join(dir, 'package.json');
-    if (!existsSync(manifestPath)) continue;
-    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'));
-    for (const field of ['dependencies', 'optionalDependencies']) {
-      for (const dep of Object.keys(manifest[field] ?? {})) {
-        if (!SKIP_PACKAGES.has(dep) && !keep.has(dep)) queue.push(dep);
-      }
-    }
+    walkManifestDeps(join(dir, 'package.json'), queue, keep);
+    walkNestedNodeModules(dir, queue, keep);
   }
   return keep;
 }
@@ -112,7 +136,12 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const file of ['package.json', 'pnpm-workspace.yaml', 'pnpm-lock.yaml', 'LICENSE', 'THIRD-PARTY-NOTICES.md']) copyFileSync(file, `${backend}/${file}`);
   execSync(`pnpm --dir ${backend} --config.node-linker=hoisted install --prod --frozen-lockfile --ignore-scripts`, { stdio: 'inherit' });
   pruneBackendNodeModules(backend);
-  for (const directory of ['audio', 'mesh', 'motion', 'src', 'unreal', 'web/dist']) cpSync(directory, `${backend}/${directory}`, { recursive: true });
+  for (const directory of ['audio', 'mesh', 'motion', 'src', 'unreal', 'web/dist']) {
+    cpSync(directory, `${backend}/${directory}`, {
+      recursive: true,
+      filter: src => !/(?:^|[\\/])__pycache__(?:$|[\\/])|\.pyc$/i.test(src),
+    });
+  }
   for (const file of ['pnpm-lock.yaml', 'pnpm-workspace.yaml']) rmSync(`${backend}/${file}`, { recursive: true });
   copyFileSync(process.execPath, `${backend}/node.exe`);
   const license = join(dirname(process.execPath), 'LICENSE');

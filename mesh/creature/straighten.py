@@ -4,16 +4,13 @@ import sys, heapq, numpy as np
 from pathlib import Path
 from mathutils.kdtree import KDTree
 sys.path.insert(0, str(Path(__file__).parent))
-from body import load, save
+from body import Reject, load, save
 from fit import surface_points, clusters
 from gate import torn
 LENGTH = 1.5
 # where the skull may end, as shares of the length
 NECK = {'snake': (0.05, 0.13), 'naga': (0.02, 0.05), 'lizard': (0.13, 0.27)}
 unit = lambda v: v / np.linalg.norm(v, axis=-1, keepdims=True)
-
-class Reject(Exception):
-    pass
 
 def flood(cells, start):
     """Distance from one cell to every other through touching cells."""

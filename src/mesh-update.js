@@ -23,8 +23,8 @@ function directory(root, path) {
 function packages(folder) {
   if (!lstatSync(folder).isDirectory()) throw new Error('Invalid generated folder');
   const files = readdirSync(folder, { withFileTypes: true });
-  // A mesh, its material and three to six textures. Until December 2026 each had a parent material of its own too.
-  if (files.length < 5 || files.length > 9 || files.some(f => !f.isFile() || !/^[\w-]+\.uasset$/.test(f.name))) throw new Error('Unexpected generated package set');
+  // A mesh, its material and three to six textures, and a character's physics bodies. Until December 2026 each had a parent material of its own too.
+  if (files.length < 5 || files.length > 10 || files.some(f => !f.isFile() || !/^[\w-]+\.uasset$/.test(f.name))) throw new Error('Unexpected generated package set');
   return Object.fromEntries(files.map(f => [f.name, hash(join(folder, f.name))]));
 }
 
@@ -153,7 +153,7 @@ async function stage(project, item, old, scratch, windowsPath, signal) {
   if (hash(fbx) !== item.sha256) throw new Error('FBX changed since approval');
   const request = { fbx: windowsPath(fbx), to: item.to, kind: item.kind, skeleton: item.skeleton, postProcess: item.postProcess, sha256: item.sha256, material: item.material, glow: item.glow, glass: item.glass };
   writeFileSync(join(scratch, 'request.json'), JSON.stringify([request, old]));
-  const source = ['import_generated', 'update_generated'].map(name => readFileSync(new URL(`../unreal/${name}.py`, import.meta.url), 'utf8')).join('\n');
+  const source = ['physics_bodies', 'import_generated', 'update_generated'].map(name => readFileSync(new URL(`../unreal/${name}.py`, import.meta.url), 'utf8')).join('\n');
   async function run(action) {
     const script = join(scratch, action + '.py');
     writeFileSync(script, source);

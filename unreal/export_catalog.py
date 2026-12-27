@@ -79,7 +79,8 @@ def mesh_facts(asset, metadata):
         metadata["collisionShapes"] = meshes.get_simple_collision_count(asset)
         slots = asset.static_materials
     else:
-        metadata["skeleton"] = asset.skeleton.get_path_name()
+        if asset.skeleton:
+            metadata["skeleton"] = asset.skeleton.get_path_name()
         slots = asset.materials
     metadata["materialSlots"] = [slot.material_interface.get_path_name() if slot.material_interface else None for slot in slots]
 
@@ -181,6 +182,9 @@ def export_fetch_packages(registry, picked, output_path):
         visited.add(package)
         entry = read(package)
         if entry is not None:
+            found = registry.get_assets_by_package_name(package) or []
+            if found:
+                entry['assetClass'] = str(found[0].asset_class_path.asset_name)
             packages[package] = entry
             pending.extend(entry['uses'])
     Path(output_path).write_text(json.dumps({'packages': packages}), encoding='utf-8')
@@ -190,6 +194,7 @@ def export_fetch_packages(registry, picked, output_path):
 async def export_catalog(pack, root, output_path, media=True, report_progress=False, profile=False, material_paths=None):
     registry = unreal.AssetRegistryHelpers.get_asset_registry()
     output = Path(output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
     read_package = package_reader(registry)
     media_dir = output.parent / (output.stem + "-media")
     progress_file = output.parent / (output.stem + "-progress.json")
@@ -228,8 +233,10 @@ async def export_catalog(pack, root, output_path, media=True, report_progress=Fa
             except ValueError:
                 continue  # the line a stop cut off
             done[entry["row"]["path"]] = {**entry, "total": total}
-        # Rewritten clean, so a new line doesn't join the cut-off one.
-        journal.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in done.values()), encoding="utf-8")
+        # Rewritten atomically, so a new line doesn't join the cut-off one and a crash doesn't lose progress.
+        journal_part = journal.with_suffix(".jsonl.part")
+        journal_part.write_text("".join(json.dumps(entry, ensure_ascii=False) + "\n" for entry in done.values()), encoding="utf-8")
+        journal_part.replace(journal)
     prep_started = monotonic()
     if media:
         # The editor needs to finish building animations before exporting any of them.
@@ -373,7 +380,9 @@ async def export_catalog(pack, root, output_path, media=True, report_progress=Fa
     manifest = {"pack": pack, "assets": rows, "packages": packages}
     if material_paths is not None:
         manifest["materialBackfill"] = True
-    output.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    output_part = output.with_suffix(".json.part")
+    output_part.write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    output_part.replace(output)
     result = {"manifest": str(output), "assets": len(rows), "withPreviews": image_count,
               "withMedia": sum(1 for row in rows if "media" in row), "packages": len(packages),
               "exportErrors": sum(1 for row in rows if "exportError" in row["metadata"]),

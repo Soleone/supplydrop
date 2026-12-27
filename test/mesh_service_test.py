@@ -145,12 +145,12 @@ class ServiceTest(unittest.TestCase):
         self.assertTrue(stem.with_suffix('.ply').exists())
         self.assertFalse((out / 'mesh').exists())
 
-    def test_a_dense_prop_is_rebuilt_on_a_finer_grid_that_its_game_mesh_knows(self):
+    def test_a_game_mesh_knows_the_grid_it_was_rebuilt_on(self):
         image, stem = self.root / 'urn.png', self.root / 'mesh/take'
         finish = lambda name, tris: self.ask('finish', 'prop', self.root / name, stem, image, image, '--size', 1, '--triangles', tris)[0]['delivery']['grid']
         self.mesh('--triangles', 20000)
         self.assertEqual(finish('fine', 20000), 384)
-        # Built before there was a finer grid.
+        # Built when props had a coarser grid.
         stem.with_suffix('.json').write_text(json.dumps(dict(seed=1, pipeline_type='x', model='fake')))
         self.assertEqual(finish('old', 20000), 192)
 

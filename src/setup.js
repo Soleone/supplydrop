@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { access, readFile, readdir, statfs } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { promisify } from 'node:util';
 import { agentReady } from './labelers.js';
 import { nativePath } from './windows.js';
@@ -105,8 +105,10 @@ const huggingFaceToken = () => join(process.env.HF_HOME || join(homedir(), '.cac
 
 export async function signInToHuggingFace(token) {
   if (typeof token !== 'string' || !/^hf_\w+$/.test(token.trim())) throw new Error('A token starts with hf_');
-  const answer = await fetch('https://huggingface.co/api/whoami-v2', { headers: { Authorization: `Bearer ${token.trim()}` } })
-    .catch(() => { throw new Error('Could not reach Hugging Face'); });
+  const answer = await fetch('https://huggingface.co/api/whoami-v2', {
+    headers: { Authorization: `Bearer ${token.trim()}` },
+    signal: AbortSignal.timeout(15_000),
+  }).catch(() => { throw new Error('Could not reach Hugging Face'); });
   if (!answer.ok) throw new Error(answer.status === 401 ? 'Hugging Face does not know this token' : `Hugging Face answered ${answer.status}`);
   mkdirSync(dirname(huggingFaceToken()), { recursive: true });
   writeFileSync(huggingFaceToken(), token.trim(), { mode: 0o600 });
@@ -150,7 +152,11 @@ function unrealEditor(value) {
 
 function unrealProject(value) {
   const path = single(value);
-  if (!path || /\.uproject$/i.test(path)) return path;
+  if (!path) return null;
+  if (/\.uproject$/i.test(path)) {
+    if (!existsSync(path)) throw new Error(`No Unreal project at ${path}`);
+    return path;
+  }
   const name = foldersIn(path).find(name => /\.uproject$/i.test(name));
   if (!name) throw new Error(`No Unreal project in ${path}`);
   return join(path, name);
@@ -158,6 +164,7 @@ function unrealProject(value) {
 
 function ownFolder(value) {
   const path = single(value);
+  if (path && !isAbsolute(path)) throw new Error(`${path} must be an absolute path`);
   // Found out now rather than in the middle of a download.
   if (path) mkdirSync(path, { recursive: true });
   return path;
@@ -171,7 +178,8 @@ export const shownSettings = config => Object.fromEntries(Object.keys(editable).
 
 export function editedSettings({ storage, ...changes }) {
   if (storage !== undefined) {
-    for (const [key, name] of Object.entries(inStorage)) changes[key] = storage && join(single(storage), name);
+    const root = single(storage);
+    for (const [key, name] of Object.entries(inStorage)) changes[key] = root && join(root, name);
   }
   return Object.fromEntries(Object.entries(changes).map(([key, value]) => {
     if (!Object.hasOwn(editable, key)) throw new Error(`Unknown setting ${key}`);

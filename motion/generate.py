@@ -29,7 +29,8 @@ WARNINGS = {
     'locomotion_travel': 'Hardly gets anywhere.',
 }
 # Kimodo prints to stdout, which make.py reads steps and results from.
-out = sys.stdout
+out = os.fdopen(os.dup(1), 'w', encoding='utf-8')
+os.dup2(2, 1)
 sys.stdout = sys.stderr
 
 

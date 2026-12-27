@@ -17,15 +17,20 @@ SIZE = 768
 TINT, LIGHT = .0025, .0095
 
 
-def seen(points, colors, view, size):
-    """What a camera at yaw, pitch and nearness sees of the points, framed like the mesh models frame a picture: they
-    fill it. Colors from 0 to 1, and which pixels are covered."""
+def project(points, view):
+    """Where a camera at yaw, pitch and nearness sees the points, across and down, and how far away each is."""
     yaw, pitch, near = view
     right = np.array([np.cos(yaw), np.sin(yaw), 0])
     away = np.array([-np.sin(yaw) * np.cos(pitch), np.cos(yaw) * np.cos(pitch), -np.sin(pitch)])
     right, up, away = torch.tensor(np.stack([right, np.cross(right, away), away]), dtype=torch.float32, device=points.device)
     depth = points @ away
-    across = torch.stack([points @ right, -(points @ up)], 1) / (1 + near * depth)[:, None]
+    return torch.stack([points @ right, -(points @ up)], 1) / (1 + near * depth)[:, None], depth
+
+
+def seen(points, colors, view, size):
+    """What a camera sees of the points, framed like the mesh models frame a picture: they fill it. Colors from 0 to 1,
+    and which pixels are covered."""
+    across, depth = project(points, view)
     low, high = across.min(0).values, across.max(0).values
     column, row = (((across - (low + high) / 2) / (high - low).max() + .5) * (size - 1)).long().clamp(0, size - 2).T
     # Two pixels wide, so that nothing behind shines through.
@@ -38,8 +43,9 @@ def seen(points, colors, view, size):
     return (sums / count.clamp(min=1)[:, None]).reshape(size, size, 3), (count > 0).reshape(size, size)
 
 
-def find_view(points, colors, picture):
-    """The camera from which the outline and the lights and darks match the picture best."""
+def find_view(points, colors, picture, around=50):
+    """The camera from which the outline and the lights and darks match the picture best, up to around degrees to either
+    side of the front."""
     size = 96
     some = torch.randperm(len(points), generator=torch.Generator().manual_seed(0))[:100_000].to(points.device)
     points, colors = points[some], colors[some]
@@ -53,7 +59,7 @@ def find_view(points, colors, picture):
         alike = torch.corrcoef(torch.stack([shown.mean(2)[both], light[both]]))[0, 1]
         return float(both.sum() / (has | covered).sum() + .5 * alike)
 
-    best = max(((yaw, pitch, near) for yaw in np.radians(range(-50, 51, 10)) for pitch in (-.2, 0, .2, .4, .6)
+    best = max(((yaw, pitch, near) for yaw in np.radians(range(-around, around + 1, 10)) for pitch in (-.2, 0, .2, .4, .6)
                 for near in (.2, .5)), key=match)
     for step in (.1, .04, .015):
         for _ in range(4):

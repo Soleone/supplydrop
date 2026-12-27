@@ -96,7 +96,8 @@ def digits(points, triangles, wrist, front):
     lengths = [seen[0] / (1 - HIDDEN_THUMB), *(size * x / (1 - HIDDEN) for x in LENGTHS[:count - 1])]
     joints, along, off, own = [], [], [], np.full(len(points), -1)
     for k, (gap, ids) in enumerate(found):
-        tip, root = points[ids[far[ids].argmax()]], points[ids[far[ids] < gap + .06 * long]].mean(0)
+        # Where the triangles are long, its own skin starts a little past the place where it parts from the next one.
+        tip, root = points[ids[far[ids].argmax()]], points[ids[far[ids] < max(gap, far[ids].min()) + .06 * long]].mean(0)
         way = (tip - root) / np.linalg.norm(tip - root)
         # Fingers at rest curve, so inside the hand they go on halfway between where they came from and the wrist.
         inward = (wrist - root) / np.linalg.norm(wrist - root) - way

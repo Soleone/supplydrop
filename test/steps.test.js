@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { embedAssets, ingest, openCatalog, renderTargets } from '../src/catalog.js';
-import { record, redo, stateOf } from '../src/steps.js';
+import { embedAssets, ingest, openCatalog, renderTargets, saveRenders } from '../src/catalog.js';
+import { record, redo, redoAssets, stateOf } from '../src/steps.js';
 import { redoStep } from '../src/queue.js';
 
 test('each step is redone when its input or version changes, and a failure waits for a redo', async t => {
@@ -54,4 +54,32 @@ test('a pack the user redoes goes ahead of packs with fewer steps left', async t
   assert.equal(renderTargets(db)[0].pack, 'Small');
   redoStep(db, 'render', 'Big');
   assert.deepEqual(renderTargets(db).map(asset => asset.pack), ['Big', 'Big', 'Small']);
+});
+
+test('browse.regenerate: a new render replaces the earlier one and keeps the description until it is redone', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'supplydrop-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const db = openCatalog(join(dir, 'catalog.sqlite'));
+  const manifest = join(dir, 'manifest.json');
+  const assets = ['M_A', 'M_B'].map(name => ({ path: `/Game/${name}.${name}`, name, kind: 'material' }));
+  writeFileSync(manifest, JSON.stringify({ pack: 'Ruins', assets }));
+  await ingest(db, manifest, join(dir, 'previews'));
+  const row = () => db.prepare("SELECT * FROM assets a WHERE name = 'M_A'").get();
+  const draw = file => {
+    const [target] = renderTargets(db);
+    assert.ok(saveRenders(db, target, [{ role: 'render', file, bytes: 1 }], true));
+    record(db, 'render', target, 'render-v1');
+  };
+  draw('old.webp');
+  draw('other.webp');
+  db.prepare("UPDATE assets SET caption = 'Mossy stone', analyzer = 'x' WHERE name = 'M_A'").run();
+  record(db, 'label', { id: row().id, input: row().previewKey }, 'x');
+
+  const ids = redoAssets(db, ['render'], [{ pack: 'Ruins', path: assets[0].path }]);
+  assert.deepEqual(ids, [row().id]);
+  assert.deepEqual(renderTargets(db, { ids }).map(asset => asset.path), [assets[0].path], 'only the chosen asset is drawn again');
+  draw('new.webp');
+  assert.deepEqual([JSON.parse(row().previews), JSON.parse(row().media).map(entry => entry.file)], [['new.webp'], ['new.webp']]);
+  assert.equal(row().caption, 'Mossy stone');
+  assert.equal(db.prepare(`SELECT ${stateOf('label')} AS s FROM assets a WHERE id = ?`).get(ids[0]).s, 'stale');
 });

@@ -163,7 +163,7 @@ export async function masterAction(db, packs, job, build) {
   if (!available) throw new Error('No retained master. The current FBX can still be fetched.');
   const archive = join(dir, 'inputs');
   if (job.action === 'purge') {
-    if (!lstatSync(archive).isFile() || !readdirSync(dir).every(name => name === 'inputs' || /^v1-(grid|direct)-\d+$/.test(name))) {
+    if (!lstatSync(archive).isFile() || !readdirSync(dir).every(name => name === 'inputs' || /^v1-(grid|direct|llm)-\d+$/.test(name))) {
       throw new Error('Unexpected master contents; refusing to delete');
     }
     if (db.prepare("SELECT count(*) AS n FROM assets WHERE json_extract(source, '$.generated.master.id') = ?").get(meta.master.id).n !== 1) {
@@ -172,6 +172,8 @@ export async function masterAction(db, packs, job, build) {
     remove(dir);
     return { ...result, available: false, bytes: 0 };
   }
+  if (meta.llm) throw new Error('A language model built this mesh. Ask it for another version on its page');
+  if (meta.animatedBy) throw new Error('A language model added animations to this creature, which another export would lose');
   if (hash(archive) !== meta.master.sha256) throw new Error('Master checksum mismatch');
   const { kind } = meta;
   const [min, max] = triangleLimits[kind];

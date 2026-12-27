@@ -5,6 +5,7 @@ import type { Proposal } from "@/agent/GenerationCard";
 import { AgentSessionSwitcher } from "@/components/soleone/agent/agent-sessions";
 import { AgentSidebar } from "@/components/soleone/agent/agent-sidebar";
 import type { Library } from "@/direction";
+import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 
 const AgentDockPanel = lazy(() => import("@/agent/AgentDockPanel"));
 const agent = agentClient("/api/agent/");
@@ -84,22 +85,24 @@ export function AgentDock({
         />
       }
       agent={
-        <Suspense fallback={null}>
-          <AgentDockPanel
-            state={state}
-            engines={engines}
-            failure={failure}
-            library={library}
-            meshes={meshes}
-            label={label}
-            onOpenAsset={onOpenAsset}
-            onSend={(text, images) => run(agent.prompt(text, images))}
-            onStop={() => void run(agent.abort())}
-            onConfigure={(settings) => void run(agent.configure(settings))}
-            onGenerating={onGenerating}
-            onShowGenerated={onShowGenerated}
-          />
-        </Suspense>
+        <ViewerErrorBoundary resetKey={state.current} label="Agent panel ran into an error">
+          <Suspense fallback={null}>
+            <AgentDockPanel
+              state={state}
+              engines={engines}
+              failure={failure}
+              library={library}
+              meshes={meshes}
+              label={label}
+              onOpenAsset={onOpenAsset}
+              onSend={(text, images) => run(agent.prompt(text, images))}
+              onStop={() => void run(agent.abort())}
+              onConfigure={(settings) => void run(agent.configure(settings))}
+              onGenerating={onGenerating}
+              onShowGenerated={onShowGenerated}
+            />
+          </Suspense>
+        </ViewerErrorBoundary>
       }
     >
       {children}

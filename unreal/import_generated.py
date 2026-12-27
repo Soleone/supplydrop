@@ -1,7 +1,7 @@
 """Imports generated meshes, motions and sounds into the open editor, ready to place.
 
-fetch sends this file with a call to run(items) appended; each item is {"fbx", "to", "kind"} plus "material", the
-shared material's path, for meshes, "skeleton" and "postProcess" for characters, "clips" for creatures, or "skeleton" and
+fetch sends physics_bodies.py and this file with a call to run(items) appended; each item is {"fbx", "to", "kind"} plus "material", the
+shared material's path, for meshes, "skeleton" and "postProcess" for characters, "clips" for creatures, "opens" and the game's own "chest" for one that opens, or "skeleton" and
 "poses" for motions. A sound has "sound", its WAV, instead of "fbx". Runs inside the project's editor through MCP and saves what it imports.
 """
 from contextlib import contextmanager
@@ -154,16 +154,21 @@ def recolor(instance, parent):
 
 
 def fix_materials(item):
-    # Each generated mesh imports into its own fresh folder with one textured material and one set of textures.
+    # Each generated mesh imports into its own fresh folder with one set of textures, T_<name>_<channel>. The inside of a
+    # chest that opens has a second one, named after its material.
     assets = [unreal.EditorAssetLibrary.load_asset(p) for p in unreal.EditorAssetLibrary.list_assets(item["to"], recursive=True)]
-    textures = {a.get_name().rsplit("_", 1)[-1]: a for a in assets if isinstance(a, unreal.Texture2D)}
-    if "Normal" in textures:
-        # Blender bakes OpenGL normal maps; Unreal reads DirectX ones.
-        textures["Normal"].set_editor_property("flip_green_channel", True)
+    sets = {}
+    for texture in (a for a in assets if isinstance(a, unreal.Texture2D)):
+        name, channel = texture.get_name().rsplit("_", 1)
+        sets.setdefault(name.removeprefix("T_"), {})[channel] = texture
+        if channel == "Normal":
+            # Blender bakes OpenGL normal maps; Unreal reads DirectX ones.
+            texture.set_editor_property("flip_green_channel", True)
     instances = [a for a in assets if isinstance(a, unreal.MaterialInstanceConstant)]
-    if complete(textures):
-        for name in textures.keys() - {*SRGB}:
-            textures[name].set_editor_property("srgb", False)
+    if sets and all(map(complete, sets.values())):
+        for textures in sets.values():
+            for name in textures.keys() - {*SRGB}:
+                textures[name].set_editor_property("srgb", False)
         parent = shared_material(item["material"])
         plain = None
         for instance in instances:
@@ -171,7 +176,9 @@ def fix_materials(item):
                 plain = plain or plain_material(item["to"])
                 recolor(instance, plain)
             else:
-                dress(instance, parent, textures, item)
+                # Wings share the textures of their creature.
+                own = sets.get(instance.get_name().removeprefix("M_")) or next(iter(sets.values()))
+                dress(instance, parent, own, item)
         return True
     # Older exports have just base color and normals. Keep their Phong parent.
     for instance in instances:
@@ -206,6 +213,8 @@ def record_import(saved, folder, item, mesh_name, slot, nanite):
     packages = list(folder.iterdir())
     channels = {c for c in (*PACKED, *APART, *OPTIONAL_CHANNELS) if folder / f'T_{slot[2:]}_{c}.uasset' in packages}
     names = {mesh_name, slot, *(f'T_{slot[2:]}_{channel}' for channel in channels)}
+    if folder / f'PHYS_{mesh_name}.uasset' in packages:
+        names.add(f'PHYS_{mesh_name}')
     if (not complete(channels) or {p.name for p in packages} != {name + '.uasset' for name in names}
             or any(p.is_symlink() or not p.is_file() for p in packages)):
         raise ValueError('Unexpected generated package set')
@@ -318,7 +327,7 @@ def import_motion(item):
         clips = [unreal.load_asset(path) for path in imported]
         if len(clips) != 1 or not isinstance(clips[0], unreal.AnimSequence):
             raise RuntimeError(f"Expected one animation from {item['fbx']}, got {imported or 'nothing'}; see the Output Log")
-        poses = json.loads(Path(item["poses"]).read_text())
+        poses = json.loads(Path(item["poses"]).read_text(encoding="utf-8"))
         check_motion(clips[0], skeleton, poses)
         # Set after the check, which reads the travel. Locked like Epic's own walks, the clip stays in place until the game
         # moves the character. Root motion moves it by the clip, but would hold a walking character still for a gesture.
@@ -354,10 +363,89 @@ def name_clips(item, mesh):
     library = unreal.EditorAssetLibrary
     found = [a for a in map(library.load_asset, library.list_assets(item["to"])) if isinstance(a, unreal.AnimSequence)]
     clips = {clip: next((a for a in found if a.get_name() == mesh.get_name() + clip), None) for clip in item["clips"]}
+    if len(clips) == len(found) == 1:  # Unreal drops the name of an only clip
+        clips = dict(zip(clips, found))
     if missing := [clip for clip, asset in clips.items() if not asset]:
         raise RuntimeError(f"Unreal did not import {', '.join(missing)} from {item['fbx']}; see the Output Log")
     for clip, asset in clips.items():
         library.rename_loaded_asset(asset, f"{item['to']}/{mesh.get_name()}_{clip}")
+
+
+def new_blueprint(item, parent):
+    factory = unreal.BlueprintFactory()
+    factory.set_editor_property("parent_class", parent)
+    name = item["to"].rsplit("/", 1)[-1]
+    return unreal.AssetToolsHelpers.get_asset_tools().create_asset(f"BP_{name}", item["to"], unreal.Blueprint, factory)
+
+
+def chest_parts(blueprint):
+    """The meshes of a game's chest: its fixed part is called Body, the other one is its lid."""
+    actor = unreal.get_default_object(blueprint.generated_class())
+    parts = actor.get_components_by_class(unreal.StaticMeshComponent)
+    body = [part for part in parts if part.get_name() == "Body"]
+    lid = [part for part in parts if part.get_name() != "Body"]
+    if len(body) != 1 or len(lid) != 1:
+        raise RuntimeError(f"{blueprint.get_path_name()} needs two Static Mesh Components from its C++ class: Body and a lid")
+    return body[0], lid[0]
+
+
+def game_chest(item, meshes, chest):
+    """A child of the game's own chest with these meshes, so locks, sounds and how it opens stay the game's."""
+    blueprint = new_blueprint(item, chest.generated_class())
+    x, y, z = item["opens"]["point"]
+    # The lid is second by name: body, lid.
+    body, lid = chest_parts(blueprint)
+    for part, mesh in zip((body, lid), sorted(meshes, key=lambda mesh: mesh.get_name())):
+        part.set_editor_property("static_mesh", mesh)
+    lid.set_editor_property("relative_location", unreal.Vector(x * 100, -y * 100, z * 100))
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    return blueprint.get_path_name()
+
+
+def hinged(item, meshes):
+    """A Blueprint of a chest with its lid on a hinge. Rolling the Lid component opens it, or it swings by itself once it
+    simulates physics. opens is where the hinge is and how far it turns."""
+    blueprint = new_blueprint(item, unreal.Actor)
+    subsystem = unreal.get_engine_subsystem(unreal.SubobjectDataSubsystem)
+    parent = subsystem.k2_gather_subobject_data_for_blueprint(blueprint)[0]
+    x, y, z = item["opens"]["point"]
+    hinge = unreal.Vector(x * 100, -y * 100, z * 100)
+
+    def add(label, kind, parent):
+        handle, failed = subsystem.add_new_subobject(unreal.AddNewSubobjectParams(
+            parent_handle=parent, new_class=kind, blueprint_context=blueprint))
+        if not failed.is_empty():
+            raise RuntimeError(f"Could not add the {label} of {blueprint.get_name()}: {failed}")
+        subsystem.rename_subobject(handle, label)
+        library = unreal.SubobjectDataBlueprintFunctionLibrary
+        return handle, library.get_object(library.get_data(handle))
+
+    # The lid is second by name: body, lid.
+    body, lid = sorted(meshes, key=lambda mesh: mesh.get_name())
+    base, component = add("Body", unreal.StaticMeshComponent, parent)
+    for mesh in (body, lid):
+        component.set_editor_property("mobility", unreal.ComponentMobility.MOVABLE)
+        component.set_editor_property("static_mesh", mesh)
+        if mesh is body:
+            _, component = add("Lid", unreal.StaticMeshComponent, base)
+            component.set_editor_property("relative_location", hinge)
+    _, joint = add("Hinge", unreal.PhysicsConstraintComponent, base)
+    joint.set_editor_property("relative_location", hinge)
+    for number, part in ((1, "Body"), (2, "Lid")):
+        named = unreal.ConstrainComponentPropName()
+        named.set_editor_property("component_name", part)
+        joint.set_editor_property(f"component_name{number}", named)
+    for swing in (joint.set_angular_swing1_limit, joint.set_angular_swing2_limit):
+        swing(unreal.AngularConstraintMotion.ACM_LOCKED, 0)
+    # A limit reaches equally far both ways, so its middle is a half open lid.
+    half = item["opens"]["limits"][1] / 2
+    joint.set_angular_twist_limit(unreal.AngularConstraintMotion.ACM_LIMITED, half)
+    settings = joint.get_editor_property("constraint_instance")
+    settings.set_editor_property("angular_rotation_offset", unreal.Rotator(roll=half, pitch=0, yaw=0))
+    joint.set_editor_property("constraint_instance", settings)
+    joint.set_disable_collision(True)
+    unreal.BlueprintEditorLibrary.compile_blueprint(blueprint)
+    return blueprint.get_path_name()
 
 
 def import_metahuman_garment(item):
@@ -395,7 +483,11 @@ def import_metahuman_garment(item):
         mh_sub.assemble_for_preview(character=character)
         actor = mh_sub.spawn_meta_human_actor(character, keep_transient=True)
         sk_comps = actor.get_components_by_class(unreal.SkeletalMeshComponent)
+        if not sk_comps:
+            raise RuntimeError(f"MetaHuman actor for {char_path} has no SkeletalMeshComponent")
         body_comp = next((c for c in sk_comps if "body" in c.get_name().lower()), sk_comps[0])
+        if body_comp.skeletal_mesh_asset is None:
+            raise RuntimeError(f"MetaHuman body component for {char_path} has no skeletal mesh asset")
         target_skel = body_comp.skeletal_mesh_asset.skeleton
     finally:
         if actor is not None:
@@ -476,13 +568,35 @@ def import_one(item):
     if folder.exists() or unreal.EditorAssetLibrary.list_assets(item['to'], recursive=True):
         raise RuntimeError(f"{item['to']} already exists. Fetch will not overwrite it.")
     if item["kind"] == "sound":
-        return import_sound(item)
+        try:
+            return import_sound(item)
+        except Exception:
+            unreal.EditorAssetLibrary.delete_directory(item["to"])
+            raise
     if item.get('sha256') and sha256(Path(item['fbx']).read_bytes()).hexdigest() != item['sha256']:
         raise RuntimeError('FBX changed since planning. Check the master and plan the import again.')
     if item.get('assembly') == 'metahuman-garment':
-        return import_metahuman_garment(item)
+        try:
+            return import_metahuman_garment(item)
+        except Exception:
+            unreal.EditorAssetLibrary.delete_directory(item["to"])
+            raise
     if item["kind"] == "animation":
         return import_motion(item)
+    try:
+        return _import_mesh(item)
+    except Exception:
+        unreal.EditorAssetLibrary.delete_directory(item["to"])
+        raise
+
+
+def _import_mesh(item):
+    chest = None
+    if item.get("chest"):
+        chest = unreal.load_asset(item["chest"])
+        if not isinstance(chest, unreal.Blueprint):
+            raise RuntimeError(f"The project's chest, {item['chest']}, is not a Blueprint")
+        chest_parts(chest)
     task = unreal.AssetImportTask()
     task.filename = item["fbx"]
     task.destination_path = item["to"]
@@ -513,29 +627,40 @@ def import_one(item):
     warnings = []
     expected = unreal.SkeletalMesh if item["kind"] == "skeletal-mesh" else unreal.StaticMesh
     meshes = [asset for asset in map(unreal.load_asset, imported) if isinstance(asset, expected)]
-    if len(meshes) != 1:
-        raise RuntimeError(f"Expected one {item['kind']} in {item['to']}, got {len(meshes)}")
+    parts = 2 if item.get("opens") else 1
+    if len(meshes) != parts:
+        raise RuntimeError(f"Expected {parts} {item['kind']} in {item['to']}, got {len(meshes)}")
     mesh = meshes[0]
     override = item.get('nanite', 'inherit')
     if override != 'inherit':
         if not isinstance(mesh, unreal.StaticMesh) or override not in ('on', 'off'):
             raise RuntimeError('Only generated static meshes support Nanite overrides')
         editor = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
-        settings = editor.get_nanite_settings(mesh)
-        settings.set_editor_property('enabled', override == 'on')
-        editor.set_nanite_settings(mesh, settings, True)
+        for part in meshes:
+            settings = editor.get_nanite_settings(part)
+            settings.set_editor_property('enabled', override == 'on')
+            editor.set_nanite_settings(part, settings, True)
         if editor.get_nanite_settings(mesh).get_editor_property('enabled') != (override == 'on'):
             raise RuntimeError('Unreal did not apply the requested Nanite setting')
     pbr = fix_materials(item)
     if not pbr:
         warnings.append("Missing PBR textures; kept the imported material parent.")
+    if item["kind"] == "skeletal-mesh":
+        if can_add_physics_bodies():
+            imported.append(add_physics_bodies(mesh, f"{item['to']}/PHYS_{mesh.get_name()}").get_path_name())
+        else:
+            warnings.append("No physics bodies, so shots pass through it: that needs Unreal 5.9.")
     if "clips" in item:
         name_clips(item, mesh)
         imported = list(unreal.EditorAssetLibrary.list_assets(item["to"]))
+    if item.get("opens"):
+        imported.append(game_chest(item, meshes, chest) if chest else hinged(item, meshes))
     if item.get("postProcess"):
         # Imported meshes get no post-process graph, so wrist rolls in clips twist the forearms into a ribbon.
-        post = unreal.load_asset(item["postProcess"]).generated_class()
-        mesh.set_editor_property("post_process_anim_blueprint", post)
+        post_asset = unreal.load_asset(item["postProcess"])
+        if not post_asset:
+            raise RuntimeError(f"Could not load post-process animation blueprint {item['postProcess']}")
+        mesh.set_editor_property("post_process_anim_blueprint", post_asset.generated_class())
     if not unreal.EditorAssetLibrary.save_directory(item["to"]):
         raise RuntimeError(f"Could not save {item['to']}")
     if item["kind"] == "skeletal-mesh":
@@ -543,8 +668,8 @@ def import_one(item):
         if warning:
             warnings.append(warning)
     nanite = mesh.get_editor_property("nanite_settings").get_editor_property("enabled")
-    # shortcut: the baseline fits a mesh with one material, so a creature can't be updated in place yet.
-    if pbr and "clips" not in item and item.get('masterId') and item.get('sha256'):
+    # shortcut: the baseline fits a mesh with one material, so a creature or an opening chest can't be updated in place yet.
+    if pbr and "clips" not in item and not item.get("opens") and item.get('masterId') and item.get('sha256'):
         try:
             slots = mesh.get_editor_property('static_materials' if isinstance(mesh, unreal.StaticMesh) else 'materials')
             if len(slots) != 1:

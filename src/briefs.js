@@ -22,7 +22,15 @@ function checkedPersona({ id, revision, name, general, cues }) {
 export function briefStore(db, root) {
   const file = join(root, 'personas.json');
   const picture = id => join(root, `${uuid.test(id) ? id : ''}.png`);
-  const personas = () => existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : { revision: 0, active: '', records: [] };
+  const personas = () => {
+    if (!existsSync(file)) return { revision: 0, active: '', records: [] };
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8'));
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.records)) return parsed;
+    } catch { /* fall through to backup and reset */ }
+    try { renameSync(file, `${file}.corrupt-${Date.now()}`); } catch { /* ignore */ }
+    return { revision: 0, active: '', records: [] };
+  };
 
   function findPersona(name) {
     const { records } = personas();
@@ -40,8 +48,22 @@ export function briefStore(db, root) {
       if (new Set(checked.map(({ name }) => name.toLowerCase())).size !== checked.length) throw new Error('Choose a different name.');
       const saved = { revision: revision + 1, active: checked.some(({ id }) => id === active) ? active : '', records: checked };
       mkdirSync(root, { recursive: true });
-      writeFileSync(`${file}.new`, JSON.stringify(saved, null, 2));
-      renameSync(`${file}.new`, file);
+      const part = `${file}.${process.pid}.${randomUUID()}.new`;
+      try {
+        writeFileSync(part, JSON.stringify(saved, null, 2));
+        for (let attempt = 0; attempt < 5; attempt++) {
+          try {
+            renameSync(part, file);
+            break;
+          } catch (error) {
+            if (attempt === 4 || (error.code !== 'EPERM' && error.code !== 'EBUSY')) throw error;
+            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25 * (attempt + 1));
+          }
+        }
+      } catch (error) {
+        rmSync(part, { force: true });
+        throw error;
+      }
       return saved;
     },
     saveProject({ pictures = [], ...brief }) {
@@ -49,7 +71,7 @@ export function briefStore(db, root) {
       if (pictures.some(id => !existsSync(picture(id)))) throw new Error('An example picture is gone. Add it again');
       setProjectBrief(db, { ...brief, pictures });
       const used = new Set(db.prepare('SELECT pictures FROM project_briefs').all().flatMap(row => JSON.parse(row.pictures)));
-      if (existsSync(root)) for (const name of readdirSync(root)) if (name.endsWith('.png') && !used.has(name.slice(0, -4))) rmSync(join(root, name));
+      if (existsSync(root)) for (const name of readdirSync(root)) if (name.endsWith('.png') && !used.has(name.slice(0, -4))) rmSync(join(root, name), { force: true });
       return projects(db);
     },
     addPicture(bytes) {
@@ -68,7 +90,7 @@ export function briefStore(db, root) {
     direct(medium, raw, { project, persona }) {
       const layers = [project && { layer: 'Project', id: project, ...findProject(db, project).brief }, persona && { layer: 'Persona', ...findPersona(persona) }]
         .filter(layer => layer?.revision)
-        .map(({ layer, id, revision, general, cues }) => ({ layer, id, revision, text: cues[medium]?.trim() || general.trim() }))
+        .map(({ layer, id, revision, general, cues }) => ({ layer, id, revision, text: (cues?.[medium] ?? '').trim() || (general ?? '').trim() }))
         .filter(({ text }) => text);
       if (!layers.length) return undefined;
       return { medium, raw, effective: medium === 'Motion' ? [motionSentence(raw), ...layers.map(({ text }) => text)].join(', ')

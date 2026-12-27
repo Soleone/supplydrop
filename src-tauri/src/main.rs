@@ -3,9 +3,11 @@
 mod backend;
 mod update;
 
+use std::sync::{Arc, OnceLock};
 use tauri::{
     webview::NewWindowResponse,
-    Manager, RunEvent, WebviewUrl, WebviewWindowBuilder,
+    window::Color,
+    Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_opener::OpenerExt;
@@ -30,10 +32,17 @@ fn main() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(backend::Backend::default())
         .setup(|app| {
+            let backend_url = Arc::new(OnceLock::<Url>::new());
+            open_window(app.handle(), Arc::clone(&backend_url))?;
             let app = app.handle().clone();
-            std::thread::spawn(move || match open(&app) {
-                Ok(()) => update::check(&app, false),
+            std::thread::spawn(move || match start_backend(&app, &backend_url) {
+                Ok(true) => update::check(&app, false),
+                Ok(false) => {}
                 Err(error) => {
+                    // If the user closed the loading window before startup finished, exit quietly.
+                    if app.get_webview_window("main").is_none() {
+                        return;
+                    }
                     app.dialog()
                         .message(format!("Supplydrop could not start.\n\n{error}"))
                         .title("Supplydrop")
@@ -53,19 +62,30 @@ fn main() {
         });
 }
 
-fn open(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
-    let url = app.state::<backend::Backend>().start(app)?;
-    let origin = url.origin();
+fn is_splash_url(url: &Url) -> bool {
+    url.scheme() == "tauri"
+        || url.host_str() == Some("tauri.localhost")
+        || url.as_str() == "about:blank"
+}
+
+fn open_window(
+    app: &tauri::AppHandle,
+    backend_url: Arc<OnceLock<Url>>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let opener = app.clone();
-    WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("Supplydrop")
+        .background_color(Color(13, 15, 18, 255))
         .inner_size(1360.0, 900.0)
         .min_inner_size(720.0, 480.0)
         // Windows would open it wherever its last window was, which can put the lower edge behind the taskbar.
         .center()
         .prevent_overflow()
         // The loopback UI has no native IPC permissions. External links belong in the browser.
-        .on_navigation(move |url| url.origin() == origin)
+        .on_navigation(move |url| match backend_url.get() {
+            Some(backend) => url.origin() == backend.origin(),
+            None => is_splash_url(url),
+        })
         .on_new_window(move |url, _| {
             if url.scheme() == "https" {
                 let _ = opener.opener().open_url(url.as_str(), None::<&str>);
@@ -74,4 +94,18 @@ fn open(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         })
         .build()?;
     Ok(())
+}
+
+fn start_backend(
+    app: &tauri::AppHandle,
+    backend_url: &OnceLock<Url>,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let url = app.state::<backend::Backend>().start(app)?;
+    let Some(window) = app.get_webview_window("main") else {
+        app.state::<backend::Backend>().stop();
+        return Ok(false);
+    };
+    let _ = backend_url.set(url.clone());
+    window.navigate(url)?;
+    Ok(true)
 }

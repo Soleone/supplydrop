@@ -1,5 +1,6 @@
 import { ArrowLeft, Box, Check, ChevronRight, LoaderCircle, TriangleAlert } from "lucide-react";
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 import {
   type Asset,
   type Draft,
@@ -17,10 +18,13 @@ import {
   SHOWCASE,
   changeDraft,
   changePicture,
+  animateMesh,
+  changeSpots,
   fixMesh,
   createPart,
   deleteDraft,
-  draftSteps,
+  lookUrl,
+  stepsOf,
   generatedMesh,
   loadAsset,
   loadLinks,
@@ -39,6 +43,7 @@ import {
 import { BuildField } from "@/BuildField";
 import { HeadChoices } from "@/HeadChoices";
 import { HeadsField } from "@/HeadsField";
+import { partLabel } from "@/mixes";
 import { CheckResult } from "@/CheckResult";
 import { Button } from "@/components/ui/button";
 import { DirectionProvenance } from "@/DirectionBar";
@@ -49,6 +54,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { elapsed } from "@/FetchActivity";
 import { GlowField } from "@/GlowField";
 import { FilterSelect } from "@/FilterSelect";
+import { LlmField, chosenLlm } from "@/LlmField";
 import { startNote } from "@/loaded-model";
 import { JobProgress } from "@/JobProgress";
 import {
@@ -57,6 +63,7 @@ import {
   nextWaiting,
   pickedTake,
   reachedStep,
+  takeBefore,
   usualSeconds,
 } from "@/mesh-jobs";
 import { ModelField } from "@/ModelField";
@@ -64,7 +71,9 @@ import { PackField, usePackTarget } from "@/PackTarget";
 import { PictureInput } from "@/PictureInput";
 import { Segments } from "@/Segments";
 import { ReplayPanel } from "@/showcase/ReplayPanel";
-import { SizeField } from "@/SizeField";
+import { SizeField, realSize } from "@/SizeField";
+import { TriangleField } from "@/TriangleField";
+import { LidField } from "@/LidField";
 import { Skins } from "@/Skins";
 import { IconButton } from "@/Tip";
 
@@ -139,7 +148,10 @@ export function AssetPage({
   // The spots marked on a mesh, with the take they are on.
   const [marked, setMarked] = useState<{ take: string; marks: Mark[] } | null>(null);
   const [markSize, setMarkSize] = useState(4);
+  const [spotMode, setSpotMode] = useState<SpotMode>("change");
   const step = chosen ?? working ?? reachedStep(draft);
+  const steps = stepsOf(draft);
+  const { llm } = draft.settings;
   const form = { ...draft, ...draft.settings, ...edits };
   const change = (next: Partial<typeof form>) => setEdits((previous) => ({ ...previous, ...next }));
   const limits = state.triangleLimits[draft.kind];
@@ -179,26 +191,33 @@ export function AssetPage({
   const current = pickedTake(draft, step);
   // Takes made from an earlier pick aren't choices now; picking that one again brings them back.
   const marks = step === "mesh" && marked && marked.take === current?.id ? marked.marks : undefined;
-  const before = draftSteps[draftSteps.indexOf(step) - 1];
+  const before = steps[steps.indexOf(step) - 1];
   const choices = before ? takes.filter((take) => take.from === draft.pick[before]) : takes;
-  const after = draftSteps[draftSteps.indexOf(step) + 1];
+  const after = steps[steps.indexOf(step) + 1];
   const goesOn = current && after && !draft.pick[after];
   const checking = state.checking.includes(draft.id);
   const following = nextWaiting(draft, state);
+  const before3d = current && takeBefore(draft, current);
   const labels = takeLabels(choices, step, state);
   // The game mesh on screen no longer matches the fields beside it.
   const outdated =
+    !llm &&
     step === "finish" &&
+    Boolean(current) &&
     (form.triangles !== current?.triangles ||
-      (form.size ?? null) !== (current.size ?? null) ||
-      (form.underside ?? "") !== (current.underside ?? "") ||
-      (form.pivot ?? "stands") !== (current.pivot ?? "stands") ||
-      Boolean(form.match) !== Boolean(current.match) ||
-      form.build !== current.build ||
-      (form.heads ?? 1) !== (current.heads ?? 1) ||
+      (form.size ?? null) !== (current?.size ?? null) ||
+      (form.underside ?? "") !== (current?.underside ?? "") ||
+      (form.pivot ?? "stands") !== (current?.pivot ?? "stands") ||
+      Boolean(form.match) !== Boolean(current?.match) ||
+      Boolean(form.glassy) !== Boolean(current?.glassy) ||
+      Boolean(form.opens) !== Boolean(current?.opens) ||
+      form.opens?.seam !== current?.opens?.seam ||
+      form.opens?.front !== current?.opens?.front ||
+      form.build !== current?.build ||
+      (form.heads ?? 1) !== (current?.heads ?? 1) ||
       (draft.kind === "character" &&
         (form.assembly ?? "freeform") !== (current?.assembly ?? "freeform")) ||
-      !sameGlow(form.glow, current.glow));
+      !sameGlow(form.glow, current?.glow));
   const seconds =
     step === "mesh"
       ? usualSeconds(state.drafts, "mesh", {
@@ -254,49 +273,51 @@ export function AssetPage({
         )}
       </header>
 
-      <nav aria-label="Steps" className="flex items-center gap-1 overflow-x-auto p-1">
-        {draftSteps.map((name, index) => {
-          const take = pickedTake(draft, name);
-          return (
-            <div key={name} className="flex min-w-40 flex-1 items-center gap-1">
-              {index > 0 && (
-                <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-              )}
-              <button
-                type="button"
-                disabled={!take && working !== name}
-                aria-current={step === name ? "step" : undefined}
-                onClick={() => setChosen(name)}
-                className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left text-sm transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 disabled:hover:bg-transparent aria-[current=step]:bg-accent"
-              >
-                <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted group-aria-[current=step]:bg-background">
-                  {working === name ? (
-                    <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
-                  ) : take?.picture ? (
-                    <img
-                      src={takeUrl(draft.id, take.id, "picture")}
-                      alt=""
-                      className="size-full object-contain"
-                    />
-                  ) : (
-                    take && <Box className="size-5" strokeWidth={1.5} aria-hidden />
-                  )}
-                </span>
-                <span className="flex min-w-0 flex-col">
-                  <span className="font-medium">{names[name]}</span>
-                  <span className="truncate text-xs text-muted-foreground">
-                    {working === name ? "Working" : take ? madeWith(take, state) : "Not made yet"}
+      {steps.length > 1 && (
+        <nav aria-label="Steps" className="flex items-center gap-1 overflow-x-auto p-1">
+          {steps.map((name, index) => {
+            const take = pickedTake(draft, name);
+            return (
+              <div key={name} className="flex min-w-40 flex-1 items-center gap-1">
+                {index > 0 && (
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+                )}
+                <button
+                  type="button"
+                  disabled={!take && working !== name}
+                  aria-current={step === name ? "step" : undefined}
+                  onClick={() => setChosen(name)}
+                  className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left text-sm transition-colors outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 disabled:hover:bg-transparent aria-[current=step]:bg-accent"
+                >
+                  <span className="grid size-12 shrink-0 place-items-center overflow-hidden rounded-lg bg-muted group-aria-[current=step]:bg-background">
+                    {working === name ? (
+                      <LoaderCircle className="size-4 motion-safe:animate-spin" aria-hidden />
+                    ) : take?.picture ? (
+                      <img
+                        src={takeUrl(draft.id, take.id, "picture")}
+                        alt=""
+                        className="size-full object-contain"
+                      />
+                    ) : (
+                      take && <Box className="size-5" strokeWidth={1.5} aria-hidden />
+                    )}
                   </span>
-                </span>
-              </button>
-            </div>
-          );
-        })}
-      </nav>
+                  <span className="flex min-w-0 flex-col">
+                    <span className="font-medium">{names[name]}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {working === name ? "Working" : take ? madeWith(take, state) : "Not made yet"}
+                    </span>
+                  </span>
+                </button>
+              </div>
+            );
+          })}
+        </nav>
+      )}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <section aria-label={names[step]} className="flex min-w-0 flex-col gap-3">
-          {job && current && <JobProgress job={job} state={state} />}
+          {job && (current || job.look) && <JobProgress job={job} state={state} />}
           {step === "image" && choices.length > 1 ? (
             // Up to four fit the window together, so they can be compared.
             <ul
@@ -376,38 +397,50 @@ export function AssetPage({
                 </ul>
               ) : (
                 <div className="relative grid aspect-square max-h-[70vh] w-full place-items-center overflow-hidden rounded-xl bg-muted">
-                  {current?.scene ? (
+                  {job?.look ? (
+                    <img
+                      src={lookUrl(draft.id, job.look)}
+                      alt="What the language model saw last"
+                      className="absolute inset-0 size-full object-contain"
+                    />
+                  ) : current?.scene ? (
                     visible && (
-                      <Suspense fallback={<LoaderCircle className="motion-safe:animate-spin" />}>
-                        <TakeView
-                          key={current.id}
-                          url={takeUrl(draft.id, current.id, "scene")}
-                          clips={current.clips}
-                          marking={
-                            marks && !locked
-                              ? {
-                                  marks,
-                                  radius: markSize / 100,
-                                  onMark: (mark) =>
-                                    setMarked({ take: current.id, marks: [...marks, mark] }),
-                                }
-                              : undefined
-                          }
-                        />
-                      </Suspense>
+                      <ViewerErrorBoundary resetKey={current.id} label="Could not load 3D mesh">
+                        <Suspense fallback={<LoaderCircle className="motion-safe:animate-spin" />}>
+                          <TakeView
+                            key={current.id}
+                            url={takeUrl(draft.id, current.id, "scene")}
+                            before={before3d && takeUrl(draft.id, before3d.id, "scene")}
+                            clips={current.clips}
+                            marking={
+                              marks && !locked
+                                ? {
+                                    marks,
+                                    radius: markSize / 100,
+                                    room: spotMode === "change",
+                                    onMark: (mark) =>
+                                      setMarked({ take: current.id, marks: [...marks, mark] }),
+                                  }
+                                : undefined
+                            }
+                          />
+                        </Suspense>
+                      </ViewerErrorBoundary>
                     )
                   ) : current ? (
                     <div className="absolute inset-0 flex">
-                      {(current.back ? (["picture", "back"] as const) : (["picture"] as const)).map(
-                        (side) => (
+                      {(["picture", "back", "side"] as const)
+                        .filter((side) => current[side])
+                        .map((side) => (
                           <img
                             key={side}
                             src={takeUrl(draft.id, current.id, side)}
-                            alt={side === "back" ? "Back" : names[step]}
+                            alt={
+                              { picture: names[step], back: "Back", side: "The changed side" }[side]
+                            }
                             className="size-full min-w-0 flex-1 object-contain"
                           />
-                        ),
-                      )}
+                        ))}
                     </div>
                   ) : job ? (
                     <JobProgress job={job} state={state} />
@@ -460,7 +493,7 @@ export function AssetPage({
               checking ||
               current?.review ||
               current?.warnings?.length ||
-              step === "finish" ||
+              (step === "finish" && current) ||
               goesOn) && (
               <div className="flex flex-col gap-4 rounded-xl border bg-card p-4">
                 {!job && draft.error && (
@@ -484,16 +517,20 @@ export function AssetPage({
                     {warning}
                   </p>
                 ))}
-                {step === "finish" && current?.review?.ok === false && (
-                  <div className="flex flex-col gap-2">
-                    <Button size="lg" disabled={locked} onClick={() => run("mesh")}>
-                      Build another mesh
-                    </Button>
-                    <p className="text-xs text-muted-foreground">
-                      From the same picture. If that is wrong, go back to Picture and draw another.
-                    </p>
-                  </div>
-                )}
+                {!llm &&
+                  !current?.animated &&
+                  step === "finish" &&
+                  current?.review?.ok === false && (
+                    <div className="flex flex-col gap-2">
+                      <Button size="lg" disabled={locked} onClick={() => run("mesh")}>
+                        Build another mesh
+                      </Button>
+                      <p className="text-xs text-muted-foreground">
+                        From the same picture. If that is wrong, go back to Picture and draw
+                        another.
+                      </p>
+                    </div>
+                  )}
                 {step === "finish" && current && !saved && (
                   <SaveToPack
                     pack={draft.skinOf?.pack}
@@ -529,7 +566,7 @@ export function AssetPage({
               </div>
             )}
 
-            {step === "finish" && saved && (
+            {!llm && step === "finish" && saved && (
               <SavedSkins
                 key={saved.path}
                 {...saved}
@@ -547,23 +584,33 @@ export function AssetPage({
                     setChosen("mesh");
                   }}
                 >
-                  Mark a bad spot
+                  Mark a spot
                 </Button>
                 <p className="text-xs text-muted-foreground">
-                  Removes or smooths only that, such as a lump or a torn tip. Everything else stays
-                  as it is.
+                  Changes, removes or smooths only that: another lock on a chest, a lump, a torn
+                  tip. Everything else stays as it is.
                 </p>
               </div>
             )}
             {step === "finish" && current && !SHOWCASE && (
               <FixForm
                 key={current.id}
-                picture={takeUrl(draft.id, draft.pick.image!, "picture")}
+                picture={llm ? undefined : takeUrl(draft.id, draft.pick.image!, "picture")}
+                animates={
+                  Boolean(llm) ||
+                  (draft.kind === "creature" &&
+                    Boolean(state.models.llm?.some(({ installed }) => installed)))
+                }
+                state={state}
                 checked={Boolean(form.check) && !draft.skinOf}
                 disabled={locked}
-                onFix={(text, inPicture) =>
+                onFix={(text, where, animator) =>
                   void act(() =>
-                    inPicture ? changePicture(draft.id, text, true) : fixMesh(draft.id, text),
+                    where === "picture"
+                      ? changePicture(draft.id, text, true)
+                      : where === "clips"
+                        ? animateMesh(draft.id, text, animator)
+                        : fixMesh(draft.id, text),
                   )
                 }
               />
@@ -572,12 +619,16 @@ export function AssetPage({
               <TouchUp
                 marks={marks}
                 size={markSize}
+                mode={spotMode}
                 disabled={locked}
                 onSize={setMarkSize}
+                onMode={setSpotMode}
                 onMarks={(next) => setMarked(next && { take: current.id, marks: next })}
-                onSend={(mode) =>
+                onSend={(change) =>
                   void act(async () => {
-                    await touchMesh(draft.id, mode, marks!);
+                    await (spotMode === "change"
+                      ? changeSpots(draft.id, change, marks!)
+                      : touchMesh(draft.id, spotMode, marks!));
                     setChosen(null);
                   })
                 }
@@ -612,6 +663,59 @@ export function AssetPage({
               disabled={locked}
               className="flex min-w-0 flex-col gap-5 rounded-xl border bg-card p-4"
             >
+              {llm && (
+                <>
+                  {draft.reference && (
+                    <div className="flex items-center gap-3 text-sm text-muted-foreground">
+                      <img
+                        src={referenceUrl(draft.id)}
+                        alt="Your reference"
+                        className="size-16 rounded-lg bg-muted object-contain"
+                      />
+                      <p>Built with your reference</p>
+                    </div>
+                  )}
+                  <label className="flex flex-col gap-1.5 text-sm">
+                    <span className="font-medium">Description</span>
+                    <Textarea
+                      rows={4}
+                      maxLength={2000}
+                      value={form.prompt}
+                      onChange={(event) => change({ prompt: event.target.value })}
+                    />
+                  </label>
+                  <LlmField
+                    kind={draft.kind}
+                    value={form.llm!}
+                    drafts={state.drafts}
+                    onChange={(next) => change({ llm: next })}
+                  />
+                  <TriangleField
+                    limits={limits}
+                    value={form.triangles}
+                    onChange={(triangles) => change({ triangles })}
+                  />
+                  <SizeField
+                    kind={draft.kind}
+                    value={form.size}
+                    made={current?.sizeCm}
+                    estimatedBy={[]}
+                    empty={realSize}
+                    onChange={(size) => change({ size })}
+                  />
+                  <Button variant="outline" onClick={() => run("finish")}>
+                    {current ? "Build another from scratch" : "Build it"}
+                  </Button>
+                  {current?.seconds !== undefined && (
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      This one took {elapsed(0, current.seconds * 1000)}
+                      {current.usd !== undefined &&
+                        ` and as much of your plan as $${current.usd.toFixed(2)} at API prices`}
+                      .
+                    </p>
+                  )}
+                </>
+              )}
               {step === "image" && (
                 <>
                   <label className="flex flex-col gap-1.5 text-sm">
@@ -760,21 +864,13 @@ export function AssetPage({
                   </Button>
                 </>
               )}
-              {step === "finish" && (
+              {!llm && step === "finish" && (
                 <>
-                  <label className="flex flex-col gap-1.5 text-sm">
-                    <span className="font-medium">Triangle budget</span>
-                    <Input
-                      type="number"
-                      min={limits[0]}
-                      max={limits[1]}
-                      value={form.triangles || ""}
-                      onChange={(event) => change({ triangles: Number(event.target.value) })}
-                    />
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {limits[0].toLocaleString()} to {limits[1].toLocaleString()}
-                    </span>
-                  </label>
+                  <TriangleField
+                    limits={limits}
+                    value={form.triangles}
+                    onChange={(triangles) => change({ triangles })}
+                  />
                   {draft.kind === "character" && (
                     <Segments
                       label="Human assembly"
@@ -797,6 +893,12 @@ export function AssetPage({
                       value={form.build}
                       onChange={(build) => change({ build })}
                     />
+                  )}
+                  {form.parts && form.parts.length > 0 && (
+                    <span className="text-sm text-muted-foreground">
+                      With {form.parts.map((part) => partLabel(part).toLowerCase()).join(" and ")}{" "}
+                      from other animals
+                    </span>
                   )}
                   {form.build && !state.oneHeaded.includes(state.creatureBuilds[form.build]) && (
                     <HeadsField
@@ -829,38 +931,73 @@ export function AssetPage({
                       </span>
                     </div>
                   )}
-                  {draft.kind === "prop" && (
-                    <label className="flex flex-col gap-1.5 text-sm">
-                      <span className="font-medium">Underside</span>
-                      <Input
-                        maxLength={300}
-                        placeholder="Plain weathered planks"
-                        value={form.underside ?? ""}
-                        onChange={(event) => change({ underside: event.target.value })}
-                      />
-                      <span className="text-xs text-muted-foreground">
-                        The picture doesn't show it. Describe it to have it painted, or leave it
-                        empty.
-                      </span>
-                    </label>
+                  {draft.kind === "prop" && (form.pivot ?? "stands") === "stands" && (
+                    <LidField
+                      value={form.opens}
+                      made={current?.lid}
+                      onChange={(opens) => change({ opens })}
+                    />
                   )}
-                  <div className="flex flex-col gap-1.5 text-sm">
-                    <label className="flex items-center justify-between gap-2">
-                      <span className="font-medium">Colors of the picture</span>
-                      <Switch
-                        checked={Boolean(form.match)}
-                        onCheckedChange={(match) => change({ match })}
+                  <details className="text-sm">
+                    <summary className="cursor-pointer font-medium">
+                      Fix the look
+                      {lookFixes(form).length > 0 && (
+                        <span className="font-normal text-muted-foreground">
+                          {" "}
+                          · {lookFixes(form).join(", ")}
+                        </span>
+                      )}
+                    </summary>
+                    <div className="mt-3 flex flex-col gap-4">
+                      {draft.kind === "prop" && (
+                        <label className="flex flex-col gap-1.5 text-sm">
+                          <span className="font-medium">Underside</span>
+                          <Input
+                            maxLength={300}
+                            placeholder="Plain weathered planks"
+                            value={form.underside ?? ""}
+                            onChange={(event) => change({ underside: event.target.value })}
+                          />
+                          <span className="text-xs text-muted-foreground">
+                            The picture doesn't show it. Describe it to have it painted, or leave it
+                            empty.
+                          </span>
+                        </label>
+                      )}
+                      <div className="flex flex-col gap-1.5 text-sm">
+                        <label className="flex items-center justify-between gap-2">
+                          <span className="font-medium">Colors of the picture</span>
+                          <Switch
+                            checked={Boolean(form.match)}
+                            onCheckedChange={(match) => change({ match })}
+                          />
+                        </label>
+                        <p className="text-xs text-muted-foreground">
+                          Mesh models drift to darker and other colors. This corrects them.
+                        </p>
+                      </div>
+                      {draft.kind === "prop" && (
+                        <div className="flex flex-col gap-1.5 text-sm">
+                          <label className="flex items-center justify-between gap-2">
+                            <span className="font-medium">Glass instead of metal</span>
+                            <Switch
+                              checked={Boolean(form.glassy)}
+                              onCheckedChange={(glassy) => change({ glassy })}
+                            />
+                          </label>
+                          <p className="text-xs text-muted-foreground">
+                            For bottles and potions that look like metal. Real metal parts turn to
+                            glass too.
+                          </p>
+                        </div>
+                      )}
+                      <GlowField
+                        value={form.glow}
+                        made={current}
+                        onChange={(glow) => change({ glow })}
                       />
-                    </label>
-                    <p className="text-xs text-muted-foreground">
-                      Mesh models drift to darker and other colors. This corrects them.
-                    </p>
-                  </div>
-                  <GlowField
-                    value={form.glow}
-                    made={current}
-                    onChange={(glow) => change({ glow })}
-                  />
+                    </div>
+                  </details>
                   <div className="flex flex-col gap-2">
                     <Button
                       variant={outdated ? "default" : "outline"}
@@ -910,6 +1047,12 @@ export function AssetPage({
   );
 }
 
+/** What is changed about how a game mesh looks, for when its settings are folded away. */
+const lookFixes = ({ underside, match, glassy, glow }: Draft["settings"]) =>
+  [underside && "underside", !match && "own colors", glassy && "glass", glow && "glow"].filter(
+    (fix) => typeof fix === "string",
+  );
+
 function PictureRequest({
   label,
   example,
@@ -954,25 +1097,36 @@ function PictureRequest({
   );
 }
 
+type FixPlace = "mesh" | "picture" | "clips";
+
 /** Says what is wrong with a game mesh, and where: a fault that is in its picture comes back with every mesh. */
 function FixForm({
   picture,
+  animates,
+  state,
   checked,
   disabled,
   onFix,
 }: {
-  picture: string;
+  /** None when a language model built it, which changes its code instead. */
+  picture?: string;
+  /** Whether a language model can change only its animations. */
+  animates: boolean;
+  state: MeshSnapshot;
   checked: boolean;
   disabled: boolean;
-  onFix: (text: string, inPicture: boolean) => void;
+  /** animator is the language model for the animations of what it didn't build itself. */
+  onFix: (text: string, where: FixPlace, animator?: string) => void;
 }) {
   const [text, setText] = useState("");
-  const [where, setWhere] = useState<"mesh" | "picture">("mesh");
+  const [where, setWhere] = useState<FixPlace>("mesh");
+  const [llm, setLlm] = useState(() => chosenLlm("creature", state.plannedBy));
+  const clips = where === "clips";
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onFix(text, where === "picture");
+        onFix(text, where, picture && clips ? llm : undefined);
       }}
     >
       <fieldset
@@ -980,39 +1134,69 @@ function FixForm({
         className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
       >
         <label className="flex flex-col gap-1.5 text-sm">
-          <span className="font-medium">Fix something</span>
+          <span className="font-medium">{animates ? "Change something" : "Fix something"}</span>
           <Textarea
             required
             rows={2}
             maxLength={500}
             value={text}
-            placeholder="The tail should end in a dark tuft"
+            placeholder={
+              clips
+                ? "Add a death where it rolls onto its back"
+                : "The tail should end in a dark tuft"
+            }
             onChange={(event) => setText(event.target.value)}
           />
         </label>
-        <img
-          src={picture}
-          alt="The picture it was built from"
-          className="max-h-48 w-full rounded-lg bg-muted object-contain"
-        />
-        <Segments
-          label="Is this picture right?"
-          items={[
-            { value: "mesh", label: "Yes" },
-            { value: "picture", label: "No" },
-          ]}
-          value={where}
-          onChange={setWhere}
-        />
+        {animates && (
+          <Segments
+            label="What may change"
+            items={[
+              { value: "mesh", label: picture ? "Its shape and colors" : "Everything" },
+              { value: "clips", label: "Only animations" },
+            ]}
+            value={clips ? "clips" : "mesh"}
+            onChange={setWhere}
+          />
+        )}
+        {picture && clips && (
+          <LlmField kind="creature" value={llm} drafts={state.drafts} clips onChange={setLlm} />
+        )}
+        {picture && !clips && (
+          <>
+            <img
+              src={picture}
+              alt="The picture it was built from"
+              className="max-h-48 w-full rounded-lg bg-muted object-contain"
+            />
+            <Segments
+              label="Is this picture right?"
+              items={[
+                { value: "mesh", label: "Yes" },
+                { value: "picture", label: "No" },
+              ]}
+              value={where}
+              onChange={setWhere}
+            />
+          </>
+        )}
         <Button type="submit" variant="outline" disabled={!text.trim()}>
-          {where === "mesh" ? "Build another mesh" : "Change it and build again"}
+          {!picture || clips
+            ? "Change it"
+            : where === "mesh"
+              ? "Build another mesh"
+              : "Change it and build again"}
         </Button>
         <p className="text-xs text-muted-foreground">
-          {where === "picture"
-            ? "Changes only this in the picture, then builds a new mesh from it."
-            : checked
-              ? "Builds a new mesh from this picture and checks that this is right."
-              : "Builds a new mesh from this picture. Nothing checks it, so look for yourself."}{" "}
+          {clips
+            ? "Adds or changes animations. Its shape, colors and skeleton stay exactly the same."
+            : !picture
+              ? "The language model changes this in its code."
+              : where === "picture"
+                ? "Changes only this in the picture, then builds a new mesh from it."
+                : checked
+                  ? "Builds a new mesh from this picture and checks that this is right."
+                  : "Builds a new mesh from this picture. Nothing checks it, so look for yourself."}{" "}
           The mesh you have stays.
         </p>
       </fieldset>
@@ -1020,29 +1204,46 @@ function FixForm({
   );
 }
 
-/** Marks spots on the mesh beside it, to remove or smooth only those. */
+type SpotMode = "change" | TouchMode;
+const spotActions: Record<SpotMode, { action: string; hint: string }> = {
+  change: {
+    action: "Change it",
+    hint: "Draws it into the picture, then rebuilds only what is inside the red balls and what it drew a little past them. For something that goes around, mark every side.",
+  },
+  remove: {
+    action: "Remove it",
+    hint: "Cuts out what is red and closes the hole. What it cuts loose goes too, so for a whole part, mark only where it is attached.",
+  },
+  smooth: { action: "Smooth it", hint: "Flattens bumps smaller than the mark." },
+};
+
+/** Marks spots on the mesh beside it, to change, remove or smooth only those. */
 function TouchUp({
   marks,
   size,
+  mode,
   disabled,
   onSize,
+  onMode,
   onMarks,
   onSend,
 }: {
   /** Undefined until the user wants to mark something. */
   marks?: Mark[];
   size: number;
+  mode: SpotMode;
   disabled: boolean;
   onSize: (size: number) => void;
+  onMode: (mode: SpotMode) => void;
   onMarks: (marks: Mark[] | null) => void;
-  onSend: (mode: TouchMode) => void;
+  onSend: (change: string) => void;
 }) {
-  const [mode, setMode] = useState<TouchMode>("remove");
+  const [text, setText] = useState("");
   if (!marks)
     return (
       <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
         <Button variant="outline" disabled={disabled} onClick={() => onMarks([])}>
-          Mark a bad spot
+          Mark a spot
         </Button>
       </div>
     );
@@ -1051,7 +1252,7 @@ function TouchUp({
       disabled={disabled}
       className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-4"
     >
-      <p className="text-sm">Click the bad spot on the mesh. Drag to turn it, scroll to zoom.</p>
+      <p className="text-sm">Click the spot on the mesh. Drag to turn it, scroll to zoom.</p>
       <div className="flex items-center gap-3 text-sm">
         <span id="mark-size-label" className="font-medium">
           Size
@@ -1060,7 +1261,7 @@ function TouchUp({
           aria-labelledby="mark-size-label"
           className="flex-1"
           min={1}
-          max={15}
+          max={30}
           step={0.5}
           value={[size]}
           onValueChange={(next) => onSize([next].flat()[0])}
@@ -1069,20 +1270,33 @@ function TouchUp({
       <Segments
         label="What to do with it"
         items={[
+          { value: "change", label: "Change" },
           { value: "remove", label: "Remove" },
           { value: "smooth", label: "Smooth" },
         ]}
         value={mode}
-        onChange={setMode}
+        onChange={onMode}
       />
-      <p className="text-xs text-muted-foreground">
-        {mode === "remove"
-          ? "Cuts out what is red and closes the hole. What it cuts loose goes too, so for a whole part, mark only where it is attached."
-          : "Flattens bumps smaller than the mark."}
-      </p>
+      {mode === "change" && (
+        <label className="flex flex-col gap-1.5 text-sm">
+          <span className="font-medium">What should be there</span>
+          <Textarea
+            rows={2}
+            maxLength={500}
+            value={text}
+            placeholder="A heavy iron ring instead of the hook"
+            onChange={(event) => setText(event.target.value)}
+          />
+        </label>
+      )}
+      <p className="text-xs text-muted-foreground">{spotActions[mode].hint}</p>
       <div className="flex gap-2">
-        <Button className="flex-1" disabled={!marks.length} onClick={() => onSend(mode)}>
-          {mode === "remove" ? "Remove it" : "Smooth it"}
+        <Button
+          className="flex-1"
+          disabled={!marks.length || (mode === "change" && !text.trim())}
+          onClick={() => onSend(text)}
+        >
+          {spotActions[mode].action}
         </Button>
         <Button
           variant="outline"
@@ -1337,7 +1551,7 @@ function TakeButton({
     >
       <span className="relative block aspect-square w-full overflow-hidden rounded-xl bg-muted ring-1 ring-transparent transition-shadow group-hover:ring-ring group-focus-visible:ring-3 group-focus-visible:ring-ring group-aria-pressed:ring-2 group-aria-pressed:ring-primary">
         <img
-          src={takeUrl(draft.id, take.id, "picture")}
+          src={takeUrl(draft.id, take.id, take.side ? "side" : "picture")}
           alt=""
           className="size-full object-contain"
         />

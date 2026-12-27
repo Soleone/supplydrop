@@ -1,5 +1,7 @@
 export const SHOWCASE = import.meta.env.MODE === "showcase";
 
+import type { Interactive, Values } from "@/interactives/settings";
+
 export type Asset = {
   pack: string;
   path: string;
@@ -47,6 +49,8 @@ export type Scene = {
   /** For an animation: the skeletal mesh it plays on. */
   mesh: MeshRef | null;
   materials: Record<string, Record<string, string>>;
+  /** What an interactive is made of. */
+  interactive?: Interactive;
 };
 
 export type Catalog = {
@@ -124,9 +128,33 @@ async function api<T>(path: string, body?: unknown, signal?: AbortSignal): Promi
         }
       : { signal },
   );
-  const json = await res.json();
-  if (!res.ok) throw new Error(json.error);
-  return json;
+  let text = "";
+  let json: unknown = null;
+  if (typeof res.text === "function") {
+    text = await res.text();
+    if (text) {
+      try {
+        json = JSON.parse(text);
+      } catch {
+        if (!res.ok) throw new Error(text.slice(0, 200) || `Request failed (${res.status})`);
+        throw new Error(`Invalid response from server (${res.status})`);
+      }
+    }
+  } else {
+    try {
+      json = await res.json();
+    } catch {
+      json = null;
+    }
+  }
+  if (!res.ok) {
+    const message =
+      json && typeof json === "object" && "error" in json && typeof json.error === "string"
+        ? json.error
+        : text.slice(0, 200) || `Request failed (${res.status})`;
+    throw new Error(message);
+  }
+  return json as T;
 }
 
 import type { ApprovedDirection, Brief, Layer, Personas, Snapshot } from "@/direction";
@@ -259,6 +287,8 @@ export type MeshJob = Omit<GenerationJob, "results" | keyof GenerationInput> & {
   motion?: string;
   step?: DraftStep | "save";
   startedAt?: number;
+  /** When a language model last looked at what it builds. */
+  look?: number;
   /** The mesh it saved. */
   results: { pack: string; path: string; kind: string; warnings?: string[] }[];
 };
@@ -266,6 +296,9 @@ export type MeshJob = Omit<GenerationJob, "results" | keyof GenerationInput> & {
 export type Glow = { strength: number; colors?: string[] };
 export const draftSteps = ["image", "cutout", "mesh", "finish"] as const;
 export type DraftStep = (typeof draftSteps)[number];
+/** A language model makes the game mesh right away. */
+export const stepsOf = ({ settings }: Pick<Draft, "settings">): readonly DraftStep[] =>
+  settings.llm ? ["finish"] : draftSteps;
 export type MetahumanPreviewView =
   | "full_front"
   | "full_34"
@@ -290,6 +323,9 @@ export type MetahumanOptions = {
   hairColors: string[];
   hasMotionClip?: boolean;
 };
+/** Where the lid of a chest begins, as a share of its height, and the side with its lock. Found by looking without. */
+export type Lid = { seam?: number; front?: "-x" | "x" | "-y" | "y" };
+
 export type DraftTake = {
   id: string;
   /** The take of the step before that this one was made from. */
@@ -305,24 +341,37 @@ export type DraftTake = {
   pivot?: Pivot;
   /** It has the colors of its picture instead of the mesh model's. */
   match?: boolean;
+  /** What the mesh model took for metal is smooth glass. */
+  glassy?: boolean;
+  /** What was asked of its lid, and where that was found to begin. */
+  opens?: Lid;
+  lid?: Required<Lid>;
   assembly?: HumanAssembly;
   /** The animal a creature is built like. */
   build?: string;
   /** How many heads it has, when more than one. */
   heads?: number;
+  /** What it has from other animals. */
+  parts?: string[];
   /** Which of the heads built from a close-up it has, from 0. None when the seam would show. */
   head?: number;
   /** How many heads were built for it. */
   headChoices?: number;
   /** The mesh whose body it has, when its head was swapped. */
   headOf?: string;
+  /** The mesh it was before marked spots of it changed. */
+  before?: string;
   /** The animations in its file. */
   clips?: string[];
+  /** Set when a language model added animations to the app's own. */
+  animated?: { by: string; seconds: number; usd?: number };
   /** Latest Unreal 5.9 MetaHuman preview rendered for an MH Garment take. */
   metahuman?: MetahumanPreview;
   /** The main colors of a game mesh, most common first. */
   palette?: string[];
   seconds?: number;
+  /** What a language model's work would have cost at API prices. */
+  usd?: number;
   seed?: number;
   /** What a picture was drawn from, when its asset's description was put in other words. */
   prompt?: string;
@@ -340,6 +389,8 @@ export type DraftTake = {
   picture?: string;
   /** The cutout of the back, when it was drawn too. */
   back?: string;
+  /** The mesh from another side, with what was changed at a spot that the picture doesn't show. */
+  side?: string;
   scene?: string;
   warnings?: string[];
 };
@@ -357,6 +408,10 @@ type DraftSettings = {
   pivot?: Pivot;
   /** Correct its colors toward the picture. */
   match?: boolean;
+  /** Make what the mesh model took for metal smooth glass. */
+  glassy?: boolean;
+  /** Cut off its lid, so that it opens. */
+  opens?: Lid | null;
   /** Draw the back of the picture too, for the mesh model. */
   back?: boolean;
   /** Have a vision model look at the pictures and the game mesh. */
@@ -367,6 +422,10 @@ type DraftSettings = {
   build?: string;
   /** How many heads a creature gets, copied from the one in its picture. */
   heads?: number;
+  /** What it has from other animals. */
+  parts?: string[];
+  /** The language model that builds it with Blender code, without a picture, as provider:model:effort. */
+  llm?: string;
 };
 /** An asset on its way to a pack, with every take of every step. */
 /** The mesh a skin was made for. Its master holds all looks of a mesh together. */
@@ -422,6 +481,13 @@ export type ModelFiles = {
   models: Record<string, { bytes: number; elsewhere: boolean }>;
 };
 export const loadModelFiles = () => api<ModelFiles>("/api/models");
+/** Looks for model files that are gone, and for ones Windows can't read. */
+export const checkModelFiles = () =>
+  api<{
+    ok: boolean;
+    brokenLinks: { model: string; target: string }[];
+    lxssSymlinksOnWindowsDrive: { model: string; path: string }[];
+  }>("/api/models/doctor");
 /** "move" takes a folder, and cancel also ends a "move". */
 export type ModelAction = "on" | "off" | "install" | "uninstall" | "cancel" | "move";
 export const changeModel = (action: ModelAction, id: string) =>
@@ -431,7 +497,7 @@ type NewDraft = DraftChanges & {
   kind: MeshKind;
   /** A PNG to use as the picture. */
   imageData?: string;
-  /** A PNG to look at while drawing the picture. */
+  /** A PNG to look at while drawing the picture or writing the code. */
   referenceData?: string;
   auto?: boolean;
   direction?: ApprovedDirection;
@@ -448,6 +514,7 @@ export type PlannedAsset = {
   underside?: string;
   build?: string;
   heads?: number;
+  parts?: string[];
 };
 /** The designs of a set, by a language model. Without a count, one for each thing the brief lists. */
 export const planSet = (input: {
@@ -455,6 +522,8 @@ export const planSet = (input: {
   brief: string;
   count?: number;
   project?: string;
+  /** Built by a language model, which isn't bound to the bodies and parts the app can rig. */
+  written?: boolean;
 }) => api<{ style?: string; assets: PlannedAsset[] }>("/api/plans", input);
 const draftAction = (body: Record<string, unknown>) => api<{ draft: Draft }>("/api/drafts", body);
 export const createDraft = (input: NewDraft) => draftAction({ action: "new", ...input });
@@ -474,9 +543,15 @@ export const changePicture = (id: string, change: string, auto?: boolean) =>
   draftAction({ action: "change", id, change, auto });
 /** Builds another mesh from the same picture, that is checked for what was wrong. */
 export const fixMesh = (id: string, change: string) => draftAction({ action: "fix", id, change });
+/** Adds or changes animations of a creature or of what a language model built, which then does it itself, and nothing else about it. */
+export const animateMesh = (id: string, change: string, llm?: string) =>
+  draftAction({ action: "animate", id, change, llm });
 /** A ball over the picked mesh, in the coordinates of its file: x, y, z and radius. */
 export type Mark = [x: number, y: number, z: number, radius: number];
 export type TouchMode = "remove" | "smooth";
+/** Changes the picture and the picked mesh, both only at the marked spots, and builds it. */
+export const changeSpots = (id: string, change: string, marks: Mark[]) =>
+  draftAction({ action: "change", id, change, marks, auto: true });
 /** Removes or smooths marked spots of the picked mesh, as another take. */
 export const touchMesh = (id: string, mode: TouchMode, marks: Mark[]) =>
   draftAction({ action: "touch", id, mode, marks });
@@ -495,12 +570,17 @@ export const previewMetahuman = (
 export const deleteDraft = (id: string) => draftAction({ action: "delete", id });
 /** Starts one of the demo's finished runs over. */
 export const replayExample = (id: string) => draftAction({ action: "new", id });
-export const takeUrl = (draft: string, take: string, file: "picture" | "scene" | "back") =>
+export const takeUrl = (
+  draft: string,
+  take: string,
+  file: "picture" | "scene" | "back" | "side",
+) =>
   SHOWCASE
     ? `/library/files/${take}.${file === "scene" ? "glb" : "webp"}`
     : `/api/drafts/${draft}/${take}/${file}`;
 export const headUrl = (draft: string, take: string, head: number | "picture") =>
   `/api/drafts/${draft}/${take}/heads/${head}`;
+export const lookUrl = (draft: string, at: number) => `/api/drafts/${draft}/look?at=${at}`;
 export const referenceUrl = (draft: string) => `/api/drafts/${draft}/reference`;
 export const metahumanPreviewUrl = (
   draft: string,
@@ -555,6 +635,8 @@ export type MeshSnapshot = {
   models: Record<"image" | "mesh" | "motion", GenerationModel[]> & {
     /** Only where the app installs it. */
     sound?: GenerationModel[];
+    /** What a language model builds with. */
+    llm?: GenerationModel[];
   };
   /** Who checks pictures and estimates sizes, the first choice first. */
   checkedBy: string[];
@@ -572,17 +654,24 @@ export type MeshSnapshot = {
   headCounts: number[];
   /** The bodies that can only have one head. */
   oneHeaded: string[];
+  /** Parts of other animals, and where each goes. */
+  creatureParts: Record<string, string>;
+  /** The bodies that can have them. */
+  partPlaces: Record<string, string[]>;
 };
 
 // Generated meshes, motions and sounds are folder files Unreal can import.
+/** What an Unreal plugin has comes with the plugin, so it can't be copied by itself. */
 export const canAddToProject = (asset: Pick<Asset, "kind" | "metadata">) =>
-  typeof asset.metadata.file !== "string" ||
-  masterLimits(asset) !== null ||
-  (["animation", "sound"].includes(asset.kind) && Boolean(asset.metadata.generated));
+  !asset.metadata.plugin &&
+  (typeof asset.metadata.file !== "string" ||
+    masterLimits(asset) !== null ||
+    (["animation", "sound"].includes(asset.kind) && Boolean(asset.metadata.generated)));
 
 export function masterLimits(asset: Pick<Asset, "kind" | "metadata">) {
   const meta = asset.metadata.generated as { kind?: string } | undefined;
-  if (asset.kind === "static-mesh" && meta?.kind === "prop") return { min: 5000, max: 75000 };
+  if (["static-mesh", "skeletal-mesh"].includes(asset.kind) && meta?.kind === "prop")
+    return { min: 5000, max: 75000 };
   if (asset.kind === "skeletal-mesh" && meta?.kind === "character")
     return { min: 30000, max: 120000 };
   if (asset.kind === "skeletal-mesh" && meta?.kind === "creature")
@@ -657,7 +746,11 @@ export type GeneratedMesh = {
   imageModel?: string | null;
   imageSeed?: number;
   model?: string;
-  /** A creature's animations by name. */
+  /** The language model that built it with Blender code. */
+  llm?: string;
+  /** The language model that added animations to the app's own. */
+  animatedBy?: string;
+  /** The animations of a creature or a prop's moving parts by name. */
   clips?: Record<string, { frames: number; metres_per_second: number }>;
   createdAt?: string;
   /** Whose work the animations build on, which has to be named wherever the model is used. */
@@ -698,6 +791,22 @@ export const removeKeptCopy = (pack: string) =>
 export const openPackFolder = (pack: string, kind: "download" | "retained" | "extracted") =>
   api<{ opened: true }>("/api/packs/open-folder", { pack, kind });
 
+/** What someone wants changed on an interactive, with the settings they had changed when they wrote it. */
+export type Note = {
+  id: string;
+  pack: string;
+  path: string;
+  text: string;
+  settings: Values;
+  createdAt: string;
+};
+export const loadNotes = () => api<{ notes: Note[] }>("/api/notes").then(({ notes }) => notes);
+export const addNote = (
+  note: Pick<Note, "pack" | "path" | "text" | "settings"> & { picture?: string },
+) => api<{ notes: Note[] }>("/api/notes", note).then(({ notes }) => notes);
+export const finishNote = (id: string) =>
+  api<{ notes: Note[] }>("/api/notes", { done: id }).then(({ notes }) => notes);
+
 export const publishSelection = (assets: { pack: string; path: string }[]) =>
   api("/api/selection", { assets: assets.map(({ pack, path }) => ({ pack, path })) });
 
@@ -720,15 +829,21 @@ export const searchAssets = (
     ids: string;
     /** "1" keeps assets with a label in any project. */
     labeled: string;
+    /** Words of animations a character has, comma-separated; it has every one. */
+    withAnimation: string;
+    /** How many clips a character has at least. */
+    minAnimations: string;
     offset: number;
     limit?: string;
   },
   signal: AbortSignal,
 ) => {
-  const { tag, ids, ...rest } = query;
+  const { tag, ids, withAnimation, minAnimations, ...rest } = query;
   const params = new URLSearchParams({ ...rest, offset: String(query.offset) });
   if (ids) params.set("ids", ids);
   for (const each of tag.split(",").filter(Boolean)) params.append("tag", each);
+  for (const each of withAnimation.split(",").filter(Boolean)) params.append("withAnimation", each);
+  if (minAnimations) params.set("minAnimations", minAnimations);
   if (query.offset === 0) params.set("coverage", "1");
   return api<{ results: Asset[]; nextOffset: number | null; kindCounts?: Record<string, number> }>(
     `/api/search?${params}`,
@@ -785,8 +900,14 @@ export const loadAsset = (pack: string, path: string) =>
   api<Asset>(`/api/asset?${new URLSearchParams({ pack, path })}`);
 
 /** The characters listed first for every animation they fit, as asset keys. */
-export const favoriteMeshes = (): string[] =>
-  JSON.parse(localStorage.getItem("meshCandidates") ?? "[]");
+export const favoriteMeshes = (): string[] => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem("meshCandidates") ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
 /** The mesh animations last played on. Every animation tries it, so stepping through them keeps it wherever it fits. */
 export const lastMesh = () => localStorage.getItem("animationMesh");
 export function selectAnimationMesh(key: string) {
@@ -814,7 +935,10 @@ export const loadScene = (asset: { pack: string; path: string }, mesh: string | 
     scenes.delete(url);
     scenes.set(url, scene);
   } else {
-    scene = api<Scene>(url);
+    scene = api<Scene>(url).catch((error) => {
+      if (scenes.get(url) === scene) scenes.delete(url);
+      throw error;
+    });
     scenes.set(url, scene);
     if (scenes.size > MAX_SCENES) {
       const oldest = scenes.keys().next().value;
@@ -827,7 +951,12 @@ export const loadScene = (asset: { pack: string; path: string }, mesh: string | 
 let mannequin: Promise<string | null> | undefined;
 /** Epic's mannequin model from any pack, null when no pack has one. */
 export const loadMannequin = () =>
-  (mannequin ??= api<{ model: string | null }>("/api/mannequin").then((r) => r.model));
+  (mannequin ??= api<{ model: string | null }>("/api/mannequin")
+    .then((r) => r.model)
+    .catch((error) => {
+      mannequin = undefined;
+      throw error;
+    }));
 
 export const loadPicks = (list: string, signal?: AbortSignal) =>
   api<{ lists: PickList[]; results: Asset[] }>(
@@ -836,11 +965,16 @@ export const loadPicks = (list: string, signal?: AbortSignal) =>
     signal,
   );
 
+/** Where a project wants what is added to it, as paths under /Game (and optional maxTextureSize), from its supplydrop.json. */
+export type ImportSettings = Partial<
+  Record<"packsFolder" | "characterSkeleton" | "characterPostProcess" | "chest", string>
+> & { maxTextureSize?: number | string };
 /** engine is null when the .uproject file is gone. */
-type Project = {
+export type Project = {
   name: string;
   file: string;
   engine: string | null;
+  settings: ImportSettings;
   /** The notes Generate adds to prompts, once any were saved. */
   brief?: Omit<Brief, "id" | "name">;
 };
@@ -926,6 +1060,7 @@ export const changeProjects = (
   change:
     | { add: string }
     | { remove: string }
+    | { settings: { project: string } & ImportSettings }
     | { brief: { project: string } & Omit<Brief, "id" | "name" | "revision"> },
 ) => api<Projects>("/api/projects", change);
 
@@ -982,8 +1117,15 @@ export type FetchTarget = { project: string } & (
   | { pack: string; path: string }
 );
 
+export type FetchOptions = {
+  meshOnly?: boolean;
+  maxTex?: number;
+};
+
 export type FetchPlan = {
   engine: string;
+  meshOnly?: boolean;
+  maxTex?: number;
   generated?: { kind: string; path: string; to: string; triangles?: number; route?: string }[];
   review?: { token: string; recover?: boolean; nanite?: boolean };
   packs: {
@@ -995,6 +1137,12 @@ export type FetchPlan = {
     picked: string[];
     packages: { package: string; bytes: number }[];
     bytes: number;
+    breakdown?: Record<
+      "meshes" | "textures" | "materials" | "other",
+      { count: number; bytes: number }
+    >;
+    largestDependencies?: { package: string; bytes: number; mb: number; kind: string }[];
+    heavyTextures?: { count: number; bytes: number; mb: number };
   }[];
   conflicts: { package: string; file?: string; packs?: string[] }[];
   blockers: string[];
@@ -1010,6 +1158,7 @@ export type FetchPhase = {
     | "dependencies"
     | "exporting"
     | "moving"
+    | "processing"
     | "copying"
     | "retaining"
     | "rescanning"
@@ -1023,6 +1172,8 @@ export type FetchPhase = {
   bytesPerSecond?: number;
   files?: number;
   folder?: string;
+  maxTex?: number;
+  meshOnly?: boolean;
 };
 
 export type FetchJob = {
@@ -1039,7 +1190,15 @@ export type FetchJob = {
   phases: FetchPhase[];
   progress: string[];
   result?: {
-    copied?: { pack: string; files: number; kept: string | null }[];
+    copied?: {
+      pack: string;
+      files: number;
+      kept: string | null;
+      texturesDownscaled?: number;
+      savedBytes?: number;
+      savedMb?: number;
+      clearedMeshes?: number;
+    }[];
     imported?: { to: string; nanite?: boolean }[];
     /** Skeletons whose clips the project's characters can play from now on. */
     linked?: string[];
@@ -1049,9 +1208,11 @@ export type FetchJob = {
   workspace?: string;
 };
 
-export const planFetch = (target: FetchTarget) => api<FetchPlan>("/api/fetch/plan", target);
-export const startFetch = (target: FetchTarget & { nanite?: Nanite; update?: string }) =>
-  api<{ job: FetchJob }>("/api/fetch", target);
+export const planFetch = (target: FetchTarget & FetchOptions) =>
+  api<FetchPlan>("/api/fetch/plan", target);
+export const startFetch = (
+  target: FetchTarget & FetchOptions & { nanite?: Nanite; update?: string },
+) => api<{ job: FetchJob }>("/api/fetch", target);
 export const stopFetch = (id: string) => api<{ stopping: true }>("/api/fetch/stop", { id });
 
 /** The import as started from the page; status holds the lines its terminal would show, refreshed each second. */
@@ -1060,6 +1221,8 @@ export type ImportJob = {
   stage: boolean;
   /** It only looks which packs the Fab library has. */
   listing: boolean;
+  /** It only does steps again for these many assets. At its end, how many results were made, failed or are left. */
+  regenerating?: { assets: number; done?: number; failed?: number; left?: number };
   startedAt: number;
   endedAt?: number;
   error?: string;
@@ -1180,6 +1343,11 @@ export const loadImportDetails = () => api<ImportOverview>("/api/import");
 /** Does every import step still missing. stage also downloads all waiting Fab packs, packs only those, and list only looks which there are. */
 export const startImport = (what: { stage?: boolean; packs?: string[]; list?: boolean }) =>
   api<{ job: ImportJob }>("/api/import/start", what);
+/** Does import steps again for these assets, and nothing else. */
+export const regenerateAssets = (steps: string[], assets: { pack: string; path: string }[]) =>
+  api<{ job: ImportJob }>("/api/import/start", {
+    regenerate: { steps, assets: assets.map(({ pack, path }) => ({ pack, path })) },
+  });
 export const loadFailures = (pack: string) =>
   api<{ failures: StepFailure[] }>(`/api/import/failures?${new URLSearchParams({ pack })}`);
 export const loadImportQueue = () => api<ImportQueue>("/api/import/queue");

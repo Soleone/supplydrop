@@ -80,4 +80,4 @@ if not unreal.SystemLibrary.get_engine_version().startswith('5.9.'):
 script = Path(__file__)
 request = json.loads(script.with_name('request.json').read_text(encoding='utf8'))
 result = {'stage': stage_delivery, 'check': check_delivery}[script.stem](*request)
-script.with_suffix('.json').write_text(json.dumps(result))
+script.with_suffix('.json').write_text(json.dumps(result), encoding='utf-8')

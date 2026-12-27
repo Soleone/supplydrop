@@ -25,10 +25,12 @@ export function SoundView({
   const canvas = useRef<HTMLCanvasElement>(null);
   const color = useRef("");
   const [loaded, setLoaded] = useState<{ src: string; peaks: number[]; url?: string } | null>(null);
+  const [failed, setFailed] = useState<{ src: string; message: string } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
 
   const peaks = peakCache.get(src) ?? (loaded?.src === src ? loaded.peaks : null);
+  const error = failed?.src === src ? failed.message : null;
   const audioSrc = loaded?.src === src && loaded.url ? loaded.url : src;
 
   useEffect(() => {
@@ -36,7 +38,10 @@ export function SoundView({
     const request = new AbortController();
     let objectUrl: string | undefined;
     void fetch(src, { signal: request.signal })
-      .then((res) => res.blob())
+      .then((res) => {
+        if (!res.ok) throw new Error(`Could not load audio (${res.status})`);
+        return res.blob();
+      })
       .then(async (blob) => {
         if (request.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
@@ -51,8 +56,13 @@ export function SoundView({
         }
         setLoaded({ src, peaks: computed, url: objectUrl });
       })
-      .catch((error) => {
-        if (!request.signal.aborted) throw error;
+      .catch((problem) => {
+        if (!request.signal.aborted) {
+          setFailed({
+            src,
+            message: problem instanceof Error ? problem.message : "Could not load audio",
+          });
+        }
       });
     return () => {
       request.abort();
@@ -118,14 +128,21 @@ export function SoundView({
           const box = event.currentTarget.getBoundingClientRect();
           player.currentTime = ((event.clientX - box.left) / box.width) * player.duration;
           draw();
-          void player.play();
+          void player.play().catch(() => {});
         }}
       />
+      {error && (
+        <p role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      )}
       <div className="flex items-center gap-2">
         <Button
           variant="outline"
           size={compact ? "sm" : "default"}
-          onClick={() => (playing ? audio.current?.pause() : void audio.current?.play())}
+          onClick={() =>
+            playing ? audio.current?.pause() : void audio.current?.play().catch(() => {})
+          }
         >
           {playing ? "Pause" : "Play"}
         </Button>

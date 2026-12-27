@@ -92,12 +92,16 @@ async function driveSpace(paths) {
 export function referencedPreviewFiles(db) {
   const referenced = new Set();
   for (const row of db.prepare('SELECT previews, media FROM assets').all()) {
-    for (const name of JSON.parse(row.previews || '[]')) {
-      if (typeof name === 'string' && name) referenced.add(name);
-    }
-    for (const entry of JSON.parse(row.media || '[]')) {
-      if (typeof entry?.file === 'string' && entry.file) referenced.add(entry.file);
-    }
+    try {
+      for (const name of JSON.parse(row.previews || '[]')) {
+        if (typeof name === 'string' && name) referenced.add(name);
+      }
+    } catch { /* ignore corrupt row */ }
+    try {
+      for (const entry of JSON.parse(row.media || '[]')) {
+        if (typeof entry?.file === 'string' && entry.file) referenced.add(entry.file);
+      }
+    } catch { /* ignore corrupt row */ }
   }
   return referenced;
 }
@@ -211,7 +215,8 @@ export async function findLeakedScratch(db, scratchRoot, { fetchMaxAgeMs = 24 * 
       continue;
     }
     if (entry.name.startsWith('fetch-')) {
-      const mtimeMs = lstatSync(dir).mtimeMs;
+      const mtimeMs = lstatSync(dir, { throwIfNoEntry: false })?.mtimeMs;
+      if (mtimeMs === undefined) continue;
       if (now - mtimeMs >= fetchMaxAgeMs) {
         result.leaks.push({ name: entry.name, path: dir, kind: 'failed-fetch', bytes, packId: null });
         result.leakCount++;
@@ -222,7 +227,8 @@ export async function findLeakedScratch(db, scratchRoot, { fetchMaxAgeMs = 24 * 
       continue;
     }
     if (entry.name.startsWith('inventory-')) {
-      const mtimeMs = lstatSync(dir).mtimeMs;
+      const mtimeMs = lstatSync(dir, { throwIfNoEntry: false })?.mtimeMs;
+      if (mtimeMs === undefined) continue;
       if (now - mtimeMs >= inventoryMaxAgeMs) {
         result.leaks.push({ name: entry.name, path: dir, kind: 'inventory-leak', bytes, packId: null });
         result.leakCount++;
@@ -538,17 +544,41 @@ function copyAndVerifyDir(source, dest) {
 export async function archiveGenerated(catalog, config = {}, { target, archiveDir, olderThanDays = 0, dryRun = true, signal } = {}) {
   if (!['saved-drafts', 'old-masters'].includes(target)) throw new Error('Choose saved-drafts or old-masters');
   if (typeof archiveDir !== 'string' || !archiveDir.trim()) throw new Error('Choose an archive folder');
+  if (typeof olderThanDays !== 'number' || !Number.isFinite(olderThanDays) || olderThanDays < 0) {
+    throw new Error('olderThanDays must be a nonnegative number');
+  }
   const dbPath = resolve(nativePath(catalog));
   const dataDir = dirname(dbPath);
   const destRoot = resolve(nativePath(archiveDir.trim()));
-  const rel = relative(dataDir, destRoot);
-  if (rel === '' || (!rel.startsWith('..') && !rel.startsWith('/') && !/^[A-Za-z]:/.test(rel))) {
-    throw new Error('Choose an archive folder outside the Supplydrop data folder');
-  }
+  const inside = (child, parent) => {
+    const r = relative(parent, child);
+    return r === '' || (!r.startsWith('..') && !r.startsWith('/') && !/^[A-Za-z]:/.test(r));
+  };
   const generatedRoot = resolve(nativePath(config.generatedSounds ?? join(dataDir, 'generated')));
   const sourceRoot = target === 'saved-drafts' ? `${generatedRoot}.drafts` : `${generatedRoot}.masters`;
+  if (inside(destRoot, dataDir) || inside(destRoot, sourceRoot)) {
+    throw new Error('Choose an archive folder outside the Supplydrop data folder');
+  }
   const sub = target === 'saved-drafts' ? 'drafts' : 'masters';
   const cutoff = Date.now() - olderThanDays * 86_400_000;
+  const newestMtime = root => {
+    let newest = lstatSync(root, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+    const stack = [root];
+    while (stack.length) {
+      const current = stack.pop();
+      let items;
+      try { items = readdirSync(current, { withFileTypes: true }); }
+      catch { continue; }
+      for (const item of items) {
+        if (item.isSymbolicLink()) continue;
+        const full = join(current, item.name);
+        if (item.isDirectory()) stack.push(full);
+        const m = lstatSync(full, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+        if (m > newest) newest = m;
+      }
+    }
+    return newest;
+  };
   const candidates = [];
 
   if (lstatSync(sourceRoot, { throwIfNoEntry: false })?.isDirectory()) {
@@ -556,7 +586,7 @@ export async function archiveGenerated(catalog, config = {}, { target, archiveDi
       signal?.throwIfAborted();
       if (!entry.isDirectory()) continue;
       const dir = join(sourceRoot, entry.name);
-      if (lstatSync(dir).mtimeMs > cutoff) continue;
+      if (newestMtime(dir) > cutoff) continue;
       if (target === 'saved-drafts') {
         const metaFile = join(dir, 'draft.json');
         if (!existsSync(metaFile)) continue;

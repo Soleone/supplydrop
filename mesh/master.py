@@ -16,24 +16,34 @@ def retain(path, high, source, cutout, kind, settings, height, reconstruction):
     recipe = dict(version=1, kind=kind, height=height, axes='Z up, base centered',
                   triangles=tris, texture=settings['texture'], grid=settings['low_resolution'],
                   occlusion=settings.get('occlusion', False), glow=settings.get('glow'),
-                  match=settings.get('match', False), pivot=settings.get('pivot', 'stands'),
+                  match=settings.get('match', False), glassy=settings.get('glassy', False), opens=settings.get('opens'), pivot=settings.get('pivot', 'stands'),
                   **({'assembly': settings['assembly']} if settings.get('assembly') and settings['assembly'] != 'freeform' else {}),
-                  **({'build': settings['build'], 'heads': settings['heads'], 'size': settings['size']} if settings.get('build') else {}),
+                  **({'build': settings['build'], 'heads': settings['heads'], 'size': settings['size'],
+                      **({'parts': settings['parts']} if settings.get('parts') else {})} if settings.get('build') else {}),
                   reconstruction={k: v for k, v in reconstruction.items() if k != 'image'}, sha256={})
-    with ZipFile(path, 'x', compression=ZIP_DEFLATED, compresslevel=6) as archive:
-        for name, file in files.items():
-            data = file.read_bytes()
-            recipe['sha256'][name] = hashlib.sha256(data).hexdigest()
-            archive.writestr(name, data)
-        # The reconstruction worker records this pair at the point of sampling, before any welding.
-        for name, field in [('high.ply', 'ply_sha256'), ('high.material.npy', 'material_sha256'),
-                            ('high.grid.npz', 'grid_sha256')]:
-            if field in reconstruction and recipe['sha256'].get(name) != reconstruction[field]:
-                raise ValueError(f'Winning input changed after reconstruction: {name}')
-        archive.writestr('recipe.json', json.dumps(recipe))
-    with ZipFile(path) as archive:
-        if archive.testzip():
-            raise ValueError('Failed to save winning inputs')
+    path = Path(path)
+    if path.exists():
+        raise FileExistsError(f'Master archive already exists: {path}')
+    part = path.with_name(f'.{path.name}.part')
+    try:
+        with ZipFile(part, 'w', compression=ZIP_DEFLATED, compresslevel=6) as archive:
+            for name, file in files.items():
+                data = file.read_bytes()
+                recipe['sha256'][name] = hashlib.sha256(data).hexdigest()
+                archive.writestr(name, data)
+            # The reconstruction worker records this pair at the point of sampling, before any welding.
+            for name, field in [('high.ply', 'ply_sha256'), ('high.material.npy', 'material_sha256'),
+                                ('high.grid.npz', 'grid_sha256')]:
+                if field in reconstruction and recipe['sha256'].get(name) != reconstruction[field]:
+                    raise ValueError(f'Winning input changed after reconstruction: {name}')
+            archive.writestr('recipe.json', json.dumps(recipe))
+        with ZipFile(part) as archive:
+            if archive.testzip():
+                raise ValueError('Failed to save winning inputs')
+        part.replace(path)
+    except Exception:
+        part.unlink(missing_ok=True)
+        raise
 
 
 def recompress(path, out):
@@ -68,7 +78,7 @@ def restore(path, out):
         if recipe['version'] != 1:
             raise ValueError('Incompatible master recipe')
         mesh = out / 'mesh'
-        mesh.mkdir(parents=True)
+        mesh.mkdir(parents=True, exist_ok=True)
         files = {'high.ply': mesh / 'winner.ply', 'low.ply': mesh / f"winner_{recipe['triangles']}.ply",
                  'reference.png': out / 'reference.png', 'cutout.png': out / 'winner.png'}
         for extra in ('material.npy', 'grid.npz'):
@@ -79,7 +89,7 @@ def restore(path, out):
             if hashlib.sha256(data).hexdigest() != recipe['sha256'][name]:
                 raise ValueError(f'Master checksum mismatch: {name}')
             file.write_bytes(data)
-        (mesh / 'winner.json').write_text(json.dumps(recipe['reconstruction']))
+        (mesh / 'winner.json').write_text(json.dumps(recipe['reconstruction']), encoding='utf-8')
         return recipe
 
 

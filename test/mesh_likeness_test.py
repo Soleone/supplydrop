@@ -26,6 +26,9 @@ turned = (.4, .2, .3)
 picture = likeness.seen(*head(), turned, 1024)[0]
 found = likeness.find_view(*head(), picture)
 assert abs(found[0] - turned[0]) < .1 and abs(found[1] - turned[1]) < .1, found
+aside = (1.6, .2, .3)  # a prop can face any way
+found_aside = likeness.find_view(*head(), likeness.seen(*head(), aside, 1024)[0], 180)
+assert abs(np.angle(np.exp(1j * (found_aside[0] - aside[0])))) < .15, found_aside
 
 off = {name: likeness.difference(*made, found, picture, (.1, .1, .8)) for name, made in
        {'same': head(), 'white eyes': head(eyes=(.9, .9, .9)), 'green': head(cheeks=(.5, .8, .5))}.items()}

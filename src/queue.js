@@ -67,7 +67,7 @@ export function initQueue(db) {
     initPackTimes(db);
     db.exec('COMMIT');
   } catch (error) {
-    db.exec('ROLLBACK');
+    try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
     throw error;
   }
 }
@@ -99,7 +99,7 @@ export function queueAdd(db, inventory) {
     db.exec('COMMIT');
     return { added, unchanged: entries.length - added, updated };
   } catch (error) {
-    db.exec('ROLLBACK');
+    try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
     throw error;
   }
 }
@@ -325,7 +325,7 @@ const messageOf = error => String(error.stderr || error.message).split('\n').fil
 function startWorker(worker, args, { signal, env, ...options }) {
   signal?.throwIfAborted();
   const bundled = realpathSync(worker) === realpathSync(bundledWorker);
-  const running = exec(...workerCommand(worker, args), { ...options, env: { ...process.env, ...env, ...(bundled && { SUPPLYDROP_FETCH_PARENT: '1' }) } });
+  const running = exec(...workerCommand(worker, args), { maxBuffer: 64 * 1024 * 1024, ...options, env: { ...process.env, ...env, ...(bundled && { SUPPLYDROP_FETCH_PARENT: '1' }) } });
   let kill;
   const stop = () => {
     if (!bundled) return running.child.kill();
@@ -357,7 +357,7 @@ export async function runStageWorker(row, workspace, options, extra = {}) {
 }
 
 // Downloads and exports a pack in a scratch editor, unless an earlier run did; resolves the workspace to import from.
-async function exportPack(db, row, options) {
+async function exportPack(db, row, options, retries = 2) {
   let workspace = row.workspace && nativePath(row.workspace);
   if (!workspace) {
     checkSpace(options, row.estimatedBytes);
@@ -369,10 +369,10 @@ async function exportPack(db, row, options) {
     if (!existsSync(join(workspace, 'manifest.json'))) {
       try { await runStageWorker(row, workspace, options); }
       catch (error) {
-        if (error.code !== startOver) throw error;
+        if (error.code !== startOver || retries <= 0) throw error;
         rmSync(workspace, { recursive: true, force: true });
         db.prepare("UPDATE fab_queue SET state = 'listed', workspace = NULL WHERE id = ?").run(row.id);
-        return exportPack(db, { ...row, state: 'listed', workspace: null }, options);
+        return exportPack(db, { ...row, state: 'listed', workspace: null }, options, retries - 1);
       }
     }
   }
@@ -416,19 +416,20 @@ async function importPack(db, row, workspace, options) {
 }
 
 // Picks up to six unclaimed previews for one lane, from a redone pack or else the pack with the fewest left, so packs finish one by one. Previews another analyzer already labeled are copied, and
-// channel maps are labeled locally, not sent again. While renders run, an asset waits for its render, which may become
+// channel maps are labeled locally, not sent again. ids are assets the user wants described anew, so nothing is copied. While renders run, an asset waits for its render, which may become
 // the picture to label.
-function claimBatch(db, claimed, rendering) {
+function claimBatch(db, claimed, rendering, ids) {
   const assets = db.prepare(`SELECT a.* FROM assets a ${labelable}
-    ${rendering ? `AND ${stateOf('render')} NOT IN ('missing', 'stale')` : ''} AND a.previewKey NOT IN (SELECT value FROM json_each(?))
-    ORDER BY ${redoneFirst('a.pack')}, count(*) OVER (PARTITION BY a.pack), a.pack, a.path LIMIT 6`).all(JSON.stringify([...claimed]));
-  const cached = db.prepare(`SELECT analyzer, caption, tags FROM assets WHERE kind = ? AND previewKey = ?
-    AND analyzer IS NOT NULL LIMIT 1`);
+    ${rendering ? `AND ${stateOf('render')} NOT IN ('missing', 'stale')` : ''} AND a.previewKey NOT IN (SELECT value FROM json_each(?1))
+    AND (?2 IS NULL OR a.id IN (SELECT value FROM json_each(?2)))
+    ORDER BY ${redoneFirst('a.pack')}, count(*) OVER (PARTITION BY a.pack), a.pack, a.path LIMIT 6`).all(JSON.stringify([...claimed]), ids && JSON.stringify(ids));
+  const cached = db.prepare(`SELECT a.analyzer, a.caption, a.tags FROM assets a WHERE a.kind = ? AND a.previewKey = ?
+    AND a.analyzer IS NOT NULL AND ${stateOf('label')} = 'done' LIMIT 1`);
   const groups = new Map();
   for (const asset of assets) {
     const local = channelMapLabel(asset);
     if (local) { saveAnalyses(db, channelMap, [{ asset, ...local }]); continue; }
-    const prior = cached.get(asset.kind, asset.previewKey);
+    const prior = !ids && cached.get(asset.kind, asset.previewKey);
     if (prior) saveAnalyses(db, prior.analyzer, [{ asset, caption: prior.caption, tags: JSON.parse(prior.tags) }]);
     else if (!groups.has(asset.previewKey)) groups.set(asset.previewKey, [asset]);
     else groups.get(asset.previewKey).push(asset);
@@ -511,9 +512,12 @@ export function stagePaths(file, { stageWorker, scratchRoot, cacheRoot, minFreeG
 }
 
 // sync looks for new packs in the Fab library first, and listOnly ends there. only is a set of the packs to download,
-// instead of every one in line. agents is a signal that ends the describing, and nothing else.
+// instead of every one in line. regenerate, { steps, ids }, does only those steps on those assets, and brings nothing in. agents is a signal that ends the describing, and nothing else.
 export async function runQueue(db, file, { visions, limits = {}, usage, stageWorker, scratchRoot, cacheRoot, minFreeGib,
-  noWait, retryVision, sync, listOnly, only, editors = 1, executablePath, signal, agents, onLog, onStatus, busy = new Set() }) {
+  noWait, retryVision, sync, listOnly, only, regenerate, editors = 1, executablePath, signal, agents, onLog, onStatus, busy = new Set() }) {
+  const ids = regenerate?.ids ?? null;
+  const runs = step => !regenerate || regenerate.steps.includes(step);
+  if (!runs('label')) visions = [];
   const lock = editorLock(file);
   let pace;
   let ticker;
@@ -540,7 +544,7 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
       if (listOnly) return { synced };
     }
     const analyzers = visions.map(vision => vision.analyzer);
-    if (!visions.length) log('labeling is off: "vision" in the settings file names no provider');
+    if (!visions.length && !regenerate) log('labeling is off: "vision" in the settings file names no provider');
     const getPause = db.prepare('SELECT * FROM vision_pause WHERE analyzer = ?');
     const clearPause = db.prepare('DELETE FROM vision_pause WHERE analyzer = ?');
     // A pause without a reset time stopped its lane for that run; a new run tries again.
@@ -556,7 +560,7 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
     const claimed = new Set();
     // Staging and the folder scan bring in assets; lanes wait for more until both end.
     let stagingDone = false;
-    let rendering = true;
+    let rendering = runs('render');
     const rendered = { rendered: 0, failed: 0 };
     const heard = { similar: { heard: 0, failed: 0 }, listen: { heard: 0, failed: 0 } };
     let soundPass;
@@ -567,19 +571,23 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
     // Every 10 minutes the log shows the labeling pace, the number to compare with staging's.
     let labeled = 0;
     let labeledInRun = 0;
-    const waiting = db.prepare(`SELECT count(*) AS n FROM assets a ${labelable}`);
+    const waiting = db.prepare(`SELECT count(*) AS n FROM assets a ${labelable}
+      AND (?1 IS NULL OR a.id IN (SELECT value FROM json_each(?1)))`);
+    const countWaiting = () => waiting.get(ids && JSON.stringify(ids)).n;
     // Counted with the pace below, not each second: it reads every asset.
-    let labelsWaiting = waiting.get().n;
+    let labelsWaiting = countWaiting();
     const providers = [...new Set(visions.map(vision => vision.provider))];
     pace = setInterval(async () => {
-      const count = labeled;
-      labeled = 0;
-      const quota = await Promise.all(providers.map(async provider => {
-        const windows = await usage?.(provider);
-        return windows && `${provider} ${windows.map(window => `${window.name} ${Math.round(window.used)}%`).join(', ')}`;
-      }));
-      labelsWaiting = waiting.get().n;
-      log(`labeled ${count} assets in the last 10 minutes, ${labelsWaiting} waiting${quota.filter(Boolean).map(text => `; ${text}`).join('')}`);
+      try {
+        const count = labeled;
+        labeled = 0;
+        const quota = await Promise.all(providers.map(async provider => {
+          const windows = await usage?.(provider);
+          return windows && `${provider} ${windows.map(window => `${window.name} ${Math.round(window.used)}%`).join(', ')}`;
+        }));
+        labelsWaiting = countWaiting();
+        log(`labeled ${count} assets in the last 10 minutes, ${labelsWaiting} waiting${quota.filter(Boolean).map(text => `; ${text}`).join('')}`);
+      } catch { /* ignore if db closed or usage lookup failed */ }
     }, 600_000);
     const inRun = `${queued} AND (?1 IS NULL OR id IN (SELECT value FROM json_each(?1)))`;
     // Read anew each time, since the page can add a pack to the run.
@@ -604,8 +612,10 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
     const quota = {};
     const refreshQuota = async () => {
       for (const provider of providers) {
-        const windows = await usage?.(provider);
-        if (windows) quota[provider] = windows;
+        try {
+          const windows = await usage?.(provider);
+          if (windows) quota[provider] = windows;
+        } catch { /* ignore transient quota check failure */ }
       }
     };
     const laneText = ({ analyzer }) => {
@@ -749,7 +759,7 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
               // Discard any leftover workspace for an unavailable pack so scratch does not leak.
               const stored = db.prepare('SELECT workspace FROM fab_queue WHERE id = ?').get(row.id);
               if (stored?.workspace) {
-                try { queueDiscard(db, row.id, options.scratchRoot); }
+                try { queueDiscard(db, row.id, options.scratch); }
                 catch { /* leave workspace note if it cannot be removed right now */ }
               }
               log(`${row.title} is no longer on Fab, so it is left out`);
@@ -794,7 +804,7 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
       } finally { scanned.done = true; }
       if (scanned.files) log(`folders: ${scanned.files} files, ${scanned.converted} converted${scanned.failed ? `, ${scanned.failed} left out` : ''}`);
     };
-    const bringIn = Promise.all([options ? stage() : null, scan()]).finally(() => { stagingDone = true; announce(); });
+    const bringIn = Promise.all([options ? stage() : null, regenerate ? null : scan()]).finally(() => { stagingDone = true; announce(); });
     const lane = async spec => {
       const stopped = agents ? AbortSignal.any([signal, agents]) : signal;
       const { analyzer, provider } = spec;
@@ -841,7 +851,7 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
             clearPause.run(analyzer);
             continue;
           }
-          const { reused, groups } = claimBatch(db, claimed, rendering);
+          const { reused, groups } = claimBatch(db, claimed, rendering, ids);
           if (!groups.length) {
             if (reused) continue;
             // Another batch may fail and return its previews to the backlog.
@@ -906,7 +916,7 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
           if (!last && !changed()) { await news(); continue; }
           // A render the busy GPU let time out gets one more try once the editors have closed.
           if (last) db.prepare("DELETE FROM asset_steps WHERE step = 'render' AND error LIKE '%Timeout %ms exceeded%'").run();
-          const done = await renderAssets(db, previewDir, { executablePath, log, signal, onRendered: () => rendered.rendered++ });
+          const done = await renderAssets(db, previewDir, { ids, executablePath, log, signal, onRendered: () => rendered.rendered++ });
           rendered.failed += done.failed.length;
           for (const { path, error } of done.failed) log(`render of ${path} failed: ${error}`);
           announce();
@@ -928,8 +938,8 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
           const last = stagingDone;
           if (!last && !changed()) { await news(); continue; }
           let any = false;
-          for (const step of last ? ['similar', 'listen'] : ['similar']) {
-            const done = await hearSounds(db, previewDir, step, { log, signal, onProgress: progress => { soundPass = { step, progress }; } })
+          for (const step of (last ? ['similar', 'listen'] : ['similar']).filter(runs)) {
+            const done = await hearSounds(db, previewDir, step, { ids, log, signal, onProgress: progress => { soundPass = { step, progress }; } })
               .finally(() => { soundPass = null; });
             heard[step].heard += done.heard;
             heard[step].failed += done.failed;
@@ -943,7 +953,7 @@ export async function runQueue(db, file, { visions, limits = {}, usage, stageWor
         log(`sounds stop: ${error.message}`);
       }
     };
-    const results = await Promise.allSettled([bringIn, render(), hear(), ...visions.map(lane)]);
+    const results = await Promise.allSettled([bringIn, rendering ? render() : null, hear(), ...visions.map(lane)]);
     for (const result of results) if (result.status === 'rejected') throw result.reason;
     await embedNew();
     publish();

@@ -125,8 +125,14 @@ export async function ensureMetahumanBase({ scratch, signal, onStart }) {
   try {
     await runUnreal('ue_metahuman_base.py', { project, scratchRoot, outDir, signal, flags: ['-nullrhi'] });
     // Only whole exports get the final name.
-    renameSync(outDir, base);
+    try {
+      renameSync(outDir, base);
+    } catch (renameError) {
+      if (!existsSync(base)) throw renameError;
+      rmSync(outDir, { recursive: true, force: true });
+    }
   } catch (error) {
+    rmSync(outDir, { recursive: true, force: true });
     signal?.throwIfAborted();
     throw new Error(`Could not get the MetaHuman body from Unreal: ${error.message}`, { cause: error });
   }
@@ -159,9 +165,9 @@ async function runUnreal(scriptName, { project, scratchRoot, outDir, config, fla
     if (windows) {
       child = spawn(winEditor, [
         winProject, '-unattended', '-nop4', '-nosplash', ...flags,
-        `-ExecCmds=py ${winScript}`, `-abslog=${winLog}`,
+        `-ExecCmds=py "${winScript}"`, `-abslog=${winLog}`,
       ], {
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['ignore', 'ignore', 'pipe'],
         windowsHide: true,
         env: { ...process.env, TEMP: winTmp, TMP: winTmp, 'UE-LocalDataCachePath': winDdc, UE_METAHUMAN_CONFIG: winConfig },
       });
@@ -173,33 +179,51 @@ async function runUnreal(scriptName, { project, scratchRoot, outDir, config, fla
         `set TMP=${winTmp}`,
         `set UE-LocalDataCachePath=${winDdc}`,
         `set UE_METAHUMAN_CONFIG=${winConfig}`,
-        `"${winEditor}" "${winProject}" ${['-unattended', '-nop4', '-nosplash', ...flags].join(' ')} -ExecCmds="py ${winScript}" -abslog="${winLog}"`,
+        `"${winEditor}" "${winProject}" ${['-unattended', '-nop4', '-nosplash', ...flags].join(' ')} -ExecCmds="py \\"${winScript}\\"" -abslog="${winLog}"`,
       ].join('\r\n') + '\r\n');
       child = spawn('/mnt/c/Windows/System32/cmd.exe', ['/c', windowsPath(batPath)], {
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['ignore', 'ignore', 'pipe'],
       });
     }
 
     let stderr = '';
+    let settled = false;
+    const finish = fn => (...args) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      fn(...args);
+    };
+    const done = finish(resolveRun);
+    const fail = finish(rejectRun);
     child.stderr?.on('data', chunk => { stderr = (stderr + chunk).slice(-4000); });
     const onAbort = () => {
       try { child.kill(); } catch {}
-      rejectRun(new Error('Stopped'));
+      fail(new Error('Stopped'));
     };
+    const timer = setTimeout(() => {
+      try { child.kill(); } catch {}
+      fail(new Error(`Unreal timed out after 15 minutes (see ${logPath})`));
+    }, 15 * 60_000);
     signal?.addEventListener('abort', onAbort, { once: true });
-    child.on('error', err => { signal?.removeEventListener('abort', onAbort); rejectRun(err); });
+    child.on('error', err => fail(err));
     child.on('close', code => {
-      signal?.removeEventListener('abort', onAbort);
       if (signal?.aborted) return;
       if (code !== 0 && !existsSync(summaryPath)) {
-        return rejectRun(new Error(`Unreal failed (exit ${code}): ${stderr.trim() || `see ${logPath}`}`));
+        return fail(new Error(`Unreal failed (exit ${code}): ${stderr.trim() || `see ${logPath}`}`));
       }
-      resolveRun();
+      done();
     });
   });
 
   if (!existsSync(summaryPath)) throw new Error(`Unreal finished without writing summary.json (see ${logPath})`);
-  const summary = JSON.parse(readFileSync(summaryPath, 'utf8'));
+  let summary;
+  try {
+    summary = JSON.parse(readFileSync(summaryPath, 'utf8'));
+  } catch (error) {
+    throw new Error(`Unreal wrote invalid summary.json (see ${logPath}): ${error.message}`, { cause: error });
+  }
   if (summary.status !== 'ok') throw new Error(summary.error || 'Unreal failed');
   return summary;
 }

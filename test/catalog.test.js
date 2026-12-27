@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { assetAt, characters, fitting, motionSets, openCatalog, packs, saveAssets, saveMotionSet, scene, search, setClipCategory, similarClips, workRevision } from '../src/catalog.js';
-import { projects } from '../src/fetch.js';
+import { addProject, projects, setProjectSettings } from '../src/fetch.js';
 import { record, redo } from '../src/steps.js';
 
 function catalog(t) {
@@ -247,6 +247,27 @@ test('the work revision moves when assets arrive, their media change or a step i
   db.prepare("INSERT INTO asset_steps(asset, step, input, producer) VALUES (?, 'render', '', '')").run(id);
   redo(db, 'render');
   assert.equal(workRevision(db), start + 3);
+});
+
+test('browse.project-settings: a pasted reference is kept as its path, an empty one is removed, the rest of the file stays', t => {
+  const { db } = catalog(t);
+  const directory = mkdtempSync(join(tmpdir(), 'supplydrop-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  writeFileSync(join(directory, 'Game.uproject'), '{}');
+  const file = join(directory, 'supplydrop.json');
+  const written = () => JSON.parse(readFileSync(file, 'utf8'));
+  addProject(db, directory);
+  const set = settings => setProjectSettings(db, { project: 'Game', ...settings })[0].settings;
+  assert.deepEqual(set({ chest: "/Script/Engine.Blueprint'/Game/World/BP_Chest.BP_Chest'", packsFolder: ' /Game/Packs ', maxTextureSize: '2048' }),
+    { chest: '/Game/World/BP_Chest', packsFolder: '/Game/Packs', maxTextureSize: 2048 });
+  writeFileSync(file, JSON.stringify({ ...written(), note: 'ours' }));
+  assert.deepEqual(set({ chest: '', maxTextureSize: '' }), { packsFolder: '/Game/Packs' });
+  assert.deepEqual(written(), { packsFolder: '/Game/Packs', note: 'ours' });
+  assert.throws(() => set({ maxTextureSize: '32' }), /64 and 16384/);
+  assert.throws(() => set({ maxTextureSize: 'big' }), /64 and 16384/);
+  assert.throws(() => set({ chest: 'BP_Chest' }), /Copy Reference/);
+  assert.throws(() => set({ note: '/Game/X' }), /Choose/);
+  assert.equal(written().note, 'ours');
 });
 
 test('a catalog from 0.7.0, which had no project notes, gets them when it opens', t => {

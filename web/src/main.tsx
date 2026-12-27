@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode, StrictMode, lazy } from "react";
+import { Component, type ErrorInfo, type ReactNode, StrictMode, Suspense, lazy } from "react";
 import { createRoot } from "react-dom/client";
 import { themeOptions } from "virtual:theme-options";
 import { FeedbackDialog } from "@/FeedbackDialog";
@@ -65,7 +65,9 @@ createRoot(document.getElementById("root")!).render(
     <ThemeProvider themes={themeOptions} storageKey={THEME_STORAGE_KEY}>
       <AppErrorBoundary>
         {!SHOWCASE && params.has("render") ? (
-          <Render pack={params.get("pack") ?? ""} path={params.get("path") ?? ""} />
+          <Suspense fallback={null}>
+            <Render pack={params.get("pack") ?? ""} path={params.get("path") ?? ""} />
+          </Suspense>
         ) : (
           <TooltipProvider>
             <App />

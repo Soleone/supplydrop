@@ -4,6 +4,8 @@ export const defaultStyle = 'Dark fantasy dungeon, weathered';
 
 const background = 'soft even neutral lighting, no cast shadows';
 const pose = 'Keep exactly the same pose with arms down and out, the same body proportions, size and position in the frame, the same front view and the plain grey background. Full body';
+const heldOut = 'both arms held out to the sides and slightly down, hands open and empty with five straight fingers spread apart, turned exactly as on the model';
+const animalLegs = 'It stands upright on two animal legs exactly like the ones of the model: thick furry thighs, the knees bent forward, the hocks bent back, thin shins, each leg ending in one solid black hoof with a flat sole, like a cow stands on, both legs apart with a clear gap between them';
 const creaturePose = {
   legs: 'all four legs apart with clear gaps between them, and its one tail raised exactly where the model has it. A single animal with four legs and one tail',
   heavy: 'its body just as thick and heavy and its legs just as short, all four legs apart with clear gaps between them, and its one tail raised exactly where the model has it. A single animal with four legs and one tail',
@@ -21,6 +23,7 @@ const creaturePose = {
   bird: 'its two legs apart and both feet on the ground, and its two wings spread wide open to both sides with a clear gap between the wings and the legs. A single bird with exactly two legs, two wings and one tail, every feather lying flat',
   bat: 'standing upright on its two hind legs like a bird, both feet on the ground, and its two wings spread wide open to both sides with a clear gap between the wings and the legs. A single bat facing the viewer, whose only arms are its two wings, with exactly two legs, the skin of the wings solid and not see-through',
   wyvern: 'standing upright on its two hind legs like a bird of prey, both feet on the ground, its two wings spread wide open to both sides with a clear gap between the wings and the legs, and its one tail stretched out behind it. A single wyvern with only two legs, no front legs, no arms, two wings and one tail, the skin of the wings solid and not see-through',
+  pterosaur: 'standing upright on its two thin hind legs, both feet on the ground, its two long narrow wings spread wide open to both sides with a clear gap between the wings and the legs, its long pointed beak closed and reaching forward and down, and one crest on the back of its head, exactly where the model has them. A single pterosaur with only two legs, no front legs, no arms, two wings and a very short tail, the skin of the wings solid and not see-through',
   griffin: 'all four legs apart with clear gaps between them, its two wings spread wide open and up to both sides, and its one long tail reaching back behind it exactly where the model has it, and with the head and hooked beak of an eagle. A single animal with four legs, two feathered wings and one tail',
   pegasus: 'all four legs apart with clear gaps between them, its two wings spread wide open and up to both sides, and its one tail hanging down behind it exactly where the model has it. A single winged horse with one head, two short horse ears, a flat bare forehead under its forelock, four legs, two feathered wings and one tail',
   dragon: 'all four legs apart with clear gaps between them, its two wings spread wide open and up to both sides, and its one long tail reaching back behind it exactly where the model has it. A single dragon with four legs, two wings and one tail, the skin of the wings solid and not see-through',
@@ -29,20 +32,43 @@ const creaturePose = {
   ostrich: 'its two long legs apart with a clear gap between them and both feet flat on the ground, its wings folded flat against its body, and its neck held up straight. A single bird with two legs, one long neck and one short tail',
   triceratops: 'its four thick legs apart with clear gaps between them, its big head held low with a bony frill behind it, and its one tail reaching back behind it. A single animal with four legs, one head and one tail',
   stegosaurus: 'its four thick legs apart with clear gaps between them, its small head held low, a row of tall flat plates standing up along its back, and its one tail raised behind it with spikes at its tip. A single animal with four legs, one head and one tail',
+  ankylosaurus: 'its body just as low and wide and its legs just as short, its four thick legs apart with clear gaps between them, its broad head held low, bony armor and short thick spikes on its back and along its sides, and its one tail held straight out behind it, clear of the ground, ending in one heavy round club of bone. A single animal with four legs, one head and one tail',
   sauropod: 'its four pillar legs apart with clear gaps between them, its very long neck held up exactly where the model has it with one small head, and its one very long tail stretched out behind it. A single animal with four legs, one neck and one tail',
   hydra: 'its four legs apart with clear gaps between them, its very long snake neck held up exactly where the model has it with one dragon head, and its one long tail stretched out behind it. A single wingless animal with four legs, one neck and one tail',
   // Any word for a horse here gives the human half a horse's head or ears.
-  centaur: 'both arms held out to the sides and slightly down, hands open and empty with five straight fingers spread apart, turned exactly as on the model, all four legs apart, one tail hanging down behind. From the waist up it is an ordinary person: a human portrait face with a human nose and mouth, human skin on face, arms and hands, short hair or hair tied up in a knot, nothing hanging from the head over the neck or shoulders, the chest covered by clothes or armor. The waist continues into the body of a four-legged animal with hooves',
+  centaur: `${heldOut}, all four legs apart, one tail hanging down behind. From the waist up it is an ordinary person: a human portrait face with a human nose and mouth, human skin on face, arms and hands, short hair or hair tied up in a knot, nothing hanging from the head over the neck or shoulders, the chest covered by clothes or armor. The waist continues into the body of a four-legged animal with hooves`,
+  satyr: `${heldOut}. ${animalLegs}, one short tail hanging down behind it exactly where the model has it. From the waist up it is an ordinary person: a human face with a human nose and mouth, bare human skin without fur on face, neck, arms and hands, two goat horns on the head curving back exactly where the model has them, short hair or hair tied up in a knot, nothing hanging from the head over the neck or shoulders. A single creature with two arms, two legs and one tail, no human legs or feet and no trousers`,
+  minotaur: `${heldOut}. ${animalLegs}, one long thin tail with a tuft hanging down behind it, clear of its legs and hands exactly where the model has it. From the waist up it has the body of a very strong man, with the head of a bull on a thick neck: a muzzle and two horns exactly where the model has them. A single creature with one head, two arms, two legs and one tail, no human legs or feet and no trousers`,
+  werewolf: `${heldOut}, each finger ending in a claw. It stands upright on two hind legs of a wolf exactly like the ones of the model: thick furry thighs, the knees bent forward, the hocks bent back, thin shins, each leg ending in one long paw with claws, flat on the ground, both legs apart with a clear gap between them, one bushy tail hanging down behind it, clear of its legs and hands exactly where the model has it. From the waist up it has the broad chest and long arms of a very strong man, covered in fur, with the head of a wolf on a thick neck: a long muzzle and two ears standing up exactly where the model has them. A single creature with one head, two arms, two legs and one tail`,
   naga: 'the snake body lying on the ground in exactly the same curves and rising in front, and a human upper body from the waist up with one head and two arms, both arms held out to the sides and slightly down exactly where the model has them, clear of the body, hands open and empty with five straight fingers spread apart, turned exactly as on the model, a smooth head without hair, the neck and shoulders behind it bare of hair, ribbons, veils and jewelry, the chest covered by clothes or armor. A single naga: the human waist grows out of the raised front end of the snake body. No legs, two arms and one tail ending in a thin tip',
   arachne: 'seen from the front and from high above, looking down onto a flat floor on which all eight feet of the model stand, also the hind ones, its eight spider legs spread wide with clear gaps between them, and a human upper body from the waist up with two arms and one head: a human portrait face with human eyes, nose and mouth, and short hair or hair tied up in a knot on top, both arms held out to the sides and slightly down exactly where the model has them, clear of the body, hands open and empty with five straight fingers spread apart, turned exactly as on the model, the chest covered by clothes or armor. A single spider woman or man: the human waist grows out of the front of the spider body where its head would be. All eight legs are the ones the model already shows: add none, and keep the ground under and behind the body empty. There is no skirt and there are no human legs: under the spider body are only its legs. No spider head, exactly eight legs, four on each side, one round abdomen and two arms',
 };
+// A hybrid is drawn over a body and parts that were put together for it, so its wording is too.
+const bodyShape = { heavy: 'its body just as thick and heavy and its legs just as short, ' };
+const ownTail = { legs: 'its one tail raised exactly where the model has it', heavy: 'its one tail raised exactly where the model has it', hanging: 'its one tail hanging down behind it exactly where the model has it' };
+export const creatureParts = {
+  'scorpion-tail': { place: 'tail', name: 'the tail of a scorpion', pose: 'one thick scorpion tail of hard segments that grows out of its rump in the same curve as on the model, up behind it and over its back, ending in a bulb with one stinger, clear of the body all the way. The scorpion tail takes the place of the tail it was born with: below it, behind the hind legs, there is only empty background' },
+  'snake-tail': { place: 'tail', name: 'a live snake for a tail', pose: 'one thick snake with scales that grows out of its rump in the same curve as on the model, up behind it and over its back, and ends in the head of the snake, looking forward with its mouth closed, clear of the body all the way. The snake takes the place of the tail it was born with: below it, behind the hind legs, there is only empty background' },
+  'goat-horns': { place: 'head', name: 'two goat horns', pose: 'two goat horns on its head curving back exactly where the model has them' },
+  'bull-horns': { place: 'head', name: 'two bull horns', pose: 'one single pair of thick bull horns on its head, reaching out to the sides and up exactly where the model has them, with its two ears hanging right below them' },
+  antlers: { place: 'head', name: 'two antlers', pose: 'two branching deer antlers on its head exactly where the model has them, their tips thick and blunt', antlers: true },
+  'feathered-wings': { place: 'back', name: 'two feathered wings', pose: 'its two feathered wings spread wide open and up to both sides exactly where the model has them, clear of its legs and tail', wings: true },
+  'bat-wings': { place: 'back', name: 'two bat wings', pose: 'its two bat wings spread wide open and up to both sides exactly where the model has them, clear of its legs and tail, their skin solid and not see-through', wings: true },
+};
+function hybridPose(body, parts) {
+  const has = place => parts.map(part => creatureParts[part]).find(part => part.place === place);
+  // On two legs it can only have wings.
+  if (creaturePose[body].includes(' A single creature with')) return creaturePose[body].replace(' A single creature with', ` On its back it has ${has('back').pose}, with empty background between each wing and its arms. A single creature with two wings,`);
+  const extra = [has('head')?.pose, has('back')?.pose, has('tail')?.pose ?? ownTail[body]].filter(Boolean);
+  return `${bodyShape[body] ?? ''}all four legs apart with clear gaps between them, ${extra.join(', and ')}. A single animal with four legs, one head${has('head') ? ` with exactly two ${has('head').antlers ? 'antlers' : 'horns'}` : ''}, ${has('back') ? 'two wings and ' : ''}one tail`;
+}
 const withStyle = style => style?.trim() ? `, style: ${style.trim()}` : '';
 export const brief = {
   prop: (subject, style = defaultStyle) => `${subject}. A single object, the whole object in frame and centered, isolated on a plain light grey background, three-quarter view from slightly above, soft even neutral studio lighting, no cast shadows, no text. Game prop${withStyle(style)}. Realistic PBR materials.`,
   character: (subject, style = defaultStyle) => `Turn the grey mannequin into ${subject}. ${pose}, hands empty, all five fingers of each hand straight, spread apart and separate like the mannequin's, ${background}. Game character${withStyle(style)}. Realistic PBR materials.`,
   // Only the clothes are kept: a MetaHuman lends its own head and hands.
   garment: (subject, style = defaultStyle) => `Dress the grey mannequin in the outfit of ${subject}. Draw only clothing and armor. The mannequin's head, neck and hands stay bare and plain grey: no face, hair, hood, hat, helmet, mask or gloves. The collar ends below the neck and the sleeves reach the wrists. ${pose}, ${background}. Game character outfit${withStyle(style)}. Realistic PBR materials.`,
-  creature: (subject, style = defaultStyle, body = 'legs', heads = 1) => `Turn the grey ${body === 'centaur' ? 'figure' : 'animal model'} into ${subject}. Keep exactly the same pose, size and position in the frame, the same three-quarter view, ${creaturePose[body]}, plain light grey background, soft even neutral studio lighting, no cast shadows, no text. Mouth closed, no long whiskers.${heads > 1 ? ' Whatever the description says, draw it with exactly one head on one neck, like the model.' : ''} Game creature${withStyle(style)}. Realistic PBR materials.`,
+  creature: (subject, style = defaultStyle, body = 'legs', heads = 1, parts = []) => `Turn the grey ${['centaur', 'satyr', 'minotaur', 'werewolf'].includes(body) ? 'figure' : 'animal model'} into ${subject}. Keep exactly the same pose, size and position in the frame, the same three-quarter view, ${parts.length ? hybridPose(body, parts) : creaturePose[body]}, plain light grey background, soft even neutral studio lighting, no cast shadows, no text. Mouth closed, no long whiskers.${heads > 1 ? ' Whatever the description says, draw it with exactly one head on one neck, like the model.' : ''} Game creature${withStyle(style)}. Realistic PBR materials.`,
 };
 // A skin keeps the mesh, so its picture may only differ in color and material.
 export const skinBrief = (kind, look) => {
@@ -50,6 +76,9 @@ export const skinBrief = (kind, look) => {
   return `Repaint this ${thing} as: ${look}. Change only the colors and materials. Keep the exact same ${thing}, outline, position, size, camera angle and every shape detail. Plain light grey background, flat even lighting.`;
 };
 const changeBrief = change => `Change this picture: ${change}. Keep everything else exactly as it is: the same subject, shapes, colors, materials, pose, position, size in the frame, camera angle and light. The whole subject stays in frame on its plain light grey background. No text.`;
+const markedBrief = 'Image 1 is the picture to change. Image 2 is the same picture with the area to change tinted red. What is new fills that area and stays inside it. Never draw the red tint. ';
+// A local painter gets only the marked part to see, and draws tints and masks into the picture.
+const closeUpBrief = change => `Change this close-up of a larger picture: ${change}. What is new is in the middle and fills most of it. Keep everything else exactly as it is: the same shapes, colors, materials, camera angle and light. No text.`;
 // Parts drawn from the same picture of the whole fit each other.
 const partBrief = part => `Image 1 shows a whole object. Draw only one part of it, taken off and alone: ${part}. Everything that belongs to the rest is gone, and where the part met the rest it ends cleanly, with the surface behind it visible. Keep the exact same design, colors, materials, wear, proportions, camera angle and scale as in image 1. The part is complete, centered and alone on the plain light grey background, flat even light, no text.`;
 // The mesh model makes up whatever a picture doesn't show, so it gets the other side too.
@@ -64,14 +93,15 @@ export const isGarment = ({ kind, assembly }) => kind === 'character' && assembl
 
 // What every painter is told, so any of them draws what the mesh step expects: one whole object on a plain background,
 // lit flat. Characters and creatures are drawn over a picture of their pose, which comes before the examples, and body
-// says which one a creature has. over is a picture to change as the prompt says, with part the whole that the prompt is
-// a part of, with back the front of what to draw from behind, and original the asset a skin is for.
+// says which one a creature has, with parts the ones it has from other animals. over is a picture to change as the
+// prompt says, with marked the same picture showing where, with part the whole that the prompt is a part of, with back
+// the front of what to draw from behind, and original the asset a skin is for.
 // reference is a picture to look at, for props drawn by OpenAI only and never with examples.
-export function pictureBrief({ kind, prompt, style, assembly, body, heads, over, part, back, original, reference, examples = [] }) {
+export function pictureBrief({ kind, prompt, style, assembly, body, heads, parts, over, marked, closeUp, part, back, original, reference, examples = [] }) {
   if (back) return backBrief(kind);
-  if (over) return part ? partBrief(prompt) : changeBrief(prompt);
+  if (over) return part ? partBrief(prompt) : closeUp ? closeUpBrief(prompt) : (marked ? markedBrief : '') + changeBrief(prompt);
   if (original) return skinBrief(kind, prompt);
-  const asked = brief[isGarment({ kind, assembly }) ? 'garment' : kind](prompt, style, body, heads);
+  const asked = brief[isGarment({ kind, assembly }) ? 'garment' : kind](prompt, style, body, heads, parts);
   if (reference) return referenceBrief + asked;
   if (!examples.length) return asked;
   // FLUX.2 follows a word like realistic over the pictures.
@@ -81,10 +111,10 @@ export function pictureBrief({ kind, prompt, style, assembly, body, heads, over,
 // Draws with the ChatGPT plan's image model and returns PNG bytes. pose is the picture a new character or creature is
 // drawn over.
 export async function drawWithOpenAI({ takes, pose, signal, ...asked }) {
-  const { kind, over, reference, examples = [] } = asked;
+  const { kind, over, marked, reference, examples = [] } = asked;
   const paint = codexPainter(signal);
   const ask = `Use your built-in image_gen tool once to draw one square image of this brief, then stop: ${pose ? `Image 1 is a grey ${kind === 'creature' ? 'animal model' : 'mannequin'}. ` : ''}${pictureBrief(asked)}`;
-  const shown = over ? [over] : [pose, reference, ...examples].filter(Boolean);
+  const shown = (over ? [over, marked] : [pose, reference, ...examples]).filter(Boolean);
   // One request per picture, so a slow or refused one doesn't take the others with it.
   const drawn = await Promise.allSettled(Array.from({ length: takes }, () => paint(ask, shown)));
   const pictures = drawn.flatMap(({ value }) => value?.slice(0, 1) ?? []);

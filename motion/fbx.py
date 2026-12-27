@@ -17,6 +17,8 @@ FPS = 30
 MIRROR = Matrix.Diagonal((1, -1, 1))
 # Every bone's own axes are a quarter turn apart in the two.
 BONE_AXES = Quaternion((1, 0, 0), math.radians(90))
+# Epic's animation blueprints put the feet where these helpers are. A parent comes before its children.
+HELPERS = (('ik_foot_l', 'foot_l'), ('ik_foot_r', 'foot_r'), ('ik_hand_gun', 'hand_r'), ('ik_hand_l', 'hand_l'), ('ik_hand_r', 'hand_r'))
 
 
 def export_clip(clip, out):
@@ -38,9 +40,14 @@ def export_clip(clip, out):
     frames = []
     for frame in range(scene.frame_start, scene.frame_end + 1):
         scene.frame_set(frame)
+        for helper, bone in HELPERS:
+            rig.pose.bones[helper].matrix = rig.pose.bones[bone].matrix
+            bpy.context.view_layer.update()
+            for channel in ('location', 'rotation_quaternion'):
+                rig.pose.bones[helper].keyframe_insert(channel, frame=frame)
         frames.append({bone.name: in_unreal(bone.matrix) for bone in rig.pose.bones})
     rest = {bone.name: in_unreal(bone.matrix_local) for bone in rig.data.bones}
-    out.with_suffix('.json').write_text(json.dumps({'fps': FPS, 'rest': rest, 'frames': frames}))
+    out.with_suffix('.json').write_text(json.dumps({'fps': FPS, 'rest': rest, 'frames': frames}), encoding='utf-8')
 
     # Dropping the wrapper would also drop its unit conversion, so the bones and their keys become centimeters themselves.
     scene.unit_settings.scale_length = .01

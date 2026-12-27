@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomInt, randomUUID } from 'node:crypto';
 import { closeSync, constants, copyFileSync, linkSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
@@ -11,11 +11,12 @@ import { addMissingSizes, indexFolderGlb } from './folders.js';
 import { uploadedCutout, uploadedPicture } from './mesh-reference.js';
 import { modelHost } from './model-host.js';
 import { nativePath } from './windows.js';
-import { drawWithOpenAI, pictureBrief } from './openai-images.js';
+import { creatureParts, drawWithOpenAI, pictureBrief } from './openai-images.js';
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
-import { judgeMesh, judgePictures, judgeSize } from './checks.js';
-import { creatureBuilds, draftStore, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, wanted } from './drafts.js';
+import { judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
+import { buildWithLlm, llmOf } from './llm-builder.js';
+import { creatureBuilds, draftStore, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, stepsFor, wanted } from './drafts.js';
 import { finishedNote } from './finished-note.js';
 import { soundModel } from './generate.js';
 import { generationQueue, onlineQueue } from './generation-queue.js';
@@ -122,6 +123,8 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   const queue = sounds?.queue ?? generationQueue(db);
   // Pictures are drawn online for one asset while the GPU builds another.
   const online = onlineQueue();
+  // Language models write code for a long time, beside both. Mostly they think, but each look keeps a few cores busy.
+  const writing = onlineQueue(Math.max(1, Math.min(4, availableParallelism() >> 2)));
   let onGpu;
   let worker;
   let loading;
@@ -225,8 +228,20 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const { child, closed } = worker;
     worker = undefined;
     queue.tell(undefined, 'unloading', unload);
-    child.stdin.end();
-    draining = closed.then(() => { draining = undefined; queue.tell(undefined, 'off', unload); });
+    try { child.stdin.end(); } catch { /* ignore */ }
+    const escalate = setTimeout(() => {
+      if (child.exitCode !== null || child.killed) return;
+      try { child.kill('SIGTERM'); } catch { /* ignore */ }
+      setTimeout(() => {
+        if (child.exitCode !== null) return;
+        if (process.platform === 'win32' && child.pid) {
+          spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => {});
+        } else {
+          try { child.kill('SIGKILL'); } catch { /* ignore */ }
+        }
+      }, 5_000).unref();
+    }, 15_000).unref();
+    draining = closed.finally(() => { clearTimeout(escalate); draining = undefined; queue.tell(undefined, 'off', unload); });
     await draining;
   }
 
@@ -279,10 +294,10 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // Gives each picture to onPicture as soon as it is drawn.
   async function drawLocally(job, directory, { model: painter, takes, seed = 0, ...asked }, onPicture) {
-    const { kind, over, original, build, examples = [] } = asked;
+    const { kind, over, marked, original, build, parts = [], examples = [] } = asked;
     let drawn = 0;
-    await make(job, ['images', kind, directory, pictureBrief({ ...asked, body: creatureBuilds[build] }), '--model', painter, '--takes', takes, '--seed', seed,
-      ...(build ? ['--build', build] : []), ...(over ? ['--over', over] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
+    await make(job, ['images', kind, directory, pictureBrief({ ...asked, closeUp: Boolean(marked), body: creatureBuilds[build] }), '--model', painter, '--takes', takes, '--seed', seed,
+      ...(build ? ['--build', build] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(over ? ['--over', over, ...(marked ? ['--marked', marked] : [])] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
       ({ image }) => onPicture({ bytes: readFileSync(nativePath(image)), seed: seed + drawn++ }));
   }
 
@@ -303,16 +318,19 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       return results.map(result => Object.fromEntries(Object.entries(result).map(([key, value]) => [key, mapPaths(value)])));
     };
     const draw = async (asked, onPicture) => {
-      const { kind, model: painter, build, takes, back } = asked;
+      const { kind, model: painter, build, parts = [], takes, back } = asked;
       const steps = back ? [backStep(painter)] : pictureSteps(painter, takes);
       if (painter !== 'openai') {
         queue.next(job, steps);
         return useGpu(job, () => { queue.reach(job, steps[0].id); return drawLocally(job, join(work, 'images'), asked, onPicture); }, painter);
       }
+      // Blender puts the pose of a hybrid together, in the worker that makes one thing at a time.
+      const hybridPose = join(work, 'pose.png');
+      if (parts.length && !asked.over) await useGpu(job, () => make(job, ['pose', hybridPose, '--build', build, '--parts', ...parts]));
       return online(async () => {
         begin(job, 'Drawing with OpenAI');
         try {
-          const drawn = await timed(job, steps[0], () => drawWithOpenAI({ ...asked, body: creatureBuilds[build], signal: signalOf(job), pose: asked.over ? undefined : posePicture(kind, build) }));
+          const drawn = await timed(job, steps[0], () => drawWithOpenAI({ ...asked, body: creatureBuilds[build], signal: signalOf(job), pose: asked.over ? undefined : parts.length ? readFileSync(hybridPose) : posePicture(kind, build) }));
           for (const bytes of drawn) onPicture({ bytes });
         } catch (error) {
           throw new Error(`OpenAI drew no image: ${error.message}`, { cause: error });
@@ -329,9 +347,19 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       }
       return back;
     };
+    const build = asked => {
+      const { prompt } = drafts.get(job.draft);
+      return writing(async () => {
+        begin(job);
+        const onStep = text => { job.progress = text; };
+        return timed(job, buildStep(drafts.get(job.draft), job), () => buildWithLlm({ ...asked, name: slugOf(prompt, 5)?.replaceAll('-', '_') || 'asset',
+          sandbox: fake ? folder => [process.execPath, [fake, folder]] : host.sandboxedBlender, signal: signalOf(job), onStep, onLook: at => { job.look = at; } }));
+      }, signalOf(job));
+    };
     if (job.step !== 'save') {
-      const tools = { run, draw, drawBack, change: job.change, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
-      if (job.check && job.auto) await buildChecked(job, tools);
+      const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
+      if (job.check && (job.clipsOnly || drafts.get(job.draft).settings.llm)) await writeChecked(job, tools);
+      else if (job.check && job.auto) await buildChecked(job, tools);
       else {
         await drafts.run(job.draft, job.step, job.auto, tools);
         if (job.check && ['image', 'finish'].includes(job.step)) void hint({ ...job });
@@ -345,15 +373,18 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     if (!finish) throw new Error('Finish the asset before saving it');
     const files = Object.fromEntries(Object.entries(finish.files).map(([key, file]) => [key, join(dir, file)]));
     if (finish.textures) files.textures = Object.fromEntries(Object.entries(finish.textures).map(([k, v]) => [k, join(dir, v)]));
-    const local = image.model !== 'openai' && image.model !== 'supplied';
+    const local = image && image.model !== 'openai' && image.model !== 'supplied';
     const metahuman = finish.metahuman ? { preset: finish.metahuman.preset, hair: finish.metahuman.hair ?? null, hairColor: finish.metahuman.hairColor ?? null } : undefined;
-    job.results = await saveToPack(job, work, { ...finish.built, delivery: { ...finish.built.delivery, quality: mesh.quality, warnings: [...finish.warnings] } },
-      files, join(dir, image.picture), { kind: draft.kind, prompt: draft.skinOf ? `${draft.skinOf.prompt} Skin: ${draft.prompt}` : draft.prompt,
+    job.results = await saveToPack(job, work, { ...finish.built, delivery: { ...finish.built.delivery, quality: mesh?.quality, warnings: [...finish.warnings] } },
+      files, image && join(dir, image.picture), { kind: draft.kind, prompt: draft.skinOf ? `${draft.skinOf.prompt} Skin: ${draft.prompt}` : draft.prompt,
         skinOf: draft.skinOf && { ...draft.skinOf, look: draft.prompt }, style: draft.style, size: finish.size, pack: job.pack,
         assembly: finish.assembly, metahuman,
-        imageOrigin: local ? 'local' : image.model, imageModel: local ? imageModels[image.model].label : null, imageSeed: image.seed });
+        imageOrigin: local ? 'local' : image?.model, imageModel: local ? imageModels[image.model].label : null, imageSeed: image?.seed });
     drafts.note(draft.id, { saved: [...draft.saved, { pack: job.results[0].pack, path: job.results[0].path, take: finish.id }] });
   }
+
+  // The model that checks can't be asked, which is no reason to stop.
+  class Unchecked extends Error {}
 
   // A build in one go has nobody looking at it, so a vision model picks the picture and the mesh, and has others made
   // when none is what was asked for. Without the check the build still goes on.
@@ -361,7 +392,6 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const { kind, prompt, direction, pick } = drafts.get(job.draft);
     const picture = (draft, take) => readFileSync(drafts.file(draft.id, take.id, 'picture'));
     const ask = look(signalOf(job));
-    class Unchecked extends Error {}
     const decide = () => async (...question) => {
       begin(job, 'Checking the result');
       try { return await timed(job, checkStep, () => ask(...question)); }
@@ -406,19 +436,58 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     }
   }
 
+  // Has a language model look at what another one wrote, and that one correct it once.
+  async function writeChecked(job, tools) {
+    const id = job.draft;
+    const asked = job.clipsOnly ? `\nIts animations were changed for this, so it has to be right now: ${job.change}\nNothing but its animations can still change. Its shape, parts and colors are accepted as they are, so judge only the animations.` : '';
+    const check = async () => {
+      const draft = drafts.get(id);
+      const take = drafts.picked(draft, 'finish');
+      const inside = file => file && join(drafts.folder(id), file);
+      const [sides, moves, reference] = [inside(take.files.preview), inside(take.moves), drafts.referenceFile(id)].map(file => file && readFileSync(file));
+      begin(job, 'Checking the result');
+      try {
+        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job)), { kind: draft.kind, prompt: (draft.settings.llm ? wanted(draft) : draft.prompt) + asked, clips: take.clips?.filter(clip => !take.unchanged?.includes(clip)), unchanged: take.unchanged }, { sides, moves, reference }));
+        drafts.review(id, take.id, { ok: usable, reason });
+        return usable ? undefined : reason;
+      } catch (error) {
+        signalOf(job).throwIfAborted();
+        throw new Unchecked(error.message);
+      }
+    };
+    let wrong;
+    try {
+      await drafts.run(id, 'finish', true, tools);
+      wrong = await check();
+      if (!wrong) return;
+      queue.plan(job, stepsOf(job, 'finish'));
+      // Trying again after an error is about this too.
+      job.change = wrong;
+      await drafts.run(id, 'finish', true, { ...tools, change: wrong });
+      wrong = await check();
+    } catch (error) {
+      if (!(error instanceof Unchecked)) throw error;
+      drafts.warn(id, `Nothing checked this: ${error.message}`);
+      return;
+    }
+    if (!wrong) return;
+    job.change = wrong;
+    throw new Error(`It didn't pass the check: ${wrong}`);
+  }
+
   // Step by step, the user decides. What a vision model makes of it only stands beside the takes, so the page doesn't
   // wait for it and nothing happens when it fails.
   async function hint({ draft: id, step }) {
-    const draft = drafts.get(id);
-    const asked = { ...draft, prompt: wanted(draft) };
-    const picture = take => readFileSync(drafts.file(id, take.id, 'picture'));
-    const ask = look(closing.signal);
     checking.add(id);
     try {
+      const draft = drafts.get(id);
+      const asked = { ...draft, prompt: wanted(draft) };
+      const picture = take => readFileSync(drafts.file(id, take.id, 'picture'));
+      const ask = look(closing.signal);
       if (step === 'image') {
         // A changed picture is drawn by itself, and picked.
         const fresh = draft.takes.image.filter(take => !take.review && take.model !== 'supplied');
-        const { verdicts, glows } = await judgePictures(ask, { ...asked, build: draft.settings.build }, fresh.map(picture));
+        const { verdicts, glows } = await judgePictures(ask, { ...asked, build: draft.settings.build, assembly: draft.settings.assembly }, fresh.map(picture));
         verdicts.forEach((verdict, i) => drafts.review(id, fresh[i].id, { ok: verdict.usable, reason: verdict.reason }));
         if (glows && drafts.get(id).settings.glow === undefined) drafts.update(id, { glow: { strength: glowStrength } });
       } else {
@@ -520,7 +589,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const metadata = { prompt: asset.prompt, skinOf: asset.skinOf, style: asset.style, kind: asset.kind, size: asset.size ?? null,
       imageOrigin: asset.imageOrigin, imageModel: asset.imageModel, imageSeed: asset.imageSeed, delivery: built.delivery,
       model: built.delivery?.model ?? 'microsoft/TRELLIS.2-4B', openEdges: built.open_edges,
-      referenceDetail: built.reference_detail, pose: built.pose,
+      referenceDetail: built.reference_detail, pose: built.pose, llm: built.llm, animatedBy: built.animatedBy,
       ...(built.clips && { clips: built.clips }),
       // Reptiles and insects have a skeleton and movements of their own.
       ...(built.clips && foxBodies.includes(creatureBuilds[built.delivery.build]) && { credit: 'Skeleton, idle, walk and run based on the Khronos Fox by PixelMannen (CC0), tomkranis, AsoboStudio and scurest (CC BY 4.0)' }),
@@ -563,7 +632,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       await useGpu(job, () => runOnGpu(job, work), job.action === 'motion' ? 'kimodo' : undefined);
     } catch (error) {
       if (job.state !== 'stopping') job.error = error.message;
-      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, touch: job.touch, head: job.head } });
+      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head } });
       // A job the server's end interrupts goes on from where it is.
       if (job.action === 'draft' && !closing.signal.aborted) backToFinished(job);
       if (job.motion && job.error) motions.note(job.motion, { error: job.error });
@@ -617,21 +686,28 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   const pictureSteps = (model, takes) => model === 'openai' ? [{ id: 'image 1', name: 'Draw with OpenAI', turn: 'image', time: 'image openai' }]
     : Array.from({ length: takes }, (_, i) => ({ id: `image ${i + 1}`, name: takes > 1 ? `Draw picture ${i + 1}` : 'Draw the picture', turn: 'image', time: `image ${model}`, model }));
   const backStep = model => ({ ...pictureSteps(model, 1)[0], id: 'back', name: 'Draw its back', turn: 'back' });
+  const placeStep = { id: 'place', name: 'Find the spot in the picture', turn: 'place', time: 'place' };
   const sizeStep = { id: 'size', name: 'Estimate the size', turn: 'size', time: 'size' };
   const checkStep = { id: 'check', name: 'Check the result', turn: 'check', time: 'check' };
   const previewStep = { id: 'preview', name: 'Pose the preview', turn: 'preview', time: 'preview' };
+  const buildStep = ({ kind, settings }, { clipsOnly, llm = settings.llm }) => ({ id: 'finish', name: `${clipsOnly ? 'Animate' : 'Build'} it with ${llmOf(llm).model}`, turn: 'finish', time: `llm ${clipsOnly ? 'clips ' : ''}${llm} ${kind}` });
   const saveStep = kind => ({ id: 'save', name: 'Save to the pack', turn: 'save', time: `save ${kind}` });
 
   // What each step of a draft takes on this machine.
-  function madeBy(draft, { head } = {}) {
-    const { kind, size, skinOf, settings: { imageModel, takes, meshModel, quality, underside, assembly, back, pivot } } = draft;
+  function madeBy(draft, job = {}) {
+    const { head, marks } = job;
+    const { kind, size, skinOf, pick, settings: { imageModel, takes, meshModel, quality, underside, assembly, back, pivot, llm } } = draft;
+    if (llm || job.clipsOnly) return { finish: () => [buildStep(draft, job), ...(draft.settings.check ? [checkStep] : [])] };
     const cutout = { id: 'cutout', name: 'Cut it out', turn: 'cutout', time: 'cutout' };
+    const place = marks || (pick.image && drafts.picked(draft, 'image').place);
     const sized = assembly === 'metahuman-garment' || (size && (kind !== 'prop' || pivot));
     return {
-      image: () => pictureSteps(imageModel, takes),
-      cutout: () => [cutout, ...(back && !skinOf && meshModelInfo[meshModel].back ? [backStep(imageModel), { ...cutout, name: 'Cut out its back' }] : [])],
+      place: () => [placeStep],
+      image: () => [...(marks ? [placeStep] : []), ...pictureSteps(imageModel, takes)],
+      cutout: () => [cutout, ...(back && !skinOf && !place && meshModelInfo[meshModel].back ? [backStep(imageModel), { ...cutout, name: 'Cut out its back' }] : [])],
       mesh: () => [skinOf ? { id: 'mesh', name: 'Paint the mesh', turn: 'mesh', time: 'skin', model: 'trellis2' }
         : head !== undefined ? { id: 'mesh', name: 'Put on another head', turn: 'mesh', time: 'head', model: 'trellis2' }
+        : place ? { id: 'mesh', name: 'Rebuild the marked spot', turn: 'mesh', time: 'mesh place', model: 'trellis2' }
         : { id: 'mesh', name: 'Build the mesh', turn: 'mesh', time: `mesh ${meshModel} ${quality}${headFrom(draft) ? ' heads' : ''}`, model: meshModel }],
       touch: () => [{ id: 'touch', name: 'Touch up the mesh', turn: 'mesh', time: 'touch' }],
       finish: () => [...(sized ? [] : [sizeStep]),
@@ -670,12 +746,12 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     return job;
   }
 
-  function startDraft(id, { step, auto, pack, change, touch, head }) {
+  function startDraft(id, { step, auto, pack, change, clipsOnly, llm, marks, touch, head }) {
     const missing = setup();
     if (missing) throw new Error(missing);
     const { prompt, kind, skinOf, settings, pick } = drafts.get(id);
     // A skin is painted over a shape that is known to be right.
-    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, touch, head, check: settings.check && !skinOf, prompt, kind });
+    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, clipsOnly, llm, marks, touch, head, check: settings.check && !skinOf, prompt, kind });
   }
 
   // Everything but the look comes from the mesh. A skin of a skin belongs to the same original.
@@ -686,10 +762,17 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const original = meta.skinOf ?? { master: meta.master.id, name: skinOf.path.replace(/_\d+\.glb$/, ''), prompt: meta.prompt };
     return drafts.create({ id, kind: meta.kind, prompt, style: meta.style, takes, imageModel: 'flux2',
       size: meta.kind === 'character' ? meta.size ?? 1.8 : Math.round(Math.max(...meshSizeCm(file)) * 10) / 1000, pivot: delivery.pivot ?? undefined,
-      triangles: delivery.requestedTriangles, build: delivery.build, heads: delivery.heads, underside: delivery.underside ?? undefined,
+      triangles: delivery.requestedTriangles, build: delivery.build, heads: delivery.heads, parts: delivery.parts, underside: delivery.underside ?? undefined,
+      // Its lid opens at the same place, whatever its new picture looks like there.
+      opens: delivery.opens && { seam: delivery.opens.seam, front: delivery.opens.front },
       // Its colors are new, so the ones that glow have to be found again.
       glow: delivery.glow ? { strength: delivery.glow.strength } : undefined,
       skinOf: { master: original.master, name: original.name, prompt: original.prompt, pack } }, { original: inputs });
+  }
+
+  function checkMarks(marks) {
+    if (!Array.isArray(marks) || !marks.length || marks.length > 100
+      || !marks.every(mark => Array.isArray(mark) && mark.length === 4 && mark.every(Number.isFinite) && mark[3] > 0)) throw new Error('Mark 1 to 100 spots, each as x, y, z and radius');
   }
 
   // Everything the page and the CLI can do with an asset in progress.
@@ -710,11 +793,12 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       return created;
     }
     if (action === 'new') {
+      if (input.llm && input.imageData !== undefined) throw new Error('A language model only looks at a picture. Give it as a reference');
       const [supplied, reference] = await Promise.all([input.imageData, input.referenceData].map(data => data === undefined ? undefined : uploadedPicture(data)));
       const { style, examples } = project ? briefs.look(project) : {};
       const direction = input.direction ?? briefs.direct(medium[input.kind], input.prompt, { project, persona });
       const painter = input.imageModel ?? usualPainter();
-      if (!painter && !supplied) throw new Error('Choose an image model. None is installed on this machine, and OpenAI only draws when you ask for it');
+      if (!painter && !supplied && !input.llm) throw new Error('Choose an image model. None is installed on this machine, and OpenAI only draws when you ask for it');
       const created = drafts.create({ ...(!painter && { back: false }), ...input, style: input.style ?? (project ? (style ?? '') : undefined), direction, examples, id, imageModel: painter, meshModel: input.meshModel ?? models.first('mesh') }, { supplied, reference });
       startDraft(created.id, { auto, pack });
       return created;
@@ -729,12 +813,31 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       if (!drafts.get(id).pick.image) throw new Error('The image step comes first');
       return drafts.addCutout(id, await uploadedCutout(input.imageData));
     }
-    if (action === 'change' || action === 'fix') {
+    if (['change', 'fix', 'animate'].includes(action)) {
       if (typeof change !== 'string' || !change.trim() || change.length > 500) throw new Error(`Say what to ${action} in 1 to 500 characters`);
     }
     if (action === 'change') {
       if (!drafts.get(id).pick.image) throw new Error('The image step comes first');
-      startDraft(id, { step: 'image', change: change.trim(), auto, pack });
+      if (marks !== undefined) {
+        // With marks, only those places of the mesh change with the picture.
+        const mesh = drafts.picked(drafts.get(id), 'mesh');
+        if (!mesh) throw new Error('The mesh comes first');
+        checkMarks(marks);
+        if (drafts.get(id).skinOf) throw new Error("A skin keeps the shape of its original");
+        if (mesh.model !== 'trellis2' || mesh.quality !== 'standard') throw new Error(`Only a mesh from ${meshModelInfo.trellis2.label} in standard quality can be changed in one place`);
+      }
+      startDraft(id, { step: 'image', change: change.trim(), marks, auto, pack });
+      return drafts.get(id);
+    }
+    if (action === 'animate') {
+      const asset = drafts.get(id);
+      if (!asset.settings.llm && asset.kind !== 'creature') throw new Error('Only creatures and what a language model built can get animations this way');
+      if (!asset.pick.finish) throw new Error('The game mesh comes first');
+      // What it built itself it also animates. For other creatures it has to be chosen.
+      const llm = asset.settings.llm ? undefined : input.llm;
+      if (!asset.settings.llm && !llm) throw new Error('Choose the language model that animates it, like claude:claude-opus-5-6:medium');
+      if (llm) llmOf(llm);
+      startDraft(id, { step: 'finish', change: change.trim(), clipsOnly: true, llm, pack });
       return drafts.get(id);
     }
     // The picture is right but the mesh isn't, so another one is built from it.
@@ -742,15 +845,14 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const finish = drafts.picked(drafts.get(id), 'finish');
       if (!finish) throw new Error('The game mesh comes first');
       drafts.review(id, finish.id, { ok: false, reason: change.trim(), fix: true });
-      startDraft(id, { step: 'mesh', auto: true, pack });
+      startDraft(id, drafts.get(id).settings.llm ? { step: 'finish', change: change.trim(), pack } : { step: 'mesh', auto: true, pack });
       return drafts.get(id);
     }
     // A small fault goes without building another mesh. The result is a take to look at.
     if (action === 'touch') {
       if (!drafts.get(id).pick.mesh) throw new Error('The mesh comes first');
       if (!['remove', 'smooth'].includes(mode)) throw new Error('Choose what to do with the marked spots: remove or smooth');
-      if (!Array.isArray(marks) || !marks.length || marks.length > 100
-        || !marks.every(mark => Array.isArray(mark) && mark.length === 4 && mark.every(Number.isFinite) && mark[3] > 0)) throw new Error('Mark 1 to 100 spots, each as x, y, z and radius');
+      checkMarks(marks);
       startDraft(id, { step: 'mesh', touch: { mode, marks } });
       return drafts.get(id);
     }
@@ -767,7 +869,9 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       return drafts.get(id);
     }
     if (action === 'run') {
-      const before = steps.slice(0, step ? steps.indexOf(step) : 0).find(earlier => !drafts.get(id).pick[earlier]);
+      const own = stepsFor(drafts.get(id));
+      if (step && !own.includes(step)) throw new Error('A language model builds this asset in one step');
+      const before = own.slice(0, step ? own.indexOf(step) : 0).find(earlier => !drafts.get(id).pick[earlier]);
       if (before) throw new Error(`The ${before} step comes first`);
       startDraft(id, { step, auto, pack });
       return drafts.get(id);
@@ -778,7 +882,8 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const { error } = asset;
       const rejected = !error?.touch && error?.head === undefined && (drafts.picked(asset, 'finish') ?? drafts.picked(asset, 'mesh'))?.review?.ok === false;
       if (!rejected && !error) throw new Error('Nothing went wrong with that asset');
-      startDraft(id, rejected ? { step: 'mesh', auto: true, pack: error?.pack } : error);
+      startDraft(id, asset.settings.llm || error?.clipsOnly ? { ...error, step: 'finish', change: error?.change ?? (rejected ? drafts.picked(asset, 'finish').review.reason : undefined) }
+        : rejected ? { step: 'mesh', auto: true, pack: error?.pack } : error);
       return drafts.get(id);
     }
     if (action === 'save') {
@@ -796,15 +901,15 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
         preset, hair, hairColor, motion, prompt: currentDraft.prompt, kind: currentDraft.kind });
       return drafts.get(id);
     }
-    throw new Error('Choose what to do: new, run, retry, change, fix, touch, head, cutout, pick, review, set, save, metahuman-preview or delete');
+    throw new Error('Choose what to do: new, run, retry, change, fix, animate, touch, head, cutout, pick, review, set, save, metahuman-preview or delete');
   }
 
   // The designs of a set, for someone to read before any is made.
-  async function plan({ kind, brief, count, project }) {
+  async function plan({ kind, brief, count, project, written }) {
     if (!Object.hasOwn(medium, kind)) throw new Error(`Choose a kind: ${Object.keys(medium).join(', ')}`);
     if (typeof brief !== 'string' || !brief.trim() || brief.length > 16000) throw new Error('Describe the set in 1 to 16000 characters');
     if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > mostQueued)) throw new Error(`Choose 1 to ${mostQueued} assets`);
-    return planAssets(askFirst(llms.smart, closing.signal), { brief, kind, count, usualStyle: drafts.lastStyle(), world: project && worldOf(briefs.projectBrief(project), kind) });
+    return planAssets(askFirst(llms.smart, closing.signal), { brief, kind, count, written, usualStyle: drafts.lastStyle(), world: project && worldOf(briefs.projectBrief(project), kind) });
   }
 
   // Everything the page can do with a described motion.
@@ -844,10 +949,11 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     draftFile: drafts.file,
     draftHeadFile: drafts.headFile,
     draftReferenceFile: drafts.referenceFile,
+    draftLookFile: drafts.lookFile,
     draftMetahumanFile: drafts.metahumanFile,
     draftOf: drafts.savedAs,
     loaded,
-    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), hasBlender: models.hasBlender(), checkedBy: askedNames(llms.small), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded }),
+    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), hasBlender: models.hasBlender(), checkedBy: askedNames(llms.small), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded, partPlaces, creatureParts: Object.fromEntries(partNames.map(name => [name, creatureParts[name].place])) }),
     modelFiles: () => models.files(),
     linkModels: folder => models.link(folder),
     doctorModels: () => models.doctor(),
@@ -909,12 +1015,10 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       if (!model || load === 'openai') throw new Error('Choose a model that runs on this machine');
       if (!model.installed && !fake) throw new Error('Install it first');
       staysPut();
-      loading = (async () => {
+      loading = queue.add(undefined, async () => {
         await sounds?.release();
         await make({}, ['load', load]);
-      })().finally(() => { loading = undefined; });
-      const loaded = loading.catch(() => {});
-      queue.add(undefined, () => loaded);
+      }).finally(() => { loading = undefined; });
       await loading;
     },
     async unload() {

@@ -68,7 +68,7 @@ async function probe(kind, file) {
     const { width, height } = await sharp(file, { limitInputPixels: false }).metadata();
     return { width, height };
   }
-  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file]);
+  const { stdout } = await exec('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { windowsHide: true, timeout: 30_000 });
   return Number.isFinite(parseFloat(stdout)) ? { durationSeconds: Math.round(parseFloat(stdout) * 10) / 10 } : {};
 }
 
@@ -99,7 +99,7 @@ async function withFront(previewDir, asset, file) {
 }
 
 // A generated motion is a skeleton and its clip. Any other GLB is a mesh, which keeps its own materials; a generated one
-// has its Blender render beside it, whose front is the picture, and a character or creature is a skeletal mesh.
+// has its Blender render beside it, whose front is the picture, and one that moves is a skeletal mesh.
 async function convertGlb(previewDir, file, stamp, rigged) {
   const { convertMedia } = await import('./media.js');
   const generated = generatedModel(file);
@@ -111,7 +111,7 @@ async function convertGlb(previewDir, file, stamp, rigged) {
   const { extension, bytes } = await convertMedia('model', rigged ?? file, { keepMaterials: true });
   const picture = pictureOf(file);
   const previews = existsSync(picture) ? [await storeFront(previewDir, picture)] : [];
-  return { kind: ['character', 'creature'].includes(generated?.kind) ? 'skeletal-mesh' : 'static-mesh',
+  return { kind: ['character', 'creature'].includes(generated?.kind) || generated?.clips ? 'skeletal-mesh' : 'static-mesh',
     source: JSON.stringify({ sizeCm: meshSizeCm(file), file, stamp, embeddedMaterials: true, generated, previewRig: rigged ? 'manny' : undefined }), previews: JSON.stringify(previews),
     previewKey: previews.join(':'), media: [{ role: 'model', file: store(previewDir, bytes, extension), bytes: bytes.length }] };
 }

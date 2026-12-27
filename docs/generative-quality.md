@@ -47,7 +47,7 @@ jq -s 'map(select(.lowestMm < -20)) | sort_by(.lowestMm)' floor.jsonl
 
 ### 1. Shape and topology
 
-[Today](../mesh/make.py), Standard and High share the standard reconstruction setting. High spends more triangles, and props at 20,000 triangles move from a 192 to a 384 rebuild grid. A dense source, [direct or grid simplification](../mesh/simplify.py), bounded surface refitting, high-resolution material data and [repeatable bakes](../mesh/master.py) already exist. The [local timing notes](../mesh/README.md#timing) report 2–4× the time and an out-of-memory failure at 1536. More triangles cannot reopen fingers fused in the source.
+[Today](../mesh/make.py), Standard and High share the standard reconstruction setting. High spends more triangles. Props are rebuilt on a 384 grid. A dense source, [direct or grid simplification](../mesh/simplify.py), bounded surface refitting, high-resolution material data and [repeatable bakes](../mesh/master.py) already exist. The [local timing notes](../mesh/README.md#timing) report 2–4× the time and an out-of-memory failure at 1536. More triangles cannot reopen fingers fused in the source.
 
 **Compare views first.** [Supplydrop's TRELLIS adapter](../mesh/mesh_trellis.py) alternates the front and back across sampling steps. [Pixal3D here](../mesh/pixal.py) estimates a camera for a single picture, and [installation](../mesh/install.py) explicitly excludes the multi-view weights. [Upstream Pixal3D](https://github.com/TencentARC/Pixal3D#inference) released a separate multi-view pipeline with camera matrices and horizontal field of view. That is the most relevant local challenger.
 
@@ -79,7 +79,7 @@ Compare two existing character strategies. Keep [freeform skin transfer](../mesh
 
 ### 4. Articulation and physics
 
-The current [collection planner](../src/asset-plan.js) can describe related parts, and [collection generation](../src/collection.js) can share a picture of the whole. The shared picture cannot guarantee that two rims match. [Static collision](../mesh/collision.py) estimates fill on a 40-cell grid and uses one hull above 70% fill or up to 16 convex parts. A 2 m asset has 5 cm cells. A small handle gap is easy to lose. The [skeletal importer](../unreal/import_generated.py) explicitly disables automatic Physics Asset creation.
+The current [collection planner](../src/asset-plan.js) can describe related parts, and [collection generation](../src/collection.js) can share a picture of the whole. The shared picture cannot guarantee that two rims match. [Static collision](../mesh/collision.py) estimates fill on a 40-cell grid and uses one hull above 70% fill or up to 16 convex parts. A 2 m asset has 5 cm cells. A small handle gap is easy to lose. Characters and creatures get [fitted physics bodies](../unreal/physics_bodies.py) on import.
 
 **Test one working chest.** Store shared dimensions, wall thickness, clearance, hinge line, opening limit and grip point alongside the approved design. Construct the matching rim, hinge and swept space parametrically. Generate the carving, straps, wear and decorative hardware around them. Keep part transforms, collision proxies and material masks with the master so a skin change cannot silently move the hinge. Try three routes on the same brief.
 
@@ -89,11 +89,20 @@ The current [collection planner](../src/asset-plan.js) can describe related part
 | [SimArt](https://github.com/ByteDance-Seed/SimArt) on a finished mesh | Part and joint proposals for assets already in the library | Are hidden interiors present, and do the cut surfaces actually close? |
 | [PAct](https://github.com/Mobiuslqm/PAct) from a picture | Joint and part generation together | Do axes, gaps and appearance survive conversion to Unreal? |
 
-The research tools can describe links and joints in URDF. Supplydrop would still have to convert coordinates, units, limits and collision into Unreal assets. A gameplay-controlled opening can use a deterministic transform with a hinge limit. Add a simulated constraint when the object must respond to forces.
+The research tools can describe links and joints in URDF. Supplydrop would still have to convert coordinates, units, limits and collision into Unreal assets. A gameplay-controlled opening can use a deterministic transform with a hinge limit. The importer's Blueprint of an opening chest has both: roll the lid, or let it simulate physics.
 
 **Test behavior in a disposable Unreal level.** Sweep a player capsule through an arch, a hand-sized probe through a handle, and the lid through its whole arc. Verify that a closed lid blocks and an open one clears. Drop a crate on each face and check settling, jitter and penetration. Start with editable mass, center of mass, friction and restitution presets. A picture cannot establish whether a crate is full. Use primitives for simple shapes and local decomposition around important openings.
 
-**For living assets**, generate a small [Physics Asset](https://dev.epicgames.com/documentation/en-us/unreal-engine/physics-asset-editor-in-unreal-engine) from fitted bones, starting with torso, head and major limbs. Review collision pairs, joint limits and mass ratios. Test a localized [hit reaction](https://dev.epicgames.com/documentation/en-us/unreal-engine/physics-driven-animation-in-unreal-engine), recovery and a ragdoll drop before adding tail or gear motion. Use a separate low-resolution [Chaos Cloth simulation mesh](https://dev.epicgames.com/documentation/en-us/unreal-engine/panel-cloth-editor-overview) for a cape only after it is distinct from the legs. Keep an animation-only fallback. Profile a crowd alongside a single hero.
+**A character opens a chest.** Tried in Unreal 5.9 with three characters and four chests: a motion made for one chest, played on a Character as a montage with root motion. Hands, feet and hips stay where the motion has them, and any character on Manny's skeleton can use it. The game has to do four things.
+
+1. Start him where the motion starts from that chest. A motion made for one chest does not fit another.
+2. Let his capsule ignore the chest (**Ignore Actor when Moving**). He leans in closer than his capsule allows, and is pushed off by up to 6 cm otherwise.
+3. Roll the Blueprint's `Lid` along with his hands, by the angle saved for each frame.
+4. When he lets go, turn on **Simulate Physics** for the `Lid`, whose hinge is already set up. Give it its turning speed and the matching speed of its middle: with the turning speed alone it falls shut again.
+
+The motions were made with research scripts. The app does not make them yet.
+
+**For living assets**, the importer fits a small [Physics Asset](https://dev.epicgames.com/documentation/en-us/unreal-engine/physics-asset-editor-in-unreal-engine) to the bones. A man, a cobra, a scorpion and a griffin fall and settle on the floor with it. Joint limits per joint and collisions between body parts are still to do. Test a localized [hit reaction](https://dev.epicgames.com/documentation/en-us/unreal-engine/physics-driven-animation-in-unreal-engine), recovery and a ragdoll drop before adding tail or gear motion. Use a separate low-resolution [Chaos Cloth simulation mesh](https://dev.epicgames.com/documentation/en-us/unreal-engine/panel-cloth-editor-overview) for a cape only after it is distinct from the legs. Keep an animation-only fallback. Profile a crowd alongside a single hero.
 
 Sound can share the same contact events. Trigger a latch click on release, hinge creak during rotation and thud at the stop. The [sound finisher](../audio/finish.py) already trims and levels takes. Check onset timing and repeated playback in context before changing the sound model.
 

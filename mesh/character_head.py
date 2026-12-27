@@ -1,6 +1,6 @@
 """Gives a character the head that was built from a close-up of its picture. Hair, hoods, helmets and collars cover most
 necks, so no one height suits as the cut: the seam goes where the old and the new surface agree best. That can be under a
-collar, or around a face whose hood stays. Under long loose hair only the face is new. mesh_trellis.py runs join() on the body and the head.
+collar, or around a face whose hood stays. Under long loose hair only the face is new. Horns wider than the close-up end as they were. mesh_trellis.py runs join() on the body and the head.
 
 usage: python character_head.py closest <crop> <drawing>...    prints which drawing is most like the crop, from 0
        python character_head.py glow <crop> <drawing>    gives the drawing the glowing eyes of the crop
@@ -79,16 +79,17 @@ def match_tints(crop, cutout, out):
 class Frame:
     """Where the close-up is on the body, whose mesh is as high as what its cutout shows."""
 
-    def __init__(self, points, cutout):
+    def __init__(self, points, cutout, close_up=CLOSE_UP):
+        self.close_up = close_up
         rows, width = shown_rows(cutout)
         self.unit = np.ptp(points[:, 2]) / np.ptp(rows) * width
         self.top = points[:, 2].max() + rows[0] / width * self.unit
-        self.size = CLOSE_UP[2] * self.unit
+        self.size = close_up[2] * self.unit
         self.middle = np.median(points[points[:, 2] > self.at(.525)], 0)
 
     def at(self, share):
         """The height of a row of the close-up, from 0 at its top to 1."""
-        return self.top - (CLOSE_UP[1] + share * CLOSE_UP[2]) * self.unit
+        return self.top - (self.close_up[1] + share * self.close_up[2]) * self.unit
 
 
 def shown_rows(cutout):
@@ -96,10 +97,17 @@ def shown_rows(cutout):
     return np.flatnonzero((alpha > 204).any(1))[[0, -1]], alpha.shape[1]
 
 
-def fit(head, body, frame, head_cutout):
+def cut_off(head_cutout):
+    """Whether something larger than the close-up, like tall or wide horns of a helmet, ends at its sides or top.
+    Lower down at the sides it is the shoulders."""
+    alpha = np.asarray(Image.open(head_cutout).convert("RGBA"))[:, :, 3]
+    return bool((alpha[:round(.6 * len(alpha)), [0, 1, -2, -1]] > 204).any()), bool((alpha[[0, 1], :] > 204).any())
+
+
+def fit(head, body, frame, head_cutout, crop_size=None):
     """The function that lays the head over the body's own. The close-up says how large it is, and about where."""
     rows, width = shown_rows(head_cutout)
-    scale = np.ptp(rows) / width * frame.size / np.ptp(head[:, 2])
+    scale = np.ptp(rows) / width * (crop_size * frame.unit if crop_size else frame.size) / np.ptp(head[:, 2])
     rng = np.random.default_rng(0)
     some = lambda points, count: points[rng.permutation(len(points))[:count]]
     low = frame.at(.925)
@@ -138,8 +146,9 @@ class Seam:
     """The cheapest cut through the space around the head: free where neither surface is, dearer the further apart the two
     are in place and color. How far a point is on the head's side of it, below 0 on the body's."""
 
-    def __init__(self, surfaces, frame, only_face=False):
-        """surfaces: points, faces and OKLab colors of the body and of the placed head."""
+    def __init__(self, surfaces, frame, only_face=False, wide=False, tall=False):
+        """surfaces: points, faces and OKLab colors of the body and of the placed head. wide and tall: what is
+        at the sides or top of the close-up goes on past them, so only the body has all of it."""
         self.only_face = only_face
         size, cells = frame.size, 64
         self.cell = 1.3 * size / cells
@@ -167,7 +176,10 @@ class Seam:
             face = (np.hypot(x / (.13 * size), (z - frame.at(.43)) / (.23 * size)) < 1) & (y < -.08 * size)
         else:
             face = (z > frame.at(.6)) & (around < .3 * size) & (y < -.02 * size)
-        body = ((z < frame.at(.95)) | (around > .55 * size) & (z < frame.at(.425)) | (y > .6 * size)) & ~face
+        if tall:
+            face &= z <= frame.at(.08)
+        body = ((z < frame.at(.95)) | (around > .55 * size) & (z < frame.at(.425)) | (y > .6 * size)
+                | (wide & (abs(x) > .4 * size)) | (tall & (z > frame.at(.08)))) & ~face
         number = np.arange(cost.size).reshape(shape)
         source, sink, most = cost.size, cost.size + 1, 10 ** 7
         links = [(np.full(face.sum(), source), number[face], np.full(face.sum(), most)),
@@ -266,22 +278,23 @@ def fading(points, lab, depth, head, head_lab, head_depth, seam, frame):
     return fade
 
 
-def join(body, head, body_cutout, head_cutout, whatever_it_costs=False):
+def join(body, head, body_cutout, head_cutout, whatever_it_costs=False, close_up=CLOSE_UP, crop_size=None):
     """body and head: (points, faces, colors 0 to 1, materials). Returns the same for the character with its new head, and
     what full_color.py needs to read the colors of both. None if no seam hides."""
     (points, faces, colors, materials), (_, head_faces, _, head_materials) = body, head
-    frame = Frame(points, body_cutout)
+    frame = Frame(points, body_cutout, close_up)
     size = frame.size
-    place = fit(head[0], points, frame, head_cutout)
+    place = fit(head[0], points, frame, head_cutout, crop_size)
     placed = place(head[0])
     # The body keeps its colors: the head's say more about the picture than a whole armor's average.
     head_colors, match_head = tinted(head[0], head[2], head_cutout)
     lab, head_lab = tones.oklab(colors), tones.oklab(head_colors)
     surfaces = [(points, faces, lab), (placed, head_faces, head_lab)]
-    seam = Seam(surfaces, frame)
+    wide, tall = cut_off(head_cutout)
+    seam = Seam(surfaces, frame, wide=wide, tall=tall)
     if seam.cost > MOST:
         print(f"head: a seam for all of it costs {seam.cost}", file=sys.stderr)
-        seam = Seam(surfaces, frame, only_face=True)
+        seam = Seam(surfaces, frame, only_face=True, wide=wide, tall=tall)
     print(f"head: the seam costs {seam.cost}", file=sys.stderr)
     if seam.cost > MOST and not whatever_it_costs:
         return None

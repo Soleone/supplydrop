@@ -3,6 +3,9 @@ import bmesh, bpy, numpy as np
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 
+class Reject(Exception):
+    pass
+
 def load(src):
     """The largest mesh of a GLB, alone in the scene as Creature, with its vertices and triangles in world space. A .blend is opened as it is."""
     if str(src).endswith('.blend'):
@@ -27,7 +30,7 @@ def arrays(body):
     return (np.array([x.co for x in body.data.vertices]), np.array([t.vertices[:] for t in body.data.loop_triangles]))
 
 def without_scraps(body):
-    """Takes away small pieces of the mesh that float well clear of the rest. Returns the body, its vertices and triangles."""
+    """Takes away small pieces of the mesh that float well clear of the rest, and refuses one with a big piece like that. Returns the body, its vertices and triangles."""
     v, f = arrays(body)
     size = np.ptp(v, 0).max()
     spot = np.unique(np.round(v, 5), axis=0, return_inverse=True)[1].ravel()
@@ -51,7 +54,9 @@ def without_scraps(body):
         tree.balance()
         near = [i for i in loose if min(tree.find(x)[2] for x in v[piece == i]) < 0.02 * size]
         loose -= set(near)
-    scraps = np.isin(piece, [i for i in loose if area[i] < 0.03])
+    if any(area[i] >= 0.03 for i in loose):
+        raise Reject('This mesh is in several pieces')
+    scraps = np.isin(piece, list(loose))
     if scraps.any():
         b = bmesh.new()
         b.from_mesh(body.data)
@@ -90,7 +95,7 @@ def cut(body, gone, more):
     return arrays(body)
 
 def close(bm, rim):
-    """Closes the holes between these points with skin of the same color, and evens out their ragged edges."""
+    """Closes the holes between these points with skin like that around them, and evens out their ragged edges."""
     open_ = lambda: [e for e in {e for v in rim for e in v.link_edges} if e.is_boundary and rim.issuperset(e.verts)]
     new = set(bmesh.ops.triangulate(bm, faces=bmesh.ops.holes_fill(bm, edges=open_())['faces'])['faces'])
     # what is not a clean ring gets a point in its middle
@@ -109,19 +114,46 @@ def close(bm, rim):
             loop = e.link_loops[0]
             new.add(bm.faces.new((loop.link_loop_next.vert, loop.vert, middle)))
         rim.add(middle)
-    uv = bm.loops.layers.uv.active
-    for face in new:
-        face.smooth = True
-        # one color each: its corners are far apart on the texture
-        spot = next((l[uv].uv.copy() for loop in face.loops for l in loop.vert.link_loops if l.face not in new), None)
-        if spot:
-            for loop in face.loops:
-                loop[uv].uv = spot
+    # as fine as the skin around it
+    edge = {e for v in rim for e in v.link_edges if len({f in new for f in e.link_faces}) == 2}
+    usual = np.median([e.calc_length() for e in edge]) if edge else 0
+    old = set(bm.faces) - new
+    for _ in range(5):
+        long = [e for e in {e for f in new for e in f.edges} - edge if e.calc_length() > 1.8 * usual > 0]
+        if not long:
+            break
+        bmesh.ops.subdivide_edges(bm, edges=long, cuts=1)
+        bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if f not in old])
+        new = {f for f in bm.faces if f not in old}
+    rim = {v for v in rim if v.is_valid} | {v for f in new for v in f.verts}
     around = set(rim)
     for _ in range(3):
         around |= {e.other_vert(v) for v in around for e in v.link_edges}
     for verts in [list(around)] * 16 + [list(rim)] * 8:
         bmesh.ops.smooth_vert(bm, verts=verts, factor=0.5, use_axis_x=True, use_axis_y=True, use_axis_z=True)
+    wear(bm, new, edge)
+
+def wear(bm, new, edge):
+    """Gives each new triangle the texture of an old one, as far outside of this edge as it is inside."""
+    uv, old = bm.loops.layers.uv.active, [f for f in bm.faces if f not in new]
+    if not edge or not old:
+        return
+    trees = [KDTree(len(x)) for x in (edge, old)]
+    middles = [[(e.verts[0].co + e.verts[1].co) / 2 for e in edge], [f.calc_center_median() for f in old]]
+    for tree, points in zip(trees, middles):
+        for i, x in enumerate(points):
+            tree.insert(x, i)
+        tree.balance()
+    for face in new:
+        face.smooth = True
+        at = face.calc_center_median()
+        near = trees[0].find(at)[0]
+        model = old[trees[1].find(2 * near - at)[1]]
+        # the corners that lie most alike
+        there = [l.vert.co - model.calc_center_median() for l in model.loops]
+        turn = min(range(3), key=lambda k: sum((l.vert.co - at + there[(i + k) % 3]).length for i, l in enumerate(face.loops)))
+        for i, loop in enumerate(face.loops):
+            loop[uv].uv = model.loops[(i + turn) % 3][uv].uv
 
 def save(body, v, file):
     """Moves the vertices to v and saves the scene with its textures inside."""

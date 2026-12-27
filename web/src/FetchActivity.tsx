@@ -27,6 +27,12 @@ export function phaseLabel(phase?: FetchPhase) {
       return "Exporting with legacy worker";
     case "moving":
       return `Moving into ${phase.folder}`;
+    case "processing":
+      return phase.meshOnly
+        ? "Clearing mesh materials"
+        : phase.maxTex
+          ? `Downscaling textures over ${phase.maxTex}px`
+          : "Processing staged packages";
     case "copying":
       return `Copying ${phase.files} files`;
     case "retaining":

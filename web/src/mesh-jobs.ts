@@ -6,7 +6,7 @@ import {
   type MeshJob,
   type MeshSnapshot,
   type Motion,
-  draftSteps,
+  stepsOf,
   SHOWCASE,
   loadMeshJobs,
 } from "@/api";
@@ -72,10 +72,19 @@ export const chosenModel = (
 export const pickedTake = (draft: Draft, step: DraftStep) =>
   draft.takes[step].find((take) => take.id === draft.pick[step]);
 
+/** What a take was like before marked spots of its mesh changed: that mesh, or the game mesh made from it. */
+export function takeBefore({ takes }: Draft, take: DraftTake) {
+  const mesh = takes.mesh.find(({ id }) => id === take.id || id === take.from);
+  if (!mesh?.before) return;
+  return mesh === take
+    ? takes.mesh.find(({ id }) => id === mesh.before)
+    : takes.finish.findLast(({ from }) => from === mesh.before);
+}
+
 /** The last step that has something to look at, and the first that has nothing yet. */
 export const reachedStep = (draft: Draft) =>
-  draftSteps.findLast((step) => draft.pick[step]) ?? "image";
-export const nextStep = (draft: Draft) => draftSteps.find((step) => !draft.pick[step]);
+  stepsOf(draft).findLast((step) => draft.pick[step]) ?? stepsOf(draft)[0];
+export const nextStep = (draft: Draft) => stepsOf(draft).find((step) => !draft.pick[step]);
 
 /** A skin is named after its mesh too, since "polished gold" could be anything. */
 export const draftTitle = ({ prompt, skinOf }: Draft) =>
@@ -119,6 +128,7 @@ export function draftStatus(draft: Draft, state: DraftState, job?: MeshJob) {
     return state === "saved" ? "In the pack, failed the check" : "Failed the check";
   if (state === "saved") return "In the pack";
   const next = nextStep(draft);
+  if (next && draft.settings.llm) return "Not built yet";
   return (
     {
       image: "Not drawn yet",
@@ -142,7 +152,7 @@ export function usualSeconds(drafts: Draft[], step: DraftStep, like: Partial<Dra
   return middle(
     drafts
       .flatMap((draft) => draft.takes[step])
-      .filter((take) => take.model === like.model && take.quality === like.quality)
+      .filter((take) => take.model === like.model && take.quality === like.quality && !take.before)
       .flatMap((take) => take.seconds ?? []),
   );
 }

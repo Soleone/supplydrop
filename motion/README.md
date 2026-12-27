@@ -5,7 +5,9 @@ Text to animation for UE5 Manny, on this machine with an NVIDIA GPU. `mesh/make.
 1. `generate.py` makes raw takes with [Kimodo](https://github.com/nv-tlabs/kimodo) and marks the ones that clearly miss the description (`take_gate.py`), like a walk that goes nowhere.
 2. `fit.py` puts them on Manny in Blender, with the feet on the floor and the hands off the body where a small nudge is enough (`grounding.py`). For a loop it first cuts out the part that repeats best and fades its end into its start (`looping.py`).
 
-**Add to project** makes the FBX for Unreal with `fbx.py`, from the saved GLB.
+**Add to project** makes the FBX for Unreal with `fbx.py`, from the saved GLB. The helpers `ik_foot_*` and `ik_hand_*` follow the
+feet and hands, because Epic's animation blueprints put the feet where the helpers are. Test it with
+`$MESH_MODELS/blender -b --python-exit-code 1 -P test/motion_fbx_test.py`.
 
 The model takes one to two minutes to load and stays loaded for the next motion. Then it needs about 10 seconds a take, and up to a minute to put them on Manny. A take goes on Manny while the next is generated, and shows up as soon as it is ready. The same description, length and seed give the same take again. Fingers don't move.
 

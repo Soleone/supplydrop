@@ -14,7 +14,8 @@ const audio = `(SELECT m.value ->> '$.file' FROM json_each(a.media) m WHERE m.va
 
 export const steps = {
   // Materials have no file of their own and render from their textures, so only a new version renders them again.
-  render: { version: 'render-v1', input: `CASE WHEN a.kind = 'material' THEN a.path ELSE (SELECT group_concat(m.value ->> '$.file', ':')
+  // An interactive is built from its settings.
+  render: { version: 'render-v1', input: `CASE a.kind WHEN 'material' THEN a.path WHEN 'interactive' THEN digest(a.source) ELSE (SELECT group_concat(m.value ->> '$.file', ':')
     FROM json_each(a.media) m WHERE m.value ->> '$.role' IN ('model', 'animation')) END` },
   // Any lane's label counts, so switching lanes doesn't label everything again.
   label: { input: "nullif(a.previewKey, '')" },
@@ -68,7 +69,7 @@ function stateFor(input, version, recorded) {
 // correlated subqueries, json_each, or SQLite-to-JS UDF crossings.
 export function scanStepStates(db, embedder, onAsset) {
   const assetIt = db.prepare(`SELECT id, pack, kind, path, name, caption, tags, previewKey, media, analyzer,
-    source ->> '$.generated.prompt' AS prompt FROM assets ORDER BY id`).iterate();
+    source ->> '$.generated.prompt' AS prompt, CASE WHEN kind = 'interactive' THEN digest(source) END AS built FROM assets ORDER BY id`).iterate();
   const stepIt = db.prepare('SELECT asset, step, input, producer, error FROM asset_steps ORDER BY asset').iterate();
   const recorded = { render: null, label: null, embed: null, similar: null, listen: null };
   let stepNext = stepIt.next();
@@ -81,14 +82,14 @@ export function scanStepStates(db, embedder, onAsset) {
         stepNext = stepIt.next();
       }
       const media = row.media === '[]' ? [] : JSON.parse(row.media);
-      let renderInput = row.kind === 'material' ? row.path : null;
+      let renderInput = row.kind === 'material' ? row.path : row.built;
       let audioInput = null;
       let mediaBytes = 0;
       if (media.length) {
         let renderFiles;
         for (const entry of media) {
           if (entry.bytes != null) mediaBytes += Number(entry.bytes) || 0;
-          if (row.kind !== 'material' && (entry.role === 'model' || entry.role === 'animation') && entry.file != null) {
+          if (!['material', 'interactive'].includes(row.kind) && (entry.role === 'model' || entry.role === 'animation') && entry.file != null) {
             (renderFiles ??= []).push(entry.file);
           }
           if (audioInput === null && entry.role === 'audio' && entry.file != null) audioInput = entry.file;
@@ -139,4 +140,25 @@ export function redo(db, step, pack = null) {
   if (!(step in steps)) throw new Error(`Unknown step ${step}; steps are ${Object.keys(steps).join(', ')}`);
   return db.prepare('DELETE FROM asset_steps WHERE step = ? AND asset IN (SELECT id FROM assets WHERE ? IS NULL OR pack = ?)')
     .run(step, pack, pack).changes;
+}
+
+// Forgets the results of steps for these assets, given as { pack, path }, and returns their ids.
+export function redoAssets(db, names, assets) {
+  const ids = db.prepare(`SELECT a.id FROM assets a JOIN json_each(?) chosen
+    ON a.pack = chosen.value ->> '$.pack' AND a.path = chosen.value ->> '$.path'`).all(JSON.stringify(assets)).map(row => row.id);
+  db.prepare('DELETE FROM asset_steps WHERE step IN (SELECT value FROM json_each(?)) AND asset IN (SELECT value FROM json_each(?))')
+    .run(JSON.stringify(names), JSON.stringify(ids));
+  return ids;
+}
+
+// How many of these assets have each of the steps done, failed or still to do, not counting those a step doesn't apply to.
+export function outcomeOf(db, names, ids) {
+  const total = { done: 0, failed: 0, left: 0 };
+  for (const step of names) {
+    for (const { state, n } of db.prepare(`SELECT ${stateOf(step)} AS state, count(*) AS n FROM assets a
+      WHERE a.id IN (SELECT value FROM json_each(?)) GROUP BY state`).all(JSON.stringify(ids))) {
+      if (state !== 'none') total[state in total ? state : 'left'] += n;
+    }
+  }
+  return total;
 }

@@ -6,14 +6,14 @@ from mathutils.bvhtree import BVHTree
 from fit import surface_points
 from plumage import BOX, COVERTS, ROOT, SHARE, SIZE, cell, feathered, flight, front, skinned, way
 from weights import step
-from wing import ARM, TIPS
+from wing import ARM, FINGERS, TIPS
 GRID = (48, 20)
 # where the wing ends behind the body and further out
-REAR = {'feathers': ([0, 0.2, 0.5, 0.75, 0.9, 1.05], [0.40, 0.42, 0.36, 0.30, 0.20, 0.10]), 'skin': ([0, 0.53, 0.75, 0.93, 1.05], [0.47, 0.50, 0.47, 0.33, 0.10])}
+REAR = {'feathers': ([0, 0.2, 0.5, 0.75, 0.9, 1.05], [0.40, 0.42, 0.36, 0.30, 0.20, 0.10]), 'skin': ([0, 0.53, 0.75, 0.93, 1.05], [0.47, 0.50, 0.47, 0.33, 0.10]), 'membrane': ([0, 0.53, 0.71, 0.87, 1.05], [0.34, 0.28, 0.23, 0.16, 0.04])}
 
 def across(kind, a, b):
     """How far a point is on its way from the front edge of the wing to the back edge, 0 to 1."""
-    lead = front(a)[0] if kind == 'feathers' else np.interp(a, [0, *ARM['skin'][1:, 0] * [0.5, 1], 1], [-0.03, -0.05, -0.08, 0.05])
+    lead = front(a)[0] if kind == 'feathers' else np.interp(a, [0, *ARM[kind][1:, 0] * [0.5, 1], 1], [-0.03, -0.05, -0.08, 0.05])
     return np.clip((b - lead) / (np.interp(a, *REAR[kind]) - lead), 0, 1)
 
 def pixels(image):
@@ -158,9 +158,9 @@ def paint(kind, grid, rim):
         return color, height, np.full((SIZE, SIZE), 0.62), shadow
     on, u, v = patch(boxes['skin'])
     a, b = (u - 0.05) / 0.93, (v - 0.16) / 0.82 * 0.56
-    c = look_up(grid, a, across('skin', a, b))
+    c = look_up(grid, a, across(kind, a, b))
     # folds that run along the fingers, and blotches
-    wrist = ARM['skin'][2]
+    wrist = ARM[kind][2]
     turn = np.degrees(np.arctan2(b - wrist[1], a - wrist[0]))
     far = np.hypot(a - wrist[0], b - wrist[1])
     spots = blur(r.random((SIZE // 8, SIZE // 8)), 2.2)
@@ -169,7 +169,7 @@ def paint(kind, grid, rim):
     wave = blur(np.kron(spots, np.ones((2, 2))), 1.5)
     drift = big(wave, u, v)
     folds = streaks(r, turn / 3.2 + 6 * drift + 300)
-    rays = np.array([np.degrees(np.arctan2(*(t - wrist)[::-1])) for t in TIPS[:4]])
+    rays = np.array([np.degrees(np.arctan2(*(t - wrist)[::-1])) for t in TIPS[kind][:FINGERS[kind]]])
     beside = np.min([abs(turn - x) for x in rays], 0) * np.radians(1) * far
     light = (0.80 + 0.22 * folds) * (0.70 + 0.55 * step((drift - 0.2) / 0.5)) * (1 - 0.28 * np.exp(-(beside / 0.02) ** 2))
     color[on] = c * (light / light.mean())[..., None]
@@ -177,8 +177,9 @@ def paint(kind, grid, rim):
     shadow[on] = 1 - 0.25 * np.exp(-(beside / 0.02) ** 2)
     on, u, v = patch(boxes['arm'])
     # the limbs have the color of the front edge
+    elbow, wrist = ARM[kind][1:, 0]
     part = np.floor(u * 8).astype(int)
-    a = np.select([part == 0, part == 1, part < 7], [0.075 + 0.175 * (v - SHARE) / (1 - SHARE), 0.25 + 0.22 * v, 0.47 + 0.5 * v], 0.47)
+    a = np.select([part == 0, part == 1, part < 7], [0.075 + (elbow - 0.075) * (v - SHARE) / (1 - SHARE), elbow + (wrist - elbow) * v, wrist + 0.5 * v], wrist)
     light, h = small(r, u * 8 % 1, v, 60, 9)
     c = look_up(grid, a, np.full_like(a, 0.06))
     own = np.where(part == 0, step(v / SHARE), 1)
@@ -264,7 +265,7 @@ def grow(body, sides, body_lines):
         to = lambda x: (x - wing.shoulder) @ wing.frame / wing.long
         back = lambda x: wing.shoulder + wing.long * x @ wing.frame.T
         onto = lambda x: to(skin.nearest(back(x)))
-        p, at, w, f, rim = feathered(onto) if kind == 'feathers' else skinned(to(line), onto)
+        p, at, w, f, rim = feathered(onto) if kind == 'feathers' else skinned(kind, to(line), onto)
         parts.append((back(p), at, w, f if wing.sign > 0 else f[:, ::-1]))
         rims.append(skin.colors(back(p[rim])))
     dress(material, wings, kind, np.mean(rims, 0))

@@ -9,18 +9,33 @@ use crate::backend::Backend;
 
 static CHECKING: AtomicBool = AtomicBool::new(false);
 
+struct CheckingGuard;
+impl Drop for CheckingGuard {
+    fn drop(&mut self) {
+        CHECKING.store(false, Ordering::SeqCst);
+    }
+}
+
 pub fn check(app: &AppHandle, manual: bool) {
     if CHECKING.swap(true, Ordering::SeqCst) {
+        if manual {
+            let app = app.clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                message(&app, "An update check or download is already in progress.");
+            });
+        }
         return;
     }
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
+        let _guard = CheckingGuard;
         if let Err(error) = offer(&app, manual).await {
             if manual {
-                message(&app, format!("Could not check for updates.\n\n{error}"));
+                let app_dialog = app.clone();
+                let text = format!("Could not check for updates.\n\n{error}");
+                let _ = tauri::async_runtime::spawn_blocking(move || message(&app_dialog, text)).await;
             }
         }
-        CHECKING.store(false, Ordering::SeqCst);
     });
 }
 
@@ -40,7 +55,7 @@ async fn offer(app: &AppHandle, manual: bool) -> tauri_plugin_updater::Result<()
     }
     let Some(update) = app
         .updater_builder()
-        .timeout(Duration::from_secs(30))
+        .timeout(Duration::from_secs(600))
         .build()?
         .check()
         .await?

@@ -99,6 +99,29 @@ def spread_out(ids, values):
     out[ids] = np.where(np.isfinite(values), values, 9.0)
     return out
 
+def measure_tail(q, on, hip, rear, curved=True):
+    """rear: how far each point is from the tip of the tail."""
+    at, line, wide = rings(q[np.isfinite(rear)], rear[np.isfinite(rear)])
+    base = max(np.argmax(line[:, 1] < hip[1] + 0.07), 1)
+    n = int(np.clip(round(at[base] / 0.1), 1, 8)) if at[base] > 0.05 else 0
+    tail = np.linspace(at[base], 0, n + 1)
+    if not curved:
+        line[:, 0] = 0
+    return dict(tail=tail, tail_joints=place(tail, at, line), tail_wide=np.interp(tail, at, wide), rear=spread_out(on, rear))
+
+def measure_legs(q, on, legs):
+    cells, inv = pieces_of(q)
+    parts = {}
+    for side, (j, wide) in legs.items():
+        away = flood(cells, inv[np.linalg.norm(q - j[3], axis=1).argmin()])[inv] * CELL
+        parts[side + 'Leg'], parts[side + 'LegWide'], parts[side + 'LegAway'] = (j, wide, spread_out(on, away))
+        parts[side + 'LegTop'] = away[np.linalg.norm(q - (j[0] - [-0.3 * j[0][0], 0, 0]), axis=1).argmin()]
+    return parts
+
+def place(d, at, line):
+    """The point of a line that lies at each of these distances along it."""
+    return np.array([np.interp(d, at, x) for x in line.T]).T
+
 def measure(q, on, legs, shoulder, pointed=False):
     """Neck, tail and legs from the points q of a body, which are the marked ones of all points. shoulder: where its neck starts, if known.
     pointed: its tail ends in one tip, not in a fan."""
@@ -106,9 +129,7 @@ def measure(q, on, legs, shoulder, pointed=False):
     knee = max(j[1][2] for j, _ in legs.values())
     cells, inv = pieces_of(q)
 
-    def away_from(start):
-        d = flood(cells, inv[start]) * CELL
-        return d[inv]
+    away_from = lambda start: flood(cells, inv[start])[inv] * CELL
     high = np.flatnonzero((q[:, 2] > knee) & (abs(q[:, 0]) < 0.12))
     snout = high[q[high, 1].argmin()]
     ahead = away_from(snout)
@@ -119,7 +140,6 @@ def measure(q, on, legs, shoulder, pointed=False):
         slim = len(line) // 8 + wide[len(line) // 8:np.argmax(line[:, 1] > hip[1] - 0.05)].argmin()
         shoulder = line[slim + np.argmax(wide[slim:] > full)]
     neck = find_neck(at, line, wide, shoulder)
-    place = lambda d, at, line: np.array([np.interp(d, at, x) for x in line.T]).T
     head = place(neck, at, line)
     # legs that reach back are no tail
     legs_away = np.min([np.linalg.norm(q[:, None, :2] - j[None, 2:, :2], axis=2).min(1) for j, _ in legs.values()], 0)
@@ -132,17 +152,5 @@ def measure(q, on, legs, shoulder, pointed=False):
     curved = pointed or ahead[far] > ahead[end] + 0.15 and np.linalg.norm(q - q[far] * [-1, 1, 1], axis=1).min() > 0.1
     if curved:
         end = far
-    rear = away_from(end)
-    at, line, tail_wide = rings(q[np.isfinite(rear)], rear[np.isfinite(rear)])
-    base = max(np.argmax(line[:, 1] < hip[1] + 0.07), 1)
-    n = int(np.clip(round(at[base] / 0.1), 1, 8)) if at[base] > 0.05 else 0
-    tail = np.linspace(at[base], 0, n + 1)
-    if not curved:
-        line[:, 0] = 0
-    parts = dict(p=q, neck=neck, neck_joints=head, neck_wide=np.interp(neck, *(at_ for at_ in rings_width(q, ahead))), snout=q[snout],
-        tail=tail, tail_joints=place(tail, at, line), tail_wide=np.interp(tail, at, tail_wide), ahead=spread_out(on, ahead), rear=spread_out(on, rear))
-    for side, (j, wide) in legs.items():
-        away = away_from(np.linalg.norm(q - j[3], axis=1).argmin())
-        parts[side + 'Leg'], parts[side + 'LegWide'], parts[side + 'LegAway'] = (j, wide, spread_out(on, away))
-        parts[side + 'LegTop'] = away[np.linalg.norm(q - (j[0] - [-0.3 * j[0][0], 0, 0]), axis=1).argmin()]
-    return parts
+    return dict(p=q, neck=neck, neck_joints=head, neck_wide=np.interp(neck, *(at_ for at_ in rings_width(q, ahead))), snout=q[snout],
+        ahead=spread_out(on, ahead), **measure_tail(q, on, hip, away_from(end), curved), **measure_legs(q, on, legs))

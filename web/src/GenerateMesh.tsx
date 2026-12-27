@@ -6,6 +6,7 @@ import { AssetGrid } from "@/AssetGrid";
 import { AssetPage } from "@/AssetPage";
 import type { Brief, Layer, Library } from "@/direction";
 import type { useMeshJobs } from "@/mesh-jobs";
+import { lastMethod } from "@/MethodField";
 import { ModelsDialog } from "@/ModelsDialog";
 import { SetUpModels } from "@/ModelSetup";
 import { Segments } from "@/Segments";
@@ -38,17 +39,20 @@ export function GenerateMesh({
   const [error, setError] = useState("");
   const [choice, setChoice] = useState<"one" | "set" | "tentacles">("one");
   const [form, setForm] = useState(tentacleForms[0]);
+  const [chosenMethod, setMethod] = useState(lastMethod);
   const [choosing, setChoosing] = useState(false);
   if (!state) return offline && <p role="alert">{offline}</p>;
-  const fromPictures = state.models.mesh.some(({ installed }) => installed);
+  const drawn = state.models.mesh.some(({ installed }) => installed);
+  const written =
+    kind !== "character" && Boolean(state.models.llm?.some(({ installed }) => installed));
   const tentacles = !SHOWCASE && kind === "creature" && state.hasBlender;
-  const amount = !fromPictures
-    ? "tentacles"
-    : choice === "tentacles" && !tentacles
-      ? "one"
-      : choice;
-  if (state.setup || (!fromPictures && !tentacles))
+  const fromModels = drawn || written;
+  const amount = !fromModels ? "tentacles" : choice === "tentacles" && !tentacles ? "one" : choice;
+  if (state.setup || !(fromModels || tentacles))
     return <SetUpModels state={state} refresh={refresh} />;
+  const methods = { drawn, written };
+  const other = chosenMethod === "drawn" ? "written" : "drawn";
+  const method = methods[chosenMethod] ? chosenMethod : other;
   const draft = state.drafts.find(({ id }) => id === asset);
   const problem = error || offline;
   return (
@@ -83,8 +87,8 @@ export function GenerateMesh({
             <Segments
               label="Make"
               items={[
-                { value: "one", label: "One", disabled: !fromPictures },
-                { value: "set", label: "A set", disabled: !fromPictures },
+                { value: "one", label: "One", disabled: !fromModels },
+                { value: "set", label: "A set", disabled: !fromModels },
                 ...(tentacles ? [{ value: "tentacles" as const, label: "Tentacles" }] : []),
               ]}
               value={amount}
@@ -97,6 +101,9 @@ export function GenerateMesh({
               <AssetComposer
                 key={kind}
                 kind={kind}
+                methods={methods}
+                method={method}
+                onMethod={setMethod}
                 library={library}
                 onSaveBrief={onSaveBrief}
                 state={state}
@@ -108,6 +115,9 @@ export function GenerateMesh({
               <SetComposer
                 key={kind}
                 kind={kind}
+                methods={methods}
+                method={method}
+                onMethod={setMethod}
                 library={library}
                 state={state}
                 onCreated={() => void refresh()}

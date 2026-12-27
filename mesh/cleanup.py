@@ -21,6 +21,7 @@ import glow
 import tones
 from contact_sheet import render_preview, use_cycles
 from processes import python_of
+from real_size import longest_side
 from surface_fit import refit
 
 # Where the origin of a prop that doesn't just stand on its base lies between its least and greatest x, y and z. Its front faces -y.
@@ -40,6 +41,7 @@ parser.add_argument("--rigged", action="store_true", help="it gets a skeleton: n
 parser.add_argument("--match", type=Path, help="cutout whose colors the mesh gets")
 parser.add_argument("--occlusion", action="store_true", help="bake ambient occlusion too")
 parser.add_argument("--pivot", choices=["stands", *PIVOTS], default="stands", help="how the prop is used, which decides its origin")
+parser.add_argument("--glassy", action="store_true", help="what the mesh model took for metal is smooth glass")
 parser.add_argument("--glow", type=float, default=0, help="strength of the glow, 0 for none")
 parser.add_argument("--glow-colors", nargs="+", help="colors of the parts that glow, else the brightest ones")
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
@@ -54,15 +56,14 @@ def timed(key):
     return lambda: stats.__setitem__(key, round(time.perf_counter() - start, 2))
 
 
+def as_glass(roughness, metallic):
+    """Mesh models take the glass of bottles for solid metal, and duller than it is. Changes both arrays."""
+    metal = metallic > .5
+    roughness[metal], metallic[metal] = .1, 0
+
+
 def tri_count(obj):
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
-
-
-def longest_side(points):
-    """Along the world's axes or, where that box is tighter, the mesh's own: a spear often stands diagonally."""
-    centered = points - points.mean(0)
-    own = centered @ np.linalg.svd(centered.T @ centered)[0]
-    return max(min((np.ptp(points, 0), np.ptp(own, 0)), key=np.prod))
 
 
 def picture(path):
@@ -82,6 +83,8 @@ if args.input.suffix.lower() in (".glb", ".gltf"):
 else:
     bpy.ops.wm.ply_import(filepath=str(args.input))
 meshes = [o for o in bpy.context.scene.objects if o.type == "MESH"]
+if not meshes:
+    raise ValueError(f"No mesh geometry found in {args.input}")
 bpy.ops.object.select_all(action="DESELECT")
 for o in meshes:
     o.select_set(True)
@@ -99,13 +102,20 @@ if args.input.suffix == ".ply" and material_path.exists():
     values = np.load(material_path)
     if values.shape != (len(high.data.vertices), len(channels)) or values.dtype != np.uint8:
         raise ValueError(f"{material_path} does not match {args.input}")
+    values = values.astype(np.float32) / 255
+    if args.glassy:
+        as_glass(*values.T)
     for channel, data in zip(channels, values.T):
         attr = high.data.attributes.new(channel, "FLOAT", "POINT")
-        attr.data.foreach_set("value", data.astype(np.float32) / 255)
+        attr.data.foreach_set("value", np.ascontiguousarray(data))
 # Where on the mesh model's own surface every point is, to read its color grid there. full_color.py tells
 # them from texels without a point by the distance it adds.
 grid_path = args.input.with_suffix(".grid.npz")
-grid = np.load(grid_path) if grid_path.exists() else {}
+if grid_path.exists():
+    with np.load(grid_path) as loaded_grid:
+        grid = {key: loaded_grid[key] for key in loaded_grid.files}
+else:
+    grid = {}
 own_head = "head_coords" in grid
 if grid_path.exists():
     places = np.array([v.co[:] for v in high.data.vertices], np.float32) + 10
@@ -122,9 +132,14 @@ high.data.shade_smooth()
 for o in list(bpy.context.scene.objects):
     if o is not high:
         bpy.data.objects.remove(o)
+if not len(high.data.vertices):
+    raise ValueError(f"{args.input} has no vertices")
 corners = np.array([v.co[:] for v in high.data.vertices])
 low_c, high_c = corners.min(0), corners.max(0)
-scale = args.size / longest_side(corners) if args.size else args.height / (high_c[2] - low_c[2])
+span = longest_side(corners) if args.size else float(high_c[2] - low_c[2])
+if not np.isfinite(span) or span <= 1e-8:
+    raise ValueError(f"{args.input} has zero size and cannot be normalized")
+scale = (args.size if args.size else args.height) / span
 height = float(high_c[2] - low_c[2]) * scale
 base = Vector(((low_c[0] + high_c[0]) / 2, (low_c[1] + high_c[1]) / 2, low_c[2]))
 fit = Matrix.Diagonal((scale, scale, scale, 1)) @ Matrix.Translation(-base)
@@ -206,7 +221,8 @@ def make_low(tris):
     bm.free()
     if args.low_resolution > 0 and simplified.exists():
         bpy.context.view_layer.update()
-        stats[f"lod{tris}_refit"] = refit(low.data, high, max(high.dimensions) / args.low_resolution)
+        refit(low.data, high, max(high.dimensions) / args.low_resolution)
+        stats[f"lod{tris}_refit"] = True
     # Flat shading shows every facet of a 20k-triangle mesh; smooth all but real creases.
     low.data.shade_smooth()
     low.data.set_sharp_from_angle(angle=math.radians(40))
@@ -249,7 +265,8 @@ def recover_detail(low, image):
                  normals=np.array([v.normal[:] for v in mesh.vertices])[indices],
                  uv=np.array([p.uv[:] for p in mesh.uv_layers.active.data]).reshape(-1, 3, 2))
         status = subprocess.check_output([TRELLIS_PYTHON, Path(__file__).with_name("reference_detail.py"), geometry,
-                                         args.reference, image.filepath_raw, *["--own-head"] * own_head], text=True)
+                                         args.reference, image.filepath_raw, *["--own-head"] * own_head],
+                                         stdin=subprocess.DEVNULL, text=True, encoding="utf-8", errors="replace")
     stats["reference_detail"] = status.strip() == "applied"
     if stats["reference_detail"]:
         image.reload()
@@ -320,6 +337,8 @@ def bake_textures(low, size):
             values, spots = np.split(np.load(colors).reshape(size * size, -1), [-3], axis=1)
         if match:
             values[:, :3] = match_body(match, values[:, :3], spots)
+        if args.glassy:
+            as_glass(values[:, 3], values[:, 4])
         return values
 
     def paint_map(kind, values, opacity=1):

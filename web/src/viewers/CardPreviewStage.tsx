@@ -12,6 +12,7 @@ import { assetKey } from "@/api";
 import type { HoverTarget, Previewed } from "@/BrowsePreview";
 import { CardModel, type CardView } from "./CardModel";
 import { Studio } from "./ModelView";
+import { WebGLContextGuard } from "./ViewerErrorBoundary";
 
 type StageProps = {
   main: HTMLElement;
@@ -41,6 +42,7 @@ export default function CardPreviewStage(props: StageProps) {
           gl={{ autoClear: false }}
           className="pointer-events-none!"
         >
+          <WebGLContextGuard onLost={() => {}} />
           <PreviewRegions {...props} />
         </Canvas>
       </PreviewBoundary>

@@ -1,0 +1,265 @@
+import { RotateCcw } from "lucide-react";
+import { FilterSelect } from "@/FilterSelect";
+import { unseen } from "@/interactives/behaviors";
+import {
+  defaultValues,
+  type Interactive,
+  inUse,
+  meshSlots,
+  type Placed,
+  placedSettings,
+  presetNames,
+  presetSetting,
+  type Value,
+  type Values,
+} from "@/interactives/settings";
+import { MeshChoice } from "@/MeshChoice";
+import { IconButton, Tip } from "@/Tip";
+import { Input } from "@/components/ui/input";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+
+/** Every setting the game's class has, as it declares them, to try out. Nothing here changes the game. */
+export function InteractiveSettings({
+  thing,
+  values,
+  changed,
+  onChange,
+}: {
+  thing: Interactive;
+  values: Values;
+  changed: Values;
+  onChange: (values: Values) => void;
+}) {
+  const own = defaultValues(thing);
+  const picker = presetSetting(thing);
+  const using = picker ? String(values[picker]) : undefined;
+  const all = placedSettings(thing.settings).filter(
+    ({ path, setting }) => setting.type !== "mesh" && path !== picker,
+  );
+  const set = (path: string, value: Value) => onChange({ ...values, [path]: value });
+  const field = (placed: Placed) => (
+    <SettingField
+      key={placed.path}
+      placed={placed}
+      value={values[placed.path]}
+      own={own[placed.path]}
+      changed={placed.path in changed}
+      disabled={!inUse(placed, values)}
+      onChange={(value) => set(placed.path, value)}
+    />
+  );
+  const shown = all.filter(({ setting }) => !unseen(thing.type, setting));
+  const hidden = all.filter(
+    ({ setting, preset }) => unseen(thing.type, setting) && (!preset || preset === using),
+  );
+  const ofPreset = shown.filter(({ preset }) => preset && preset === using);
+  return (
+    <>
+      <section className="flex flex-col gap-3 rounded-lg border p-3">
+        {picker && (
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">Kind</span>
+            <FilterSelect
+              label="Kind"
+              items={presetNames(thing).map((name) => ({ value: name, label: name }))}
+              value={using!}
+              onChange={(name) => set(picker, name)}
+            />
+          </div>
+        )}
+        {shown.filter(({ preset }) => !preset).map(field)}
+      </section>
+      <section className="flex flex-col gap-3 rounded-lg border p-3">
+        <h3 className="text-xs font-medium text-muted-foreground">Meshes</h3>
+        {meshSlots(thing, values).map(({ path, label, help }) => (
+          <MeshChoice
+            key={path}
+            label={label}
+            help={help}
+            value={String(values[path])}
+            own={String(own[path])}
+            onChange={(mesh) => set(path, mesh)}
+          />
+        ))}
+      </section>
+      {ofPreset.length > 0 && (
+        <details className="rounded-lg border p-3">
+          <summary className="cursor-pointer font-medium">What makes it a {using}</summary>
+          <p className="mt-2 text-xs text-muted-foreground">
+            In the game, these change every {using} at once.
+          </p>
+          <div className="mt-3 flex flex-col gap-3">{ofPreset.map(field)}</div>
+        </details>
+      )}
+      {hidden.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-muted-foreground">
+            {hidden.length} more in Unreal that don't show here
+          </summary>
+          <ul className="mt-2 flex flex-col gap-1.5 text-muted-foreground">
+            {hidden.map(({ path, setting }) => (
+              <li key={path}>
+                <span className="text-foreground">{setting.label}</span>
+                {setting.help && setting.help !== setting.label && ` · ${firstLine(setting.help)}`}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+const firstLine = (help: string) => help.split("\n")[0];
+
+const axes = { vector: ["X", "Y", "Z"], rotator: ["Roll", "Pitch", "Yaw"] };
+
+const stepFor = (span: number) => (span <= 2 ? 0.01 : span <= 20 ? 0.1 : 1);
+
+function SettingField({
+  placed: { setting },
+  value,
+  own,
+  changed,
+  disabled,
+  onChange,
+}: {
+  placed: Placed;
+  value: Value;
+  own: Value;
+  changed: boolean;
+  disabled: boolean;
+  onChange: (value: Value) => void;
+}) {
+  const { label, help } = setting;
+  // Unreal makes up a tooltip from the name when the class has none.
+  const name =
+    help && help !== label ? (
+      <Tip label={help}>
+        <span className="cursor-help underline decoration-dotted underline-offset-4">{label}</span>
+      </Tip>
+    ) : (
+      <span>{label}</span>
+    );
+  const back = changed && (
+    <IconButton label="Back to the game's value" size="icon-xs" onClick={() => onChange(own)}>
+      <RotateCcw />
+    </IconButton>
+  );
+  if (setting.type === "switch")
+    return (
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-h-6 items-center gap-1">
+          {name}
+          {back}
+        </span>
+        <Switch
+          aria-label={label}
+          checked={value as boolean}
+          disabled={disabled}
+          onCheckedChange={onChange}
+        />
+      </div>
+    );
+  if (setting.type === "vector" || setting.type === "rotator") {
+    const parts = value as [number, number, number];
+    return (
+      <div className="flex flex-col gap-1.5">
+        <span className="flex min-h-6 items-center gap-1">
+          {name}
+          {back}
+        </span>
+        <div className="grid grid-cols-3 gap-2">
+          {axes[setting.type].map((axis, i) => (
+            <label key={axis} className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs text-muted-foreground">{axis}</span>
+              <NumberInput
+                label={`${label} ${axis}`}
+                value={parts[i]}
+                disabled={disabled}
+                step={1}
+                onChange={(next) => onChange(parts.with(i, next) as typeof parts)}
+              />
+            </label>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  if (setting.type !== "number" && setting.type !== "integer") return null;
+  const number = value as number;
+  const min = setting.sliderMin ?? setting.min ?? 0;
+  const max = setting.sliderMax ?? setting.max ?? min + (own ? Math.abs(own as number) * 3 : 10);
+  const step = setting.type === "integer" ? 1 : stepFor(max - min);
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-h-6 items-center gap-1">
+          {name}
+          {back}
+        </span>
+        <span className="w-20 shrink-0">
+          <NumberInput
+            label={label}
+            value={number}
+            disabled={disabled}
+            step={step}
+            min={setting.min}
+            max={setting.max}
+            onChange={onChange}
+          />
+        </span>
+      </div>
+      <Slider
+        aria-label={label}
+        min={Math.min(min, number)}
+        max={Math.max(max, number)}
+        step={step}
+        disabled={disabled}
+        value={[number]}
+        onValueChange={(next) => onChange([next].flat()[0])}
+      />
+    </div>
+  );
+}
+
+function NumberInput({
+  label,
+  value,
+  onChange,
+  min,
+  max,
+  ...props
+}: {
+  label: string;
+  value: number;
+  disabled: boolean;
+  step: number;
+  min?: number;
+  max?: number;
+  onChange: (value: number) => void;
+}) {
+  return (
+    <Input
+      aria-label={label}
+      type="number"
+      // Typing goes through values that make no sense yet, so it counts once it is left or Enter is pressed.
+      key={value}
+      defaultValue={Math.round(value * 1000) / 1000}
+      min={min}
+      max={max}
+      onBlur={({ target }) => {
+        const next = target.valueAsNumber;
+        if (Number.isNaN(next)) target.value = String(value);
+        else onChange(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next)));
+      }}
+      onKeyDown={(event) => {
+        // The arrows of the field, not those that step to another asset.
+        event.stopPropagation();
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
+      {...props}
+    />
+  );
+}

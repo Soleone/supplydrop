@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { AnchoredDialogContent } from "@/components/variants/dialog";
 import { FilterSelect } from "@/FilterSelect";
+import { ProjectSettings } from "@/ProjectSettings";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 
@@ -37,17 +38,28 @@ export function ProjectsDialog({
 }) {
   const [path, setPath] = useState("");
   const [error, setError] = useState("");
-  const change = async (what: { add: string } | { remove: string }) => {
+  const [pending, setPending] = useState(false);
+  const change = async (what: Parameters<typeof changeProjects>[0]) => {
+    if (pending) return;
+    setPending(true);
     try {
       onChange(await changeProjects(what));
       setPath("");
       setError("");
     } catch (failed) {
       setError((failed as Error).message);
+    } finally {
+      setPending(false);
     }
   };
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) setError("");
+        onOpenChange(next);
+      }}
+    >
       <AnchoredDialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Projects</DialogTitle>
@@ -58,20 +70,36 @@ export function ProjectsDialog({
         </DialogHeader>
         <ul className="flex flex-col gap-2">
           {projects.projects.map((project) => (
-            <li key={project.name} className="flex items-center gap-2">
-              <div className="flex min-w-0 flex-1 flex-col">
-                <span className="font-medium">
-                  {project.name}
-                  <span className="font-normal text-muted-foreground">
-                    {" "}
-                    · {project.engine === null ? "file not found" : `Unreal ${project.engine}`}
+            <li key={project.name} className="flex flex-col gap-1">
+              <div className="flex items-center gap-2">
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-medium">
+                    {project.name}
+                    <span className="font-normal text-muted-foreground">
+                      {" "}
+                      · {project.engine === null ? "file not found" : `Unreal ${project.engine}`}
+                    </span>
                   </span>
-                </span>
-                <span className="text-xs break-all text-muted-foreground">{project.file}</span>
+                  <span className="text-xs break-all text-muted-foreground">{project.file}</span>
+                </div>
+                <Button
+                  variant="ghost"
+                  disabled={pending}
+                  onClick={() => void change({ remove: project.name })}
+                >
+                  Remove
+                </Button>
               </div>
-              <Button variant="ghost" onClick={() => void change({ remove: project.name })}>
-                Remove
-              </Button>
+              {project.engine !== null && (
+                <ProjectSettings
+                  key={JSON.stringify(project.settings)}
+                  project={project}
+                  disabled={pending}
+                  onSave={(settings) =>
+                    void change({ settings: { project: project.name, ...settings } })
+                  }
+                />
+              )}
             </li>
           ))}
         </ul>
@@ -87,7 +115,9 @@ export function ProjectsDialog({
             value={path}
             onChange={(event) => setPath(event.target.value)}
           />
-          <Button type="submit">Add</Button>
+          <Button type="submit" disabled={pending}>
+            Add
+          </Button>
         </form>
         {error && <p className="text-destructive">{error}</p>}
       </AnchoredDialogContent>
@@ -116,17 +146,30 @@ export function AddDialog({
     nanite?: Nanite;
     closed?: boolean;
   }>();
+  const [options, setOptions] = useState<{
+    target: FetchTarget | null;
+    meshOnly: boolean;
+    maxTex: string;
+  }>({ target: null, meshOnly: false, maxTex: "default" });
+  const meshOnly = options.target === target ? options.meshOnly : false;
+  const maxTex = options.target === target ? options.maxTex : "default";
+  const [starting, setStarting] = useState(false);
   useEffect(() => {
+    setStarting(false);
     if (!target) return;
     let current = true;
-    planFetch(target).then(
+    const req = {
+      ...(meshOnly && { meshOnly: true }),
+      ...(maxTex !== "default" && { maxTex: Number(maxTex) }),
+    };
+    planFetch({ ...target, ...req }).then(
       (found) => current && setPlan({ target, plan: found }),
       (failed: Error) => current && setPlan({ target, error: failed.message }),
     );
     return () => {
       current = false;
     };
-  }, [target]);
+  }, [target, meshOnly, maxTex]);
   const shown = plan?.target === target ? plan : undefined;
   const review = shown?.plan?.review;
   const blocked = !shown?.plan || (review ? !shown.closed : shown.plan.blockers.length > 0);
@@ -136,12 +179,23 @@ export function AddDialog({
       ? "Update in Unreal"
       : "Add to project";
   const start = async () => {
-    if (!target) return;
+    if (!target || starting) return;
+    setStarting(true);
     try {
-      await startFetch({ ...target, nanite: shown?.nanite, update: review?.token });
+      await startFetch({
+        ...target,
+        nanite: shown?.nanite,
+        update: review?.token,
+        ...(meshOnly && { meshOnly: true }),
+        ...(maxTex !== "default" && { maxTex: Number(maxTex) }),
+      });
       onStarted();
     } catch (failed) {
-      setPlan({ target, error: (failed as Error).message });
+      setPlan((prev) =>
+        prev?.target === target ? { ...prev, error: (failed as Error).message } : prev,
+      );
+    } finally {
+      setStarting(false);
     }
   };
   return (
@@ -204,22 +258,93 @@ export function AddDialog({
                 />
               </div>
             )}
-            {shown.plan.packs.map((pack) => (
-              <div key={pack.pack}>
-                <p className="font-medium">{pack.title ?? pack.pack}</p>
-                <p className="text-muted-foreground">
-                  {pack.picked.length} picked · {pack.packages.length} required packages (
-                  {size(pack.bytes)}), made for Unreal{" "}
-                  {pack.engineVersion?.replace("UE_", "") ?? "unknown"}; the project uses{" "}
-                  {shown.plan?.engine}
-                </p>
-                <p className="text-muted-foreground">
-                  {pack.downloadBytes === null
-                    ? `Fab download size unknown${pack.indexedPackBytes === null ? "" : ` · ${size(pack.indexedPackBytes)} of indexed pack files`}`
-                    : `Estimated Fab download: ${size(pack.downloadBytes)}`}
-                </p>
+            {shown.plan.packs.map((pack) => {
+              const parts = pack.breakdown
+                ? (
+                    [
+                      ["Meshes", pack.breakdown.meshes],
+                      ["Textures", pack.breakdown.textures],
+                      ["Materials", pack.breakdown.materials],
+                      ["Other", pack.breakdown.other],
+                    ] as const
+                  )
+                    .filter(([, entry]) => entry.count > 0)
+                    .map(([name, entry]) => `${name}: ${size(entry.bytes)} (${entry.count})`)
+                : [];
+              return (
+                <div key={pack.pack} className="flex flex-col gap-1">
+                  <p className="font-medium">{pack.title ?? pack.pack}</p>
+                  <p className="text-muted-foreground">
+                    {pack.picked.length} picked · {pack.packages.length} required packages (
+                    {size(pack.bytes)}), made for Unreal{" "}
+                    {pack.engineVersion?.replace("UE_", "") ?? "unknown"}; the project uses{" "}
+                    {shown.plan?.engine}
+                  </p>
+                  {parts.length > 0 && (
+                    <p className="text-xs text-muted-foreground">{parts.join(" · ")}</p>
+                  )}
+                  {pack.heavyTextures && pack.heavyTextures.count > 0 && (
+                    <p className="text-xs text-destructive">
+                      Heavy textures: {pack.heavyTextures.count} ({size(pack.heavyTextures.bytes)})
+                      over 2048px or 10 MB
+                    </p>
+                  )}
+                  {pack.largestDependencies && pack.largestDependencies.length > 0 && (
+                    <details className="text-xs text-muted-foreground">
+                      <summary className="cursor-pointer">Largest dependencies</summary>
+                      <ul className="mt-1 flex flex-col gap-0.5 pl-4">
+                        {pack.largestDependencies.map((dep) => (
+                          <li key={dep.package} className="break-all">
+                            {dep.package} · {dep.kind} · {size(dep.bytes)}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  )}
+                  <p className="text-muted-foreground">
+                    {pack.downloadBytes === null
+                      ? `Fab download size unknown${pack.indexedPackBytes === null ? "" : ` · ${size(pack.indexedPackBytes)} of indexed pack files`}`
+                      : `Estimated Fab download: ${size(pack.downloadBytes)}`}
+                  </p>
+                </div>
+              );
+            })}
+            {!review && shown.plan.packs.length > 0 && (
+              <div className="flex flex-col gap-2 text-sm">
+                <label className="flex items-center gap-2">
+                  <Checkbox
+                    checked={meshOnly}
+                    onCheckedChange={(checked) =>
+                      setOptions({ target, meshOnly: checked === true, maxTex })
+                    }
+                  />
+                  Mesh only (skip materials and textures)
+                </label>
+                {!meshOnly && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    Max texture size
+                    <FilterSelect
+                      label="Max texture size"
+                      value={maxTex}
+                      onChange={(value) => setOptions({ target, meshOnly, maxTex: value })}
+                      items={[
+                        {
+                          value: "default",
+                          label:
+                            maxTex === "default" && shown.plan.maxTex
+                              ? `Project default (${shown.plan.maxTex}px)`
+                              : "Project default",
+                        },
+                        { value: "0", label: "Original size" },
+                        { value: "1024", label: "1024px" },
+                        { value: "2048", label: "2048px" },
+                        { value: "4096", label: "4096px" },
+                      ]}
+                    />
+                  </div>
+                )}
               </div>
-            ))}
+            )}
             {!review && shown.plan.blockers.length > 0 && (
               <ul className="list-disc pl-5 text-destructive">
                 {shown.plan.blockers.map((blocker) => (
@@ -257,8 +382,8 @@ export function AddDialog({
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={blocked || !canApply} onClick={() => void start()}>
-            {action}
+          <Button disabled={blocked || !canApply || starting} onClick={() => void start()}>
+            {starting ? "Starting…" : action}
           </Button>
         </DialogFooter>
       </AnchoredDialogContent>

@@ -4,20 +4,20 @@ import bpy, sys, numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import pluck
-from body import load, save, without_scraps
+from body import Reject, load, save, without_scraps
 from fit import surface_points, legs
 from gate import fused, problem
 # Meters. Distances in the later steps assume about this size; bake.py gives the creature its own back.
 LENGTH = 1.5
 src, out, *wings = sys.argv[sys.argv.index('--') + 1:]
-body, v, f = without_scraps(load(src)[0])
-if wings:
-    # they come back when the rest can walk
-    try:
+try:
+    body, v, f = without_scraps(load(src)[0])
+    if wings:
+        # they come back when the rest can walk
         v, f = pluck.off(body, v, f)
-    except pluck.Reject as reason:
-        (Path(out) / 'reject.txt').write_text(str(reason))
-        sys.exit()
+except Reject as reason:
+    (Path(out) / 'reject.txt').write_text(str(reason))
+    sys.exit()
 as_loaded = v.copy()
 p = surface_points(v, f)
 xy = p[:, :2] - p[:, :2].mean(0)

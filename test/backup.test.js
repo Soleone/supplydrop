@@ -93,6 +93,17 @@ test('backup dry-run writes nothing, incremental skips unchanged files, and veri
     assert.equal(broken.ok, false);
     assert.ok(broken.mismatches.some(msg => msg.includes('generated')));
 
+    // Deleting a source file and running an incremental backup prunes the stale copy so verifyBackup passes.
+    rmSync(join(data, 'generated/MyPack/chair_1.glb'));
+    runBackup(db, dbPath, {}, { tier: 'with-masters', target, configPath, reserveBytes: 0 });
+    assert.equal(verifyBackup(target).ok, true);
+
+    // Corrupt manifest returns ok: false rather than throwing SyntaxError.
+    writeFileSync(join(target, 'manifest.json'), '{not-json');
+    const corrupt = verifyBackup(target);
+    assert.equal(corrupt.ok, false);
+    assert.ok(corrupt.mismatches.some(msg => msg.includes('manifest.json')));
+
     // Refuse backing up inside the data directory itself.
     assert.throws(() => runBackup(db, dbPath, {}, { target: join(data, 'nested-backup'), configPath }), /outside/);
   } finally {

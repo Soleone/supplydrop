@@ -6,6 +6,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { loadMannequin } from "@/api";
 import { onTheSpot } from "@/viewers/fit-clip";
 import { Fit, Studio } from "@/viewers/ModelView";
+import { WebGLContextGuard } from "@/viewers/ViewerErrorBoundary";
 
 const material = new MeshStandardMaterial({ color: "#9a9a9a", roughness: 0.6 });
 
@@ -13,28 +14,37 @@ const material = new MeshStandardMaterial({ color: "#9a9a9a", roughness: 0.6 });
 export default function MotionView({ url }: { url: string }) {
   const manny = use(loadMannequin());
   const container = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
   useEffect(() => {
     const element = container.current;
     if (!element) return;
-    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting));
+    const observer = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), {
+      rootMargin: "100px",
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
   return (
-    <div ref={container} className="size-full">
-      <Canvas
-        dpr={1}
-        frameloop={visible ? "always" : "demand"}
-        camera={{ fov: 35 }}
-        resize={{ offsetSize: true }}
-      >
-        <Suspense fallback={null}>
-          {manny && <Performer manny={manny} url={url} still={!visible} />}
-        </Suspense>
-        <Studio resolution={64} />
-        <OrbitControls makeDefault />
-      </Canvas>
+    <div ref={container} className="relative size-full">
+      {visible && (
+        <Canvas dpr={1} frameloop="always" camera={{ fov: 35 }} resize={{ offsetSize: true }}>
+          <WebGLContextGuard onLost={setContextLost} />
+          <Suspense fallback={null}>
+            {manny && <Performer manny={manny} url={url} still={false} />}
+          </Suspense>
+          <Studio resolution={64} />
+          <OrbitControls makeDefault />
+        </Canvas>
+      )}
+      {contextLost && (
+        <div
+          role="status"
+          className="absolute inset-0 flex items-center justify-center bg-muted/90 p-4 text-center text-xs text-muted-foreground"
+        >
+          3D view paused while GPU resets…
+        </div>
+      )}
     </div>
   );
 }

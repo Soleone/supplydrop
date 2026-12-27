@@ -1,13 +1,13 @@
-"""Installs one model in its folder of MESH_MODELS: python3 install.py trellis2|flux2|flux3|hidream|pixal3d|kimodo|stable-audio <GB on disk>
+"""Installs one model in its folder of MESH_MODELS: python3 install.py blender|trellis2|flux2|flux3|hidream|pixal3d|kimodo|stable-audio <GB on disk>
 Windows needs nothing beforehand but uv; what TRELLIS.2, Pixal3D and Kimodo would compile comes ready-made (see
 windows/README.md), or from SUPPLYDROP_WHEELS, a folder with builds of your own. On Linux mesh/setup.sh installs
 TRELLIS.2, motion/README.md and audio/README.md say how to get Kimodo and Stable Audio, and Pixal3D compiles.
 Prints "step: ..." lines, and ends with everything it started when stdin closes. Run it again to go on where it stopped:
 until it has finished, the folder holds .installing. The versions are the ones each model was tried with."""
-import hashlib, os, shutil, subprocess, sys, tempfile, urllib.request, zipfile
+import hashlib, os, shutil, subprocess, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 
-from model_files import FILES, MODELS, folder, home, is_link, place, progress, size, step
+from model_files import FILES, MODELS, folder, home, is_link, place, progress, rough_encoder, size, step
 from processes import WINDOWS, python_of, stop_with_stdin
 
 TRELLIS = MODELS / "trellis2/env"
@@ -40,8 +40,8 @@ def run(*cmd, **env):
 
 def venv(python):
     step("Setting up Python")
-    if not PY.exists():
-        run(UV, "venv", "--python", python, ENV)
+    if not (PY.exists() and (ENV / "pyvenv.cfg").exists()):
+        run(UV, "venv", "--clear", "--python", python, ENV)
 
 
 def pip(*packages, python=PY, **env):
@@ -74,7 +74,15 @@ def unpack(url, target, sha256=None):
         archive.unlink()
         if target.exists():
             target.rmdir()
-        next(Path(work).iterdir()).rename(target)
+        extracted = next(Path(work).iterdir())
+        for attempt in range(5):
+            try:
+                extracted.rename(target)
+                break
+            except PermissionError:
+                if attempt == 4:
+                    raise
+                time.sleep(0.5 * (attempt + 1))
 
 
 def installed():
@@ -115,15 +123,26 @@ def flux3():
 
 def blender():
     """What every mesh needs after its model. Not in the folder of TRELLIS.2, because all of them use it."""
-    if (MODELS / "blender").exists():
+    there = MODELS / "blender"
+    if there.exists() and not (there / ".installing").exists():
         return
+    if not WINDOWS:
+        sys.exit("mesh/README.md says how to install this one")
     step("Downloading Blender")
     parts = HOME / "blender"
     unpack(BLENDER[0], parts, BLENDER[1])
     python = next(parts.glob("*/python/bin/python.exe"))
     run(python, "-m", "pip", "install", "xatlas")
     wheels("coacd", python=python)
-    parts.rename(MODELS / "blender")
+    if name != "blender":
+        if there.exists():
+            shutil.rmtree(there)
+        parts.rename(there)
+        return
+    # Its folder is there already, with the mark that says it isn't done.
+    for part in parts.iterdir():
+        part.rename(HOME / part.name)
+    parts.rmdir()
 
 
 def trellis2():
@@ -145,6 +164,7 @@ def trellis2():
     hub = {"HF_HOME": str(HOME / "hf")}
     download("microsoft/TRELLIS.2-4B", **hub)
     download("microsoft/TRELLIS-image-large", "--include", "ckpts/ss_dec_conv3d_16l8_fp16*", **hub)
+    rough_encoder()
     download("ZhengPeng7/BiRefNet", **hub)
     # The same files as Meta's own page, which needs an account. TRELLIS.2 asks for them under Meta's name.
     dino = HOME / "hf/hub/models--facebook--dinov3-vitl16-pretrain-lvd1689m"
@@ -174,7 +194,7 @@ def pixal3d():
         sys.exit("Install TRELLIS.2 first: this one uses its parts")
     venv(python_of(TRELLIS))
     packages, borrowed = (next(env.glob("[Ll]ib/**/site-packages")) for env in (ENV, TRELLIS))
-    (packages / "zz_trellis.pth").write_text(f"{borrowed}\n")
+    (packages / "zz_trellis.pth").write_text(f"{borrowed}\n", encoding="utf-8")
     pip("--no-deps", "https://github.com/LDYang694/Storages/releases/download/20260430/utils3d-0.0.2-py3-none-any.whl",
         "moge @ https://github.com/microsoft/MoGe/archive/7ff472ddecc2f05fa2efc5396337b3e0de5f7247.zip", "setuptools", "wheel", "packaging", "ninja", "cmake")
     if WINDOWS:
@@ -214,7 +234,8 @@ def stable_audio():
 stop_with_stdin()
 marker = HOME / ".installing"
 if HOME.exists() and not marker.exists():
-    sys.exit(f"{HOME} already exists")
+    # TRELLIS.2 may have brought Blender along.
+    sys.exit(None if name == "blender" else f"{HOME} already exists")
 HOME.mkdir(exist_ok=True)
 marker.touch()
 place(name)
@@ -223,7 +244,7 @@ free = shutil.disk_usage(folder()).free / 1e9
 if free < missing + 5:
     sys.exit(f"Not enough space: it needs {missing:.0f} GB more in {folder()}, and {free:.0f} GB are free")
 try:
-    {"trellis2": trellis2, "flux2": flux2, "flux3": flux3, "hidream": hidream, "pixal3d": pixal3d, "kimodo": kimodo, "stable-audio": stable_audio}[name]()
+    {"blender": blender, "trellis2": trellis2, "flux2": flux2, "flux3": flux3, "hidream": hidream, "pixal3d": pixal3d, "kimodo": kimodo, "stable-audio": stable_audio}[name]()
 except subprocess.CalledProcessError as error:
     sys.exit(error.returncode)  # the command has already said why
 marker.unlink()

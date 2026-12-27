@@ -83,7 +83,11 @@ export function generationJobs(db, previews, packs, { generatePython, meshModels
   const list = () => ({ jobs: [...recent.values()].reverse().filter(job => !drafts.get(job.id)?.discarded), setup: setup() });
   const frame = (event, data) => `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
   const broadcast = (event, data) => {
-    for (const page of pages) if (!page.write(frame(event, data))) page.destroy();
+    const message = frame(event, data);
+    for (const page of pages) {
+      if (page.destroyed || page.writableEnded) { pages.delete(page); continue; }
+      try { page.write(message); } catch { pages.delete(page); }
+    }
   };
   const publish = job => broadcast('job', job);
   const unload = () => {

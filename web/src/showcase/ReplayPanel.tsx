@@ -40,9 +40,11 @@ export function ReplayPanel({
         <div className="flex flex-col gap-4 rounded-xl border bg-card p-4">
           {take.review && <CheckResult review={take.review} />}
           {step === "finish" ? (
-            <Button size="lg" onClick={() => onOpen(saved)}>
-              Open in Browse
-            </Button>
+            saved && (
+              <Button size="lg" onClick={() => onOpen(saved)}>
+                Open in Browse
+              </Button>
+            )
           ) : other ? (
             <>
               <p className="text-sm text-muted-foreground">

@@ -2,7 +2,7 @@
 Each is at MESH_MODELS/<model>/<name>, itself or as a link into the chosen folder, which MESH_MODELS/downloads links to.
 Python environments stay in MESH_MODELS, because they only work where they were made. show prints JSON. move prints
 "step: ..." lines and ends when stdin closes; every model works all along, and running it again goes on from there."""
-import json, os, re, shutil, subprocess, sys, threading
+import hashlib, json, os, re, shutil, subprocess, sys, threading, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -10,7 +10,7 @@ from pathlib import Path
 from processes import WINDOWS, stop_with_stdin
 
 MODELS = Path(os.environ["MESH_MODELS"]).resolve()
-FILES = {"trellis2": ["hf"], "flux2": ["hf"], "flux3": ["model"], "hidream": ["model", "code"], "pixal3d": ["model", "hf", "torch", "code"], "kimodo": ["hf"], "stable-audio": ["hf"]}
+FILES = {"blender": [], "trellis2": ["hf"], "flux2": ["hf"], "flux3": ["model"], "hidream": ["model", "code"], "pixal3d": ["model", "hf", "torch", "code"], "kimodo": ["hf"], "stable-audio": ["hf"]}
 CHOSEN = MODELS / "downloads"
 # Held while a model's files change places, so that stopping waits until it is whole again.
 swapping = threading.Lock()
@@ -28,6 +28,22 @@ def step(text):
     print(f"step: {text}", flush=True)
 
 
+def rough_encoder():
+    """What encoding.py needs beside TRELLIS.2's own files, from the TRELLIS before it."""
+    folder = MODELS / "trellis2"
+    for name, sha256 in (("rough_encoder.json", None), ("rough_encoder.safetensors", "107874eeaa0feb82f51b19db5da7db534fb7e7f19e5a122b9ff1bc2e258bfc6d")):
+        if (folder / name).exists():
+            continue
+        step("Downloading 119 MB to encode meshes with")
+        part = folder / f"{name}.part"
+        url = "https://huggingface.co/microsoft/TRELLIS-image-large/resolve/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/ss_enc_conv3d_16l8_fp16."
+        with urllib.request.urlopen(url + name.rsplit(".", 1)[1], timeout=60) as response, open(part, "wb") as file:
+            shutil.copyfileobj(response, file)
+        if sha256 and hashlib.sha256(part.read_bytes()).hexdigest() != sha256:
+            raise ValueError("The download of TRELLIS.2's encoder is not the file it should be. Try again")
+        part.replace(folder / name)
+
+
 @contextmanager
 def progress(text):
     """Shows text() every few seconds meanwhile."""
@@ -37,8 +53,8 @@ def progress(text):
         while not done.wait(3):
             try:
                 step(text())
-            except FileNotFoundError:
-                pass  # a partial file was just finished and renamed
+            except OSError:
+                pass  # a partial file was just finished, locked, or renamed
 
     threading.Thread(target=watch, daemon=True).start()
     try:
@@ -51,12 +67,26 @@ def folder():
     return CHOSEN.resolve() if is_link(CHOSEN) else MODELS
 
 
+def _clear_readonly(func, path, _exc):
+    import stat
+    os.chmod(path, stat.S_IWRITE)
+    func(path)
+
+
+def rmtree(path):
+    shutil.rmtree(path, onexc=_clear_readonly)
+
+
 def size(path):
     # scandir asks once per file. A Windows drive is slow to answer, so several folders are read at once.
     def read(folder):
         with os.scandir(folder) as entries:
-            entries = [entry for entry in entries if not entry.is_symlink()]
-        return [entry.path for entry in entries if entry.is_dir()], sum(entry.stat().st_size for entry in entries if entry.is_file())
+            entries = [entry for entry in entries
+                       if not entry.is_symlink() and not (WINDOWS and entry.is_junction())]
+        return (
+            [entry.path for entry in entries if entry.is_dir(follow_symlinks=False)],
+            sum(entry.stat(follow_symlinks=False).st_size for entry in entries if entry.is_file(follow_symlinks=False)),
+        )
 
     total, folders = 0, [path.resolve()]
     with ThreadPoolExecutor(16) as pool:
@@ -116,7 +146,13 @@ def copy(source, target):
         elif entry.is_dir():
             copy(entry.path, to)
         elif not to.exists() or to.stat().st_size != entry.stat().st_size:
-            shutil.copyfile(entry.path, to)
+            part = to.with_name(f".{to.name}.{os.getpid()}.part")
+            try:
+                shutil.copyfile(entry.path, part)
+                os.replace(part, to)
+            except Exception:
+                part.unlink(missing_ok=True)
+                raise
 
 
 def resolve_target(to):
@@ -177,7 +213,7 @@ def move(to):
             if target != path:
                 link(path, target)
             if part:
-                shutil.rmtree(source)
+                rmtree(source)
 
 
 def link_folder(to):
@@ -264,6 +300,8 @@ def uninstall_model(model, include_weights=False):
     if model == "trellis2" and (home("pixal3d") / "env").exists() and not (home("pixal3d") / ".installing").exists():
         sys.exit("Uninstall Pixal3D first: it uses TRELLIS.2's Python environment")
     local_home = home(model)
+    if model == "blender" and (not WINDOWS or (home("trellis2") / "env").exists()):
+        sys.exit("Uninstall TRELLIS.2 first: it uses Blender" if WINDOWS else "Blender was put there by hand, so remove it by hand")
     if not local_home.exists() and not is_link(local_home):
         sys.exit(f"{model} is not installed")
     freed = 0
@@ -276,7 +314,7 @@ def uninstall_model(model, include_weights=False):
             part.unlink()
             if target.exists() and (include_weights or not shared):
                 freed += size(target)
-                shutil.rmtree(target, ignore_errors=False)
+                rmtree(target)
                 # Clean up now-empty parent folder in downloads if nothing else sits beside it.
                 if target.parent != folder() and target.parent.exists() and not any(target.parent.iterdir()):
                     target.parent.rmdir()

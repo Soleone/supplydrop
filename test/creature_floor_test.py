@@ -70,6 +70,21 @@ with TemporaryDirectory() as tmp:
                 assert after.get(key) == before.get(key)
             for key in ('lowest_mm', 'slip_mm', 'metres_per_second'):
                 assert after['working'][key] == before[key]
+        # The FBX is in centimeters down to its bones and keys, so that Unreal needs no scaled bone. Same size and motion as before.
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        bpy.ops.import_scene.fbx(filepath=str(folder / 'rigged.fbx'), automatic_bone_orientation=False)
+        rig = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
+        skin = next(o for o in bpy.data.objects if o.type == 'MESH')
+        assert np.allclose(rig.matrix_world.to_scale(), .01)
+        assert np.allclose(np.ptp([skin.matrix_world @ v.co for v in skin.data.vertices], 0), [scale, 0, scale], atol=1e-4)
+        rig.animation_data.action = next(a for a in bpy.data.actions if 'Walk' in a.name)
+        rig.animation_data.action_slot = rig.animation_data.action.slots[0]
+        first = int(rig.animation_data.action.frame_range[0])
+        places = []
+        for frame in (first, first + 1):
+            bpy.context.scene.frame_set(frame)
+            places.append(np.array(rig.matrix_world @ rig.pose.bones['Root'].matrix.translation))
+        assert np.allclose(places[1] - places[0], np.array([.003, 0, -.01234]) * scale, atol=1e-5), places
         assert output['clips']['Idle']['slip_kind'] == 'stance_drift'
         assert output['clips']['Walk']['slip_kind'] == 'target_miss'
 

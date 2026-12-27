@@ -184,8 +184,14 @@ export async function shownScan(db, project) {
   catch { return; }
   const cached = diskScans.get(file);
   if (cached && cached.mtimeMs === info.mtimeMs && cached.size === info.size) return cached.scan;
-  const text = await readFile(file, 'utf8');
-  const { ids, uncataloged, groups } = JSON.parse(text);
+  let text;
+  let parsed;
+  try {
+    text = await readFile(file, 'utf8');
+    parsed = JSON.parse(text);
+  } catch { return; }
+  const { ids, uncataloged, groups } = parsed;
+  if (!Array.isArray(ids) || !Array.isArray(groups)) return;
   const scan = { ids: new Set(ids), uncataloged, groups: groups.map(group => ({ ...group, ids: new Set(group.ids) })),
     revision: createHash('sha1').update(text).digest('hex') };
   diskScans.set(file, { mtimeMs: info.mtimeMs, size: info.size, scan });

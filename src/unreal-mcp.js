@@ -31,8 +31,10 @@ export async function connectPython(url, { name, file, pid }, label) {
     if (response.status < 200 || response.status > 299) throw new Error(`${label} MCP HTTP ${response.status}`);
     if (notifications) return;
     session ??= response.headers['mcp-session-id'];
-    const body = JSON.parse(response.text);
-    if (body.error || body.result?.isError) throw new Error(body.error?.message ?? body.result.content[0].text);
+    let body;
+    try { body = JSON.parse(response.text); }
+    catch { throw new Error(`${label} MCP returned invalid JSON`); }
+    if (body.error || body.result?.isError) throw new Error(body.error?.message ?? body.result?.content?.[0]?.text ?? `${label} MCP error`);
     return body.result;
   }
   const identity = await request('initialize', { protocolVersion: '2025-11-25', capabilities: {},
@@ -44,7 +46,11 @@ export async function connectPython(url, { name, file, pid }, label) {
   await request('notifications/initialized', {});
   async function call(tool_name, args = {}, timeout) {
     const result = await request('tools/call', { name: 'call_tool', arguments: { toolset_name: pythonToolset, tool_name, arguments: args } }, timeout);
-    const data = JSON.parse(result.content[0].text);
+    const text = result?.content?.[0]?.text;
+    if (typeof text !== 'string') throw new Error(`${label} MCP returned no tool content`);
+    let data;
+    try { data = JSON.parse(text); }
+    catch { throw new Error(`${label} Python returned invalid JSON: ${text.slice(0, 500)}`); }
     if (!Object.hasOwn(data, 'returnValue')) throw new Error(`${label} Python failed: ${JSON.stringify(data).slice(0, 500)}`);
     return data.returnValue;
   }

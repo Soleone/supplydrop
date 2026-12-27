@@ -10,7 +10,8 @@ import { createGzip, gzip as gzipCb } from 'node:zlib';
 import { addList, addPicks, assetAt, changeTags, characters, coverage, describeFacts, embedAssets, fitting, kinds, links, mannequin, motionSets, packs, pickLists, picks, resolveAssetPaths, scene, saveMotionSet, search,
   setClipCategory, setLabels, setPick, similar, similarClips, tagCounts, usedLabels, workRevision } from './catalog.js';
 import { addFolder, folders, removeFolder } from './folders.js';
-import { addProject, fetchChoices, findProject, planFetch, planPackDownload, projects, removeProject, setInProject } from './fetch.js';
+import { addProject, fetchChoices, findProject, planFetch, planPackDownload, projects, removeProject, setInProject, setProjectSettings } from './fetch.js';
+import { noteStore, takeInteractives } from './interactives.js';
 import { groupsOfAsset, projectAssets, projectLabels, scanProject, shownScan } from './project-assets.js';
 import { planRemoval, removeAssets, restoreRemoval } from './project-removal.js';
 import { fetchJobs } from './fetch-jobs.js';
@@ -25,7 +26,7 @@ import { importJob } from './importing.js';
 import { downloadedPackIds, openPackFolder, packInventory, packPreferences, removeKeptCopy, setPackPreference } from './pack-management.js';
 import { editorLock } from './queue.js';
 import { pruneRetainedPacks } from './retained-packs.js';
-import { changeConfig, configFile, readConfig } from './settings.js';
+import { changeConfig, configFile, previewConfig, readConfig } from './settings.js';
 import { agentModels } from './agent-models.js';
 import { chosenLlms, visionsOf } from './labelers.js';
 import { appVersion, computer, editedSettings, pickFolder, showFolder, shownSettings, signInToHuggingFace, storageOf } from './setup.js';
@@ -81,9 +82,11 @@ async function sendFile(res, file, type, caching) {
   if (range) {
     const match = /^bytes=(\d*)-(\d*)$/.exec(range);
     if (match && (match[1] || match[2])) {
-      const start = match[1] ? Number(match[1]) : Math.max(0, info.size - Number(match[2]));
-      const end = match[2] ? Math.min(Number(match[2]), info.size - 1) : info.size - 1;
-      if (start > end || start >= info.size) {
+      const suffix = !match[1];
+      const suffixLen = suffix ? Number(match[2]) : 0;
+      const start = suffix ? Math.max(0, info.size - suffixLen) : Number(match[1]);
+      const end = !suffix && match[2] ? Math.min(Number(match[2]), info.size - 1) : info.size - 1;
+      if ((suffix && suffixLen === 0) || start > end || start >= info.size) {
         res.writeHead(416, { 'Content-Range': `bytes */${info.size}` });
         res.end();
         return;
@@ -103,15 +106,19 @@ async function sendFile(res, file, type, caching) {
   pipeline(createReadStream(file), res, () => {});
 }
 
-async function readJson(req, limit = Infinity) {
+async function readJson(req, limit = 2 * 1024 * 1024) {
   const chunks = [];
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > limit) throw new Error('Mesh request too large; choose a PNG up to 16 MiB');
+    if (size > limit) throw new Error(limit > 2 * 1024 * 1024 ? 'Mesh request too large; choose a PNG up to 16 MiB' : 'Request body too large');
     chunks.push(chunk);
   }
-  return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  let parsed;
+  try { parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
+  catch { throw new Error('Invalid JSON body'); }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Expected a JSON object');
+  return parsed;
 }
 
 // The page only reaches projects somebody listed.
@@ -121,7 +128,11 @@ function listedProject(db, name) {
 
 function fetchPlan(db, previewDir, input) {
   const target = listedProject(db, input.project);
-  return planFetch(db, fetchChoices(db, input, previewDir), target, input.nanite, input.update, { keepExisting: input.set !== undefined });
+  return planFetch(db, fetchChoices(db, input, previewDir), target, input.nanite, input.update, {
+    keepExisting: input.set !== undefined,
+    meshOnly: Boolean(input.meshOnly),
+    maxTex: input.maxTex,
+  });
 }
 
 const scanSummary = ({ revision, ids, uncataloged, groups }) => ({ revision, assets: ids.size, uncataloged,
@@ -135,7 +146,8 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
   // Any website can send requests to localhost. A foreign Host means DNS rebinding, and requiring JSON makes the
   // browser ask before a cross-site POST, which this server never allows.
   if (!/^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host ?? '')) return sendJson(res, 403, { error: 'Forbidden host' });
-  if (req.method === 'POST' && req.headers['content-type'] !== 'application/json') return sendJson(res, 415, { error: 'Send JSON' });
+  const contentType = req.headers['content-type']?.split(';')[0].trim().toLowerCase();
+  if (req.method === 'POST' && contentType !== 'application/json') return sendJson(res, 415, { error: 'Send JSON' });
   if (agent && url.pathname.startsWith('/api/agent/')) return (await agent()).handle('/api/agent/', req, res);
   const preview = url.pathname.match(/^\/previews\/([0-9a-f]{64})(\.png|\.jpe?g|\.webp|\.glb|\.ogg)$/);
   const asset = url.pathname === '/' ? 'index.html' : url.pathname.match(/^\/((?:assets\/)?[\w.-]+)$/)?.[1];
@@ -152,20 +164,25 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
   }
   if (req.method === 'GET' && url.pathname === '/api/events') {
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+    res.on('error', () => {});
     const channel = prefix => ({
       writeHead() {},
       write(chunk) {
+        if (res.destroyed || res.writableEnded) return false;
         if (chunk.startsWith(':')) return true;
         return res.write(chunk.replace(/^event: /m, `event: ${prefix}:`));
       },
       destroy() { res.destroy(); },
-      end() {},
+      end() { if (!res.destroyed && !res.writableEnded) res.end(); },
       on: (...args) => res.on(...args),
     });
     adds.follow(channel('fetch'));
     importing?.follow(channel('import'));
     generation?.follow(channel('sound'));
-    const heartbeat = setInterval(() => { if (!res.write(': heartbeat\n\n')) res.destroy(); }, 20_000).unref();
+    const heartbeat = setInterval(() => {
+      if (res.destroyed || res.writableEnded) return;
+      res.write(': heartbeat\n\n');
+    }, 20_000).unref();
     res.on('close', () => clearInterval(heartbeat));
     return;
   }
@@ -323,11 +340,23 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
   if (url.pathname === '/api/projects') {
     const change = req.method === 'POST' ? await readJson(req) : {};
     const listed = change.add ? addProject(db, change.add) : change.remove ? removeProject(db, change.remove)
-      : change.brief ? briefs.saveProject(change.brief) : projects(db);
+      : change.settings ? setProjectSettings(db, change.settings)
+      : change.brief && briefs ? briefs.saveProject(change.brief) : projects(db);
     return sendJson(res, 200, { projects: listed, canApply: Boolean(fetching) });
   }
+  if (url.pathname === '/api/notes') {
+    const notes = noteStore(db);
+    if (req.method === 'POST') {
+      const { done, ...note } = await readJson(req, 8 * 1024 * 1024);
+      if (done) notes.done(done);
+      else notes.add(note);
+    }
+    return sendJson(res, 200, { notes: notes.list() });
+  }
   if (req.method === 'POST' && url.pathname === '/api/projects/scan') {
-    return sendJson(res, 200, scanSummary(await scanProject(db, listedProject(db, (await readJson(req)).project))));
+    const project = listedProject(db, (await readJson(req)).project);
+    await takeInteractives(db, previewDir, project);
+    return sendJson(res, 200, scanSummary(await scanProject(db, project)));
   }
   if (req.method === 'GET' && url.pathname === '/api/projects/scan') {
     const found = await shownScan(db, listedProject(db, url.searchParams.get('project')));
@@ -462,13 +491,15 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
     if (!file) return sendJson(res, 404, { error: 'That asset has no reference picture' });
     return sendFile(res, file, 'image/png', forever);
   }
+  const draftLook = url.pathname.match(/^\/api\/drafts\/([\w-]+)\/look$/);
+  if (meshes && req.method === 'GET' && draftLook) return sendFile(res, meshes.draftLookFile(draftLook[1]), 'image/jpeg', 'no-store');
   const draftHead = url.pathname.match(/^\/api\/drafts\/([\w-]+)\/([\w-]+)\/heads\/(picture|\d+)$/);
   if (meshes && req.method === 'GET' && draftHead) {
     const file = meshes.draftHeadFile(...draftHead.slice(1));
     if (!file) return sendJson(res, 404, { error: 'That head no longer exists' });
     return sendFile(res, file, 'image/png', forever);
   }
-  const draftFile = url.pathname.match(/^\/api\/drafts\/([\w-]+)\/([\w-]+)\/(picture|scene|back)$/);
+  const draftFile = url.pathname.match(/^\/api\/drafts\/([\w-]+)\/([\w-]+)\/(picture|scene|back|side)$/);
   if (meshes && req.method === 'GET' && draftFile) {
     const file = meshes.draftFile(...draftFile.slice(1));
     if (!file) return sendJson(res, 404, { error: 'That take no longer exists' });
@@ -521,31 +552,34 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
     const job = adds.enqueue(target, () => fetchPlan(db, previewDir, target));
     return job ? sendJson(res, 200, { job }) : sendJson(res, 429, { error: 'The fetch queue is full' });
   }
-  if (req.method === 'GET' && url.pathname === '/api/import') return sendJson(res, 200, await importing.overview());
-  if (req.method === 'GET' && url.pathname === '/api/import/failures') return sendJson(res, 200, { failures: importing.failures(url.searchParams.get('pack') ?? '') });
-  if (req.method === 'GET' && url.pathname === '/api/import/events') return importing.follow(res);
-  if (req.method === 'POST' && url.pathname === '/api/import/start') {
-    const { stage, list, packs } = await readJson(req);
+  if (importing && req.method === 'GET' && url.pathname === '/api/import') return sendJson(res, 200, await importing.overview());
+  if (importing && req.method === 'GET' && url.pathname === '/api/import/failures') return sendJson(res, 200, { failures: importing.failures(url.searchParams.get('pack') ?? '') });
+  if (importing && req.method === 'GET' && url.pathname === '/api/import/events') return importing.follow(res);
+  if (importing && req.method === 'POST' && url.pathname === '/api/import/start') {
+    const { stage, list, packs, regenerate } = await readJson(req);
     if (packs !== undefined && !(Array.isArray(packs) && packs.length)) throw new Error('Choose at least one pack');
+    if (regenerate !== undefined && !(regenerate.assets?.length && regenerate.steps?.length && regenerate.steps.every(step => ['render', 'label', 'listen'].includes(step)))) {
+      throw new Error('Choose at least one asset and what to regenerate');
+    }
     if (generation?.busy()) throw new Error('Wait for the sound model to load or stop generation before starting an import');
     if (meshes?.busy()) throw new Error('Wait for mesh generation to finish before starting an import');
     await generation?.unload();
     await meshes?.unload();
     if (generation?.busy()) throw new Error('Wait for the sound model to load or stop generation before starting an import');
     sounds?.registerExisting();
-    return sendJson(res, 200, { job: importing.start({ stage, list, packs }) });
+    return sendJson(res, 200, { job: importing.start({ stage, list, packs, regenerate }) });
   }
-  if (req.method === 'POST' && url.pathname === '/api/import/stop') {
+  if (importing && req.method === 'POST' && url.pathname === '/api/import/stop') {
     await importing.stop();
     return sendJson(res, 200, { stopped: true });
   }
-  if (req.method === 'GET' && url.pathname === '/api/import/queue') return sendJson(res, 200, await importing.queue());
-  if (req.method === 'POST' && url.pathname === '/api/import/pack') {
+  if (importing && req.method === 'GET' && url.pathname === '/api/import/queue') return sendJson(res, 200, await importing.queue());
+  if (importing && req.method === 'POST' && url.pathname === '/api/import/pack') {
     const { action, pack, index } = await readJson(req);
     importing.pack(action, String(pack), index);
     return sendJson(res, 200, { changed: true });
   }
-  if (req.method === 'POST' && url.pathname === '/api/import/redo') {
+  if (importing && req.method === 'POST' && url.pathname === '/api/import/redo') {
     const { step, pack } = await readJson(req);
     return sendJson(res, 200, { redone: importing.redo(step, pack || null) });
   }
@@ -553,6 +587,7 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
     let reopens = false;
     if (req.method === 'POST') {
       const changes = editedSettings(await readJson(req));
+      previewConfig(configFile(), changes);
       const { meshModels, vision, llms, ...others } = changes;
       if (meshModels !== undefined) await setup.useModels(meshModels);
       const config = changeConfig(configFile(), changes);
@@ -603,6 +638,7 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
   if (setup && req.method === 'POST' && url.pathname === '/api/storage/backup') {
     const { targetDir, tier = 'with-masters', dryRun = false, verify = false } = await readJson(req);
     if (verify) return sendJson(res, 200, verifyBackup(targetDir));
+    if (!dryRun && setup.busy()) throw new Error('Wait until imports, fetches and generation finish before backing up');
     return sendJson(res, 200, runBackup(db, setup.places.catalog, setup.config(), { tier, target: targetDir, dryRun }));
   }
   if (setup && req.method === 'POST' && url.pathname === '/api/storage/archive') {
@@ -692,27 +728,39 @@ export function serve(db, previewDir, port, embedder, fetching, importing, sound
   const server = createServer((req, res) => {
     if (embedder && sounds && req.url.startsWith('/api/search')) void embedGenerated();
     return route(db, previewDir, embedder, fetching, adds, imports, selection, sounds, generation, meshes, agent, setup, req, res)
-    .catch(error => { if (!res.destroyed) sendJson(res, 400, { error: error.message }); });
+    .catch(error => {
+      if (res.destroyed || res.headersSent) {
+        if (!res.destroyed) res.destroy();
+        return;
+      }
+      sendJson(res, 400, { error: error?.message ?? 'Internal error' }).catch(() => {
+        if (!res.destroyed) res.destroy();
+      });
+    });
   });
   return new Promise((done, fail) => {
     server.once('error', fail).listen(port, '127.0.0.1', async () => {
-      if (process.env.SUPPLYDROP_PROFILE_IMPORT === '1') profileServer(server);
-      meshes?.resume();
-      if (fetching) {
-        const prune = async (background = false) => {
-          try {
-            const lock = editorLock(fetching.catalog, { skipBusy: true });
-            if (!lock) return;
-            try { await pruneRetainedPacks(db, fetching.scratch, { background }); }
-            finally { lock.close(); }
-          } catch (error) { console.error(`supplydrop: could not clean the fetch cache: ${error.message}`); }
-        };
-        await prune(true);
-        const timer = setInterval(() => void prune(), 15 * 60_000).unref();
-        server.once('close', () => clearInterval(timer));
+      try {
+        if (process.env.SUPPLYDROP_PROFILE_IMPORT === '1') profileServer(server);
+        meshes?.resume();
+        if (fetching) {
+          const prune = async (background = false) => {
+            try {
+              const lock = editorLock(fetching.catalog, { skipBusy: true });
+              if (!lock) return;
+              try { await pruneRetainedPacks(db, fetching.scratch, { background }); }
+              finally { lock.close(); }
+            } catch (error) { console.error(`supplydrop: could not clean the fetch cache: ${error.message}`); }
+          };
+          await Promise.race([prune(true), new Promise(resolve => setTimeout(resolve, 5_000).unref())]);
+          const timer = setInterval(() => void prune(), 15 * 60_000).unref();
+          server.once('close', () => clearInterval(timer));
+        }
+        done(Object.assign(server, { imports, busy, stopFetch: adds.shutdown, // Together, since they wait in the same line.
+          stopGeneration: () => Promise.all([meshes?.shutdown(), generation?.shutdown()]), stopInstalling: () => meshes?.stopInstalling(), stopAgent: () => agentInstance?.stop() }));
+      } catch (error) {
+        fail(error);
       }
-      done(Object.assign(server, { imports, busy, stopFetch: adds.shutdown, // Together, since they wait in the same line.
-        stopGeneration: () => Promise.all([meshes?.shutdown(), generation?.shutdown()]), stopInstalling: () => meshes?.stopInstalling(), stopAgent: () => agentInstance?.stop() }));
     });
   });
 }

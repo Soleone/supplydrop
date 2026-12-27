@@ -62,9 +62,33 @@ with tempfile.TemporaryDirectory() as folder:
     points, faces, colors, materials = close_up(*stacked(man, nose=.02))
     colors[points[:, 1] > .2] = [.1, .5, .1]
     character_head.MOST = 30_000
-    made, _, _, materials = character_head.join(body, (points, faces, colors, materials), body_picture, head_picture)[0]
-    new = (materials[:, 0] == 7) & (made[:, 2] > .8)
+    made, _, _, joined = character_head.join(body, (points, faces, colors, materials), body_picture, head_picture)[0]
+    new = (joined[:, 0] == 7) & (made[:, 2] > .8)
     assert new[made[:, 1] < -.05].any() and not new[made[:, 1] > .03].any(), 'a new face, and the hair it had'
+
+    # Horns that go on past the close-up at the sides or top, but not shoulders.
+    assert character_head.cut_off(head_picture) == (False, False)
+    art[600:, :] = [150, 110, 90, 255]
+    Image.fromarray(art).save(Path(folder) / 'shoulders.png')
+    assert character_head.cut_off(Path(folder) / 'shoulders.png') == (False, False)
+    art[300:400] = [150, 110, 90, 255]
+    Image.fromarray(art).save(Path(folder) / 'horns.png')
+    assert character_head.cut_off(Path(folder) / 'horns.png') == (True, False)
+    tall_art = np.zeros((1000, 1000, 4), np.uint8)
+    tall_art[:400, 450:550] = [150, 110, 90, 255]
+    Image.fromarray(tall_art).save(Path(folder) / 'tall.png')
+    assert character_head.cut_off(Path(folder) / 'tall.png') == (False, True)
+
+    # A bordered body picture puts the close-up in the same spot on the body.
+    border, scale = .25, 1.5
+    bordered = np.zeros((1000, 1000, 4), np.uint8)
+    bordered[round((45 + 250) / scale):round((950 + 250) / scale), 420:580] = [150, 110, 90, 255]
+    bordered_picture = Path(folder) / 'bordered.png'
+    Image.fromarray(bordered).save(bordered_picture)
+    box = tuple(.5 + (v - .5) / scale if i < 2 else v / scale for i, v in enumerate(character_head.CLOSE_UP))
+    plain_frame = character_head.Frame(points, body_picture)
+    bordered_frame = character_head.Frame(points, bordered_picture, box)
+    assert abs(bordered_frame.size - plain_frame.size) < .01 and abs(bordered_frame.at(.5) - plain_frame.at(.5)) < .01
 
     # A long beak on the old head, where the new one has none.
     points, faces = stacked(man)

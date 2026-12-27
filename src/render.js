@@ -1,6 +1,7 @@
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
-import { renderTargets, saveRenders, scene, store } from './catalog.js';
+import { beforeRender, renderTargets, saveRenders, scene, store } from './catalog.js';
 import { record, steps } from './steps.js';
 import { serve } from './server.js';
 
@@ -13,7 +14,13 @@ export async function openRenderer(site, executablePath) {
   const browser = await chromium.launch({ executablePath, channel: executablePath ? undefined : 'msedge',
     // Without a usable GPU, as in WSL, Chromium draws WebGL in software.
     args: ['--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await browser.newPage({ viewport: { width: 512, height: 512 } });
+  let page;
+  try {
+    page = await browser.newPage({ viewport: { width: 512, height: 512 } });
+  } catch (error) {
+    await browser.close().catch(() => {});
+    throw error;
+  }
   const decode = dataUrl => dataUrl && {
     webp: dataUrl.startsWith('data:image/webp;'),
     bytes: Buffer.from(dataUrl.split(',')[1], 'base64'),
@@ -36,7 +43,9 @@ export async function openRenderer(site, executablePath) {
           await page.goto(`${site}/?${new URLSearchParams({ render: '', pack, path })}`);
           mounted = true;
         }
-        const handle = await Promise.race([page.waitForFunction(() => window.rendered, null, { timeout: 60_000 }), crashed]);
+        const waiting = page.waitForFunction(() => window.rendered, null, { timeout: 60_000 });
+        waiting.catch(() => {});
+        const handle = await Promise.race([waiting, crashed]);
         const { still, poses, ...rest } = await handle.jsonValue();
         return { ...rest, still: decode(still), poses: decode(poses) };
       } catch (error) {
@@ -73,14 +82,15 @@ const missesMaterial = (thumbnail, render) => render >= 0.08 && thumbnail <= ren
 // Renders every model, animation and textured material without a render yet, and adds the pictures to its media:
 // "render", one picture, and for an animation "poses", a sheet of six poses with how far it travels in meters.
 // The render is shown in place of Unreal's thumbnail for animations and when that has none or lost its material.
-export async function renderAssets(db, previewDir, { pack, limit, executablePath, log, signal, onRendered }) {
+// ids are assets the user chose to draw again; theirs is always shown, since the picture they had wasn't good enough.
+export async function renderAssets(db, previewDir, { pack, limit, ids, executablePath, log, signal, onRendered }) {
   const done = { rendered: 0, shown: 0, skipped: 0, failed: [] };
   const { version } = steps.render;
   // The page and the browser open at the first asset that needs them, so a run with nothing to draw starts neither.
   let server;
   let renderer;
   try {
-    for (const asset of renderTargets(db, { pack, limit })) {
+    for (const asset of renderTargets(db, { pack, limit, ids })) {
       signal?.throwIfAborted();
       // A material whose textures weren't exported would draw as a plain sphere; its Unreal thumbnail is better.
       if (asset.kind === 'material' && !Object.values(scene(db, asset.pack, asset.path, previewDir).materials).some(maps => Object.keys(maps).length)) {
@@ -98,8 +108,11 @@ export async function renderAssets(db, previewDir, { pack, limit, executablePath
           return { role, file: store(previewDir, bytes, '.webp'), bytes: bytes.length };
         };
         const entries = [await entry('render', shot.still), ...shot.poses ? [{ ...await entry('poses', shot.poses), travel: shot.travel }] : []];
-        const thumbnail = JSON.parse(asset.previews)[0];
-        const shown = asset.kind === 'animation' || !thumbnail || missesMaterial(await colorfulness(join(previewDir, thumbnail)), await colorfulness(shot.still.bytes));
+        const [thumbnail] = beforeRender(asset).previews;
+        const oldColor = thumbnail && existsSync(join(previewDir, thumbnail))
+          ? await colorfulness(join(previewDir, thumbnail)).catch(() => null)
+          : null;
+        const shown = Boolean(ids) || asset.kind === 'animation' || oldColor === null || missesMaterial(oldColor, await colorfulness(shot.still.bytes));
         if (saveRenders(db, asset, entries, shown)) {
           done.rendered++;
           onRendered?.();
@@ -114,7 +127,7 @@ export async function renderAssets(db, previewDir, { pack, limit, executablePath
       }
     }
   } finally {
-    await renderer?.close();
+    await renderer?.close().catch(() => {});
     server?.close();
   }
   return done;

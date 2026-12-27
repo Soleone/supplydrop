@@ -1,5 +1,5 @@
 import { Bot, Check, Copy, File, Folder, FolderMinus, FolderPlus, Star } from "lucide-react";
-import { type RefObject, useEffect, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   type Asset,
   type Draft,
@@ -81,8 +81,12 @@ export function AssetActions({
   // Which of the asset's path or text was copied last, so its button says so.
   const [copied, setCopied] = useState<string | null>(null);
   const copy = async (value: string) => {
-    await navigator.clipboard.writeText(value);
-    setCopied(value);
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(value);
+    } catch {
+      /* clipboard may be unavailable in non-focused or restricted contexts */
+    }
   };
   const copyPath = assetCopyPath(asset);
   const picked = isPicked(asset);
@@ -160,17 +164,15 @@ export function AssetAbout({
     const request = new AbortController();
     void loadLinks(asset, request.signal).then(
       (links) => !request.signal.aborted && setFound({ key: assetKey(asset), ...links }),
-      (error) => {
-        if (!request.signal.aborted) throw error;
-      },
+      () => {},
     );
     return () => request.abort();
   }, [asset]);
   const links = found?.key === assetKey(asset) ? found : null;
-  const limits = SHOWCASE ? null : masterLimits(asset);
+  const made = generatedMesh(asset);
+  const limits = SHOWCASE || made?.llm || made?.animatedBy ? null : masterLimits(asset);
   const generated = generatedSound(asset);
   const recipe = generated ?? generatedMotion(asset);
-  const made = generatedMesh(asset);
   const fab = asset.facts.find(([label]) => label === "Fab page")?.[1];
   return (
     <>
@@ -193,7 +195,7 @@ export function AssetAbout({
           onGroup={onGroup}
         />
       )}
-      {made?.master && links && (
+      {made?.master && !made.llm && links && (
         <Skins
           key={assetKey(asset) + "skins"}
           asset={asset}
@@ -396,15 +398,44 @@ function LinkList({
 // Asked for, not loaded with every sound, since it compares against every sound in the catalog.
 function SimilarSounds({ asset, onOpen }: { asset: Asset; onOpen: (asset: Asset) => void }) {
   const [sounds, setSounds] = useState<Asset[] | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
   if (sounds === undefined)
     return (
-      <button
-        type="button"
-        className="self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-        onClick={() => void loadSimilar(asset).then((found) => setSounds(found.sounds))}
-      >
-        Find similar sounds
-      </button>
+      <div className="flex flex-col gap-1">
+        <button
+          type="button"
+          className="self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+          onClick={() => {
+            setError(null);
+            void loadSimilar(asset).then(
+              (found) => {
+                if (mounted.current) setSounds(found.sounds);
+              },
+              (problem) => {
+                if (mounted.current) {
+                  setError(
+                    problem instanceof Error ? problem.message : "Could not find similar sounds",
+                  );
+                }
+              },
+            );
+          }}
+        >
+          Find similar sounds
+        </button>
+        {error && (
+          <p role="alert" className="text-xs text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
     );
   if (sounds === null)
     return (

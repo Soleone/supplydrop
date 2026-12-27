@@ -128,7 +128,7 @@ async function convert(role, input, keepMaterials) {
   if (role === 'mesh-front') return { extension: '.webp', bytes: await meshFront(input) };
   if (role === 'texture') return { extension: '.webp', bytes: await texture(input) };
   const { stdout } = await exec('ffmpeg', ['-v', 'error', '-i', input, '-c:a', 'libopus', '-b:a', '96k', '-f', 'ogg', '-'],
-    { encoding: 'buffer', maxBuffer: 1 << 30 });
+    { encoding: 'buffer', maxBuffer: 1 << 30, windowsHide: true, timeout: 120_000 });
   return { extension: '.ogg', bytes: stdout };
 }
 
@@ -163,18 +163,29 @@ export async function convertMedia(role, input, { keepMaterials = false } = {}) 
   let crashed = false;
   try {
     return await new Promise((resolve, reject) => {
-      const fail = error => { crashed = true; reject(error); };
-      worker.once('error', fail);
-      worker.once('message', ({ error, extension, bytes }) => {
-        worker.off('error', fail);
+      const cleanup = () => {
+        worker.off('error', onError);
+        worker.off('exit', onExit);
+        worker.off('message', onMessage);
+      };
+      const onError = error => { crashed = true; cleanup(); reject(error); };
+      const onExit = code => { crashed = true; cleanup(); reject(new Error(`Media worker exited unexpectedly (code ${code})`)); };
+      const onMessage = ({ error, extension, bytes }) => {
+        cleanup();
         if (error) reject(new Error(error));
         else resolve({ extension, bytes: Buffer.from(bytes) });
-      });
+      };
+      worker.once('error', onError);
+      worker.once('exit', onExit);
+      worker.once('message', onMessage);
       worker.postMessage({ role, input, keepMaterials });
     });
   } finally {
-    if (crashed) started--;
-    else {
+    if (crashed) {
+      const next = queued.shift();
+      if (next) next(new Worker(new URL(import.meta.url), { workerData: 'convert-media' }));
+      else started--;
+    } else {
       // An idle thread doesn't keep a finished CLI command running.
       worker.unref();
       const next = queued.shift();

@@ -182,6 +182,32 @@ test('import.choose: looking through Fab downloads nothing, and ticked packs com
   assert.deepEqual(await run({}), ['Clutter 1 waiting', 'Clutter 2 imported', 'Clutter 3 waiting']);
 });
 
+test('browse.regenerate: describes just the chosen asset again, without copying its old description', async t => {
+  const f = await fixture(t);
+  await f.invoke(f.runArgs, { TEST_MESHES: '3' });
+  const db = openCatalog(f.db);
+  t.after(() => db.close());
+  db.exec("UPDATE assets SET caption = 'Old words'");
+  const server = f.start(['serve', '--port', '0', ...f.runArgs.slice(1)], {}, ['ignore', 'pipe', 'ignore']);
+  t.after(() => server.kill());
+  const { url } = JSON.parse((await once(server.stdout, 'data'))[0]);
+  const start = async regenerate => (await fetch(new URL('/api/import/start', url), { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ regenerate }) })).json();
+  const chosen = { pack: listings[0].listingId, path: '/Game/Pack/SM_101.SM_101' };
+  assert.match((await start({ steps: ['label'], assets: [] })).error, /at least one asset/);
+  assert.match((await start({ steps: ['stage'], assets: [chosen] })).error, /what to regenerate/);
+
+  const events = (await fetch(new URL('/api/import/events', url), { signal: AbortSignal.timeout(15_000) })).body.pipeThrough(new TextDecoderStream()).getReader();
+  assert.deepEqual((await start({ steps: ['label'], assets: [chosen] })).job.regenerating, { assets: 1 });
+  let stream = '';
+  while (!/"state":"(done|failed)".*\n/.test(stream)) stream += (await events.read()).value;
+  await events.cancel();
+  const ended = stream.split('\n').filter(line => line.startsWith('data: {"state":')).map(line => JSON.parse(line.slice(6))).at(-1);
+  assert.deepEqual([ended.state, ended.regenerating], ['done', { assets: 1, done: 1, failed: 0, left: 0 }]);
+  assert.deepEqual(db.prepare('SELECT caption FROM assets ORDER BY path').all().map(row => row.caption), ['Old words', 'A wooden crate', 'Old words']);
+  assert.deepEqual((await readFile(f.log, 'utf8')).match(/vision \d/g), ['vision 3', 'vision 1']);
+});
+
 test('labels thumbnails of every kind, telling the model what each image shows', async t => {
   const f = await fixture(t);
   const { packs } = await f.invoke(f.runArgs, { TEST_MESHES: '3', TEST_KINDS: 'static-mesh,material,texture' });

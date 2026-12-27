@@ -154,7 +154,8 @@ def line(pts):
 far, along = line([b1, b2, b3, np.array(info['tail'])])
 limb = np.array([line([bind[i, :3, 3] for i in ch] + [np.array([x, y, z0])])[0] for ch,
     (x, y, _) in zip(legs, info['limbs'])])
-mine = (r < 1.1 * d1) & (far < limb.min(0)) & (far < 0.09 * H) & (along > 0.12)
+# the last half may end in a club or spikes, which nothing but the tail holds
+mine = (r < 1.1 * d1) & (far < limb.min(0)) & ((far < 0.09 * H) | (r < d2)) & (along > 0.12)
 owner[mine] = 4
 print('owned per limb scale', np.bincount(owner + 1, minlength=6).tolist(), 'of', n, 'tail d', round(d1, 3),
     round(d2, 3), round(d3, 3), 'unreached', int(np.isinf(r).sum()))

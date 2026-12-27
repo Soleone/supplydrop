@@ -1,6 +1,6 @@
 // Stands in for mesh/make.py serve: same commands, steps and JSON lines, tiny files instead of models.
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Document, NodeIO } from '@gltf-transform/core';
@@ -79,23 +79,47 @@ async function execute([step, kind, out, ...rest]) {
       process.env.FAKE_OPEN_EDGES = later.join();
       openEdges[stem] = Number(next);
     }
+    const change = rest.indexOf('--change-of');
+    if (change > 0) { readFileSync(`${rest[change + 1]}.glb`); readFileSync(rest[rest.indexOf('--was') + 1]); }
+    if (rest.includes('--view')) { readFileSync(rest[rest.indexOf('--side') + 1]); JSON.parse(rest[rest.indexOf('--view') + 1]); }
     const after = name => rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined;
     if (rest.includes('--heads')) {
       mkdirSync(`${stem}-heads`);
       for (const name of ['picture', 0, 1, 2, 3, 4, 5, 6, 7]) writeFileSync(join(`${stem}-heads`, `${name}.png`), await png('#c09070'));
     }
-    return console.log(JSON.stringify({ open_edges: openEdges[stem], ...((after('--head') || rest.includes('--heads')) && { head: Number(after('--head') ?? 2) }) }));
+    // A radius of 8 stands for a marked head.
+    const radius = change > 0 && JSON.parse(after('--marks'))[0][3];
+    const headChanged = radius === 8;
+    return console.log(JSON.stringify({ open_edges: openEdges[stem], ...(change > 0 && { grew: radius === 6 ? 1.5 : 1 }), ...(!headChanged && (after('--head') || rest.includes('--heads')) && { head: Number(after('--head') ?? 2) }) }));
+  }
+  if (step === 'place') {
+    const [marks, picture, marked] = rest;
+    for (const file of [kind, `${out}.glb`, picture]) readFileSync(file);
+    if (JSON.parse(marks)[0][3] === 9) throw new Error("The picture doesn't show the marked spot");
+    // A radius of 7 stands for a spot on its back, and one of 6 for one at the edge of the picture.
+    const radius = JSON.parse(marks)[0][3];
+    if ([6, 7].includes(radius)) {
+      for (const name of ['side', 'was']) writeFileSync(marked.replace('-marked', `-${name}`), await png('#706050'));
+      console.log(JSON.stringify({ view: radius === 7 ? [3.1, 0.2, 0.3] : null, ...(radius === 6 && { border: 0.2 }) }));
+    }
+    return writeFileSync(marked, await png('#ff0000'));
   }
   if (step === 'touch') {
-    readFileSync(`${kind}.glb`);
-    if (JSON.parse(rest[1])[0][3] === 9) throw new Error('That would remove most of the mesh. Mark a smaller spot.');
+    readFileSync(`${out}.glb`);
+    const [stem, , marks] = rest;
+    const radius = JSON.parse(marks)[0][3];
+    if (radius === 9) throw new Error('That would remove most of the mesh. Mark a smaller spot.');
     console.log('step: Touching it up');
-    return writeFileSync(`${out}.glb`, await scene());
+    writeFileSync(`${stem}.glb`, await scene());
+    // A radius of 6 stands for what sticks out: half as long again when it is changed, and as it was once removed.
+    return console.log(JSON.stringify({ grew: radius === 6 ? 0.6667 : 1 }));
   }
   mkdirSync(out, { recursive: true });
   if (step === 'images') {
     const [description] = rest;
+    if (rest.includes('--examples')) readFileSync(rest[rest.indexOf('--examples') + 1]);
     if (rest.includes('--over')) { readFileSync(rest[rest.indexOf('--over') + 1]); console.log(`step: ${description}`); }
+    if (rest.includes('--marked')) { readFileSync(rest[rest.indexOf('--marked') + 1]); if (!description.startsWith('Change this close-up')) throw new Error('Expected the wording for a close-up'); }
     if (/(^|into )wait\./.test(description)) { console.log('step: Waiting'); await new Promise(() => {}); }
     if (description.includes('tell.')) throw new Error(description);
     if (/(^|into )fail\./.test(description)) throw new Error('Fake model failure');
@@ -127,6 +151,10 @@ async function execute([step, kind, out, ...rest]) {
     result.palette = ['#202020', '#40e0d0'];
     result.delivery.underside = rest.find(value => String(value).startsWith('--underside='))?.slice(12);
     if (option('--glow')) result.delivery.glow = { strength: Number(option('--glow')), colors: rest.includes('--glow-colors') ? rest.slice(rest.indexOf('--glow-colors') + 1) : ['#40e0d0'] };
+    if (rest.includes('--opens')) {
+      const given = name => rest.find(value => String(value).startsWith(`--${name}=`))?.slice(name.length + 3);
+      result.delivery.opens = { seam: Number(given('seam') ?? 0.62), front: given('front') ?? 'x', hinge: { point: [0, 0.4, 0.42] } };
+    }
     if (step === 'finish') {
       result.master = join(out, 'winner.master');
       writeFileSync(result.master, 'winning master');
@@ -140,6 +168,8 @@ async function execute([step, kind, out, ...rest]) {
       result.clips = { Idle: { frames: 82, metres_per_second: 0 }, Walk: { frames: 24, metres_per_second: 0.8 } };
       result.delivery.build = option('--build');
       result.delivery.heads = Number(option('--heads') ?? 1);
+      const parts = rest.indexOf('--parts') + 1;
+      if (parts) result.delivery.parts = rest.slice(parts).slice(0, rest.slice(parts).findIndex(value => value.startsWith('--')) >>> 0);
     }
     if (kind === 'character') {
       result.reference_detail = false;
@@ -149,6 +179,27 @@ async function execute([step, kind, out, ...rest]) {
     }
     console.log(JSON.stringify(result));
   }
+}
+
+// With a folder it stands in for Blender in its sandbox, which only a language model's build starts.
+if (process.argv[2]) {
+  const [folder, ...args] = process.argv.slice(2);
+  const file = name => join(folder, name);
+  if (args.includes('to_fbx.py')) writeFileSync(file(`${args.at(-1)}.fbx`), 'fbx');
+  else if (args.includes('check.py')) {
+    const mode = args[args.indexOf('--') + 2];
+    const clips = existsSync(file('clips.py')) ? readFileSync(file('clips.py'), 'utf8') : '';
+    const code = (existsSync(file('creature.glb')) ? '' : readFileSync(file('build.py'), 'utf8')) + clips;
+    if (code.includes('broken')) { console.error('NameError: broken'); process.exit(1); }
+    const report = { triangles: 5200, size_m: [0.8, 0.6, 0.5], clips: code.includes('Open') ? { Open: { frames: [1, 25] } } : code.includes('Walk') ? { Walk: { frames: [1, 25], metres_per_second: 0.7 } } : {}, glows: false, ...(existsSync(file('creature.glb')) && { unchanged_clips: ['Idle', 'Walk'].filter(name => !code.includes(name)) }) };
+    writeFileSync(file(`${mode}.png`), await sharp(await png('#404040')).resize(64).composite([{ input: await png('#a08040'), left: 44, top: 44 }]).png().toBuffer());
+    if (mode === 'final') {
+      writeFileSync(file('asset.glb'), await scene());
+      writeFileSync(file('report.json'), JSON.stringify(report));
+    }
+    console.log(`REPORT ${JSON.stringify(report)}`);
+  }
+  process.exit();
 }
 
 process.stdin.on('end', () => process.exit());

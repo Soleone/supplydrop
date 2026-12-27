@@ -232,19 +232,26 @@ export default {
     }
     parts.push(`---\nSent from ${unmention(report.source)}`);
 
-    const response = await fetch(`https://api.github.com/repos/${REPOSITORY}/issues`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
-        Accept: "application/vnd.github+json",
-        "User-Agent": "supplydrop-feedback",
-      },
-      body: JSON.stringify({
-        title: unmention(report.title),
-        body: parts.join("\n\n"),
-        labels: [LABELS[report.kind]],
-      }),
-    });
+    let response: Response;
+    try {
+      response = await fetch(`https://api.github.com/repos/${REPOSITORY}/issues`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+          Accept: "application/vnd.github+json",
+          "User-Agent": "supplydrop-feedback",
+        },
+        body: JSON.stringify({
+          title: unmention(report.title),
+          body: parts.join("\n\n"),
+          labels: [LABELS[report.kind]],
+        }),
+      });
+    } catch (error) {
+      await Promise.all(uploaded.map(({ key }) => env.COUNTS.delete(key)));
+      console.error("GitHub request failed", error);
+      return reply(502, { error: "Could not reach GitHub. Try again later." });
+    }
     if (!response.ok) {
       await Promise.all(uploaded.map(({ key }) => env.COUNTS.delete(key)));
       console.error("GitHub refused the issue", response.status, await response.text());

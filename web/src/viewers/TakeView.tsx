@@ -13,28 +13,44 @@ import {
   type Vector3,
 } from "three";
 import type { Mark } from "@/api";
+import { Button } from "@/components/ui/button";
 import { IconButton } from "@/Tip";
 import { ClipSelect } from "@/viewers/ClipSelect";
 import { Fit, Studio } from "@/viewers/ModelView";
+import { WebGLContextGuard } from "@/viewers/ViewerErrorBoundary";
 
 /** While this is set, a click on the mesh marks a spot. */
-export type Marking = { marks: Mark[]; radius: number; onMark: (mark: Mark) => void };
+export type Marking = {
+  marks: Mark[];
+  radius: number;
+  /** Shows the marks as balls, for something new that has to fit in them. */
+  room: boolean;
+  onMark: (mark: Mark) => void;
+};
 const markColor = new Color("red");
+const activeTakes = new Map<string, number>();
 
 /** A mesh that isn't in the catalog yet, straight from its file, lit like Browse's viewer. It draws only when something changes, or while a clip plays. */
 export default function TakeView({
   url,
+  before,
   clips,
   mount,
   marking,
 }: {
   url: string;
+  /** What it was before a change, to look at from the same side. */
+  before?: string;
   clips?: string[];
   mount?: string;
   marking?: Marking;
 }) {
   const [clip, setClip] = useState(clips?.[0]);
   const [wireframe, setWireframe] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
+  const [showsBefore, setShowsBefore] = useState(false);
+  // Stays loaded once it was shown, so switching back and forth is instant.
+  const [hasBefore, setHasBefore] = useState(false);
   return (
     <div className="relative size-full">
       <Canvas
@@ -42,15 +58,38 @@ export default function TakeView({
         camera={{ fov: 35 }}
         resize={{ offsetSize: true }}
       >
+        <WebGLContextGuard onLost={setContextLost} />
         <Suspense fallback={null}>
           <Fit refit={mount ? url : `${url}|${clip}`} still={!clip} mount={mount}>
-            <Take url={url} clip={clip} wireframe={wireframe} marking={marking} />
+            <group visible={!showsBefore}>
+              <Take
+                url={url}
+                clip={clip}
+                wireframe={wireframe}
+                marking={showsBefore ? undefined : marking}
+              />
+            </group>
           </Fit>
         </Suspense>
+        {before && hasBefore && (
+          <Suspense fallback={null}>
+            <group visible={showsBefore}>
+              <Take url={before} clip={clip} wireframe={wireframe} />
+            </group>
+          </Suspense>
+        )}
         <Studio />
         {/* A view that keeps turning after a drag would move the spot away from the pointer. */}
         <OrbitControls makeDefault enableDamping={!marking} />
       </Canvas>
+      {contextLost && (
+        <div
+          role="status"
+          className="absolute inset-0 flex items-center justify-center bg-muted/90 p-4 text-center text-xs text-muted-foreground"
+        >
+          3D view paused while GPU resets…
+        </div>
+      )}
       <div className="absolute top-2 right-2 rounded-lg bg-background/80 p-0.5">
         <IconButton
           label="Wireframe"
@@ -61,6 +100,20 @@ export default function TakeView({
           <Grid3x3 />
         </IconButton>
       </div>
+      {before && (
+        <Button
+          size="sm"
+          variant={showsBefore ? "default" : "outline"}
+          aria-pressed={showsBefore}
+          className="absolute top-2 left-2"
+          onClick={() => {
+            setHasBefore(true);
+            setShowsBefore((on) => !on);
+          }}
+        >
+          Before
+        </Button>
+      )}
       {clips && clip && <ClipSelect clips={clips} value={clip} onChange={setClip} />}
     </div>
   );
@@ -82,25 +135,40 @@ function Take({
   const invalidate = useThree((state) => state.invalidate);
   useEffect(() => {
     scene.traverse((object) => {
-      const material = (object as Mesh).material as MeshStandardMaterial | undefined;
-      if (material) material.wireframe = wireframe;
+      const material = (object as Mesh).material;
+      if (!material) return;
+      const list = Array.isArray(material) ? material : [material];
+      for (const item of list as MeshStandardMaterial[]) item.wireframe = wireframe;
     });
     invalidate();
   }, [scene, wireframe, invalidate]);
   useEffect(() => {
     const action = clip && actions[clip];
     if (!action) return;
-    action.reset().play();
+    // By the clock, so a take and the one before it move alike.
+    const passed = performance.now() / 1000;
+    action
+      .reset()
+      .startAt(action.getMixer().time - passed)
+      .play();
     return () => void action.stop();
   }, [actions, clip]);
   // A take carries 4K textures, about 200 MB once decoded, and the loader would keep every one ever opened.
-  useEffect(
-    () => () => {
-      useGLTF.clear(url);
-      release(scene);
-    },
-    [url, scene],
-  );
+  // Deferring disposal avoids breaking React StrictMode remounts or shared takes.
+  useEffect(() => {
+    activeTakes.set(url, (activeTakes.get(url) ?? 0) + 1);
+    return () => {
+      const next = (activeTakes.get(url) ?? 1) - 1;
+      if (next <= 0) activeTakes.delete(url);
+      else activeTakes.set(url, next);
+      setTimeout(() => {
+        if (!activeTakes.has(url)) {
+          useGLTF.clear(url);
+          release(scene);
+        }
+      }, 0);
+    };
+  }, [url, scene]);
   const marks = marking?.marks;
   useEffect(() => {
     if (!marks?.length) return;
@@ -125,14 +193,22 @@ function Take({
           marking.onMark([point.x, point.y, point.z, marking.radius]);
         }}
       />
-      {pointer && (
-        // It must not be what the pointer hits.
-        <mesh position={pointer} raycast={() => null}>
-          <sphereGeometry args={[marking.radius, 32, 16]} />
-          <meshBasicMaterial color={markColor} transparent opacity={0.3} depthWrite={false} />
-        </mesh>
-      )}
+      {pointer && <Ball position={pointer.toArray()} radius={marking.radius} />}
+      {marking.room &&
+        marking.marks.map(([x, y, z, radius], i) => (
+          <Ball key={i} position={[x, y, z]} radius={radius} />
+        ))}
     </>
+  );
+}
+
+/** Never what the pointer hits, so the mesh behind it can be marked. */
+function Ball({ position, radius }: { position: [number, number, number]; radius: number }) {
+  return (
+    <mesh position={position} raycast={() => null}>
+      <sphereGeometry args={[radius, 32, 16]} />
+      <meshBasicMaterial color={markColor} transparent opacity={0.3} depthWrite={false} />
+    </mesh>
   );
 }
 

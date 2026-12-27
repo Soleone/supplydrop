@@ -1,7 +1,7 @@
 """Removes or smooths the marked spots of a mesh and writes the result as another one, with the same files as
 mesh_trellis.py except the low meshes. Runs in the TRELLIS env.
 
-usage: python touch_up.py <mesh.ply> <out.ply> remove|smooth <marks>
+usage: python touch_up.py <kind> <mesh.ply> <out.ply> remove|smooth <marks>
 marks is JSON, a list of [x, y, z, radius] in the coordinates of the mesh's .glb.
 """
 import json
@@ -15,6 +15,8 @@ from scipy.sparse import coo_matrix, diags
 from scipy.sparse.csgraph import connected_components
 from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
+
+from real_size import growth
 
 # Bumps narrower than a mark go, while a limb as thick as the mark keeps its thickness.
 SMOOTHING = .25
@@ -170,7 +172,7 @@ def touch(points, faces, values, mode, marks):
     return after, faces, values, np.ones(len(points), bool), after - points
 
 
-def main(source, out, mode, marks):
+def main(kind, source, out, mode, marks):
     import torch
     from simplify import save_preview
     mesh = trimesh.load(source, process=False)
@@ -194,14 +196,14 @@ def main(source, out, mode, marks):
     if source.with_suffix(".grid.npz").exists():
         written["grid_sha256"] = out.with_suffix(".grid.npz")
         recolor(source.with_suffix(".grid.npz"), written["grid_sha256"], points, ~used[:len(points)], moved, after[len(points):], values[len(points):])
-    save_preview(out.with_suffix(".glb"), *(torch.tensor(part, device="cuda", dtype=kind) for part, kind in (
+    save_preview(out.with_suffix(".glb"), *(torch.tensor(part, device="cuda", dtype=type) for part, type in (
         (vertices, torch.float32), (triangles, torch.int32), (kept[:, :3] / 255, torch.float32))))
     # The low meshes are of the shape before.
     notes.pop("grids", None)
     notes.update({name: sha256(file.read_bytes()).hexdigest() for name, file in written.items()},
-                 faces=len(triangles), vertices=len(vertices), touched=notes.get("touched", []) + [mode])
+                 faces=len(triangles), vertices=len(vertices), grew=growth(kind, points, vertices), touched=notes.get("touched", []) + [mode])
     out.with_suffix(".json").write_text(json.dumps(notes, indent=2))
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]), Path(sys.argv[2]), *sys.argv[3:])
+    main(sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3]), *sys.argv[4:])

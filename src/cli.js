@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { analyze } from './analyzer.js';
+import { noteStore } from './interactives.js';
 import { addPicks, changeTags, coverage, defaultDb, ingest, kinds, motionSets, openCatalog, pickLists, picks, resolveAssetPaths, search, searchTextFields,
   tagCounts } from './catalog.js';
 import { loadEmbedder } from './embeddings.js';
@@ -13,7 +14,7 @@ import { addFolder, folders, removeFolder } from './folders.js';
 import { customPacks } from './custom-packs.js';
 import { collection } from './collection.js';
 import { draftCommand, motionCommand } from './draft-cli.js';
-import { addProject, applyFetch, fabWorker, fetchChoices, findProject, planFetch, planPackDownload, projectFile, projects, removeProject, setInProject } from './fetch.js';
+import { addProject, applyFetch, fabWorker, fetchChoices, findProject, parseMaxTextureSize, planFetch, planPackDownload, projectFile, projects, removeProject, setInProject } from './fetch.js';
 import { chosenLlms, visionsOf } from './labelers.js';
 import { auditMaterials } from './material-audit.js';
 import { backfillPlan, runMaterialBackfill } from './material-backfill.js';
@@ -36,12 +37,14 @@ const help = `Usage:
   supplydrop generate <prompt> --pack <name> [--duration seconds] [--takes n] [--seed n] [--stereo] [--project name] [--persona name] [--db path | --server port]          a sound
   supplydrop generate motion <one sentence> [--duration 2-6] [--takes 1-4] [--loop] [--pack name] [--project name] [--persona name] [--server port]
                                                                           takes of an animation; with --pack, the best one is saved to it
-  supplydrop draft new <description> --kind prop|character|creature [--size meters] [--build wolf|lion|bear|horse|deer|bull|boar|badger|rat|lizard|snake|spider|scorpion|crab|ant|beetle|wasp|dragonfly|moth|bird|bat|wyvern|griffin|pegasus|dragon|raptor|rex|ostrich|triceratops|stegosaurus|sauropod|hydra|centaur|naga|arachne] [--heads 1|2|3|5] [--style text] [--images model | --image file.png | --images openai --reference file.png]
+  supplydrop draft new <description> --kind prop|character|creature [--size meters] [--build wolf|lion|bear|horse|deer|bull|boar|badger|rat|lizard|snake|spider|scorpion|crab|ant|beetle|wasp|dragonfly|moth|bird|bat|wyvern|pterosaur|griffin|pegasus|dragon|raptor|rex|ostrich|triceratops|stegosaurus|ankylosaurus|sauropod|hydra|centaur|naga|arachne|satyr|minotaur|werewolf] [--heads 1|2|3|5] [--parts scorpion-tail|snake-tail,goat-horns|bull-horns|antlers,feathered-wings|bat-wings] [--style text] [--images model | --image file.png | --images openai --reference file.png]
                          [--takes n] [--mesh-model model] [--quality draft|standard] [--triangles n] [--project name] [--persona name] [--auto [--pack name]] [--unchecked] [--server port]
                                                                           a project or persona as named on the Generate page
+  supplydrop draft new <description> --kind prop|creature --llm <claude|codex>:<model>:<effort> [--reference picture.png] [--unchecked] [--size meters] [--style text] [--triangles n] [--project name] [--persona name] [--pack name --auto] [--server port]
+                                                                          a language model writes it as Blender code, without a picture or graphics card
   supplydrop draft new <look> --skin-of <pack>/<mesh.glb> [--takes n] [--auto [--pack name]] [--server port]
   supplydrop draft list | models | show <id> | run <id> [--step image|cutout|mesh|finish] [--auto [--pack name]] | change <id> <what to change about its picture> [--auto [--pack name]] | fix <id> <what is wrong with its mesh> [--pack name] | part <id> <which part of its picture> [--auto [--pack name]] | cutout <id> <file.png> | head <id> <1 to 8, for the mesh of a character or half-human> | pick <id> <step> <take> | save <id> --pack <name> | delete <id>
-  supplydrop draft set <id> [the options of new] [--prompt text] [--glow strength [--glow-colors '#40e0d0,...']] [--underside text] [--match-colors on|off] [--back on|off] [--pivot stands|hangs|wall|door|lid]
+  supplydrop draft set <id> [the options of new] [--prompt text] [--glow strength [--glow-colors '#40e0d0,...']] [--underside text] [--match-colors on|off] [--glass on|off] [--opens on|off|share of the height where the lid begins] [--back on|off] [--pivot stands|hangs|wall|door|lid]
                                                                           one asset step by step, as on the Generate page
   supplydrop models [load <model> | unload] [--server port]             which model is loaded, and what waits for one
   supplydrop models list | on|off|install|uninstall|cancel <model> [--server port]   which models Generate offers, installing and uninstalling
@@ -67,11 +70,12 @@ const help = `Usage:
   supplydrop tags [--ai] [--db path | --server port]
   supplydrop tag /Game/path ... [--add tag ...] [--remove tag ...] [--pack pack] [--db path | --server port]
   supplydrop labels --project name [--since time] [--db path | --server port]
+  supplydrop notes [done <id>] [--db path]
   supplydrop picks [list [--add /Game/path ...] [--pack pack]] [--db path | --server port]
   supplydrop sets [name] [--project name] [--db path | --server port]
   supplydrop projects [add path/Game.uproject | remove name] [--db path]
   supplydrop folders [add path | remove path] [--db path]
-  supplydrop fetch (--list name | --set name | --path /Game/... [--path /Game/... ...] [--pack pack]) --project (name | path/Game.uproject) [--nanite inherit|on|off] [--update <review.token>]
+  supplydrop fetch (--list name | --set name | --path /Game/... [--path /Game/... ...] [--pack pack]) --project (name | path/Game.uproject) [--nanite inherit|on|off] [--max-tex px] [--mesh-only] [--update <review.token>]
                       [--apply [--stage-worker path --scratch dir --cache dir]] [--db path | --server port]
   supplydrop fetch --status [--server port]
   supplydrop config
@@ -99,6 +103,8 @@ Labels lists what the user wants assets for in a project, such as "key drop soun
 page, and you bring each one in and use it for that. inProject names the project's packages an asset is already in; the rest
 still have to be added: import an asset's "file" in Unreal when it is a sound or picture, and fetch any other by --path.
 --since keeps labels set after a time, such as the newest labeledAt you have handled. A relabeled asset counts as new.
+Notes lists what the user wants changed on interactives (doors, chains, bridges), with the settings they had changed at the
+time and a picture. Make the change in the Interactives plugin, then: supplydrop notes done <id>.
 With --tag, --ai-tag, --skeleton, --min-animations or --with-animation, the words are optional. --text-only skips related matches; --with-coverage includes catalog coverage and filtered kind counts.
 --server <port> uses the catalog already open in a local serve process and reuses its warmed model for search.
 Fetch plans copying picked assets and the packages they need into a project; it lists packs to download,
@@ -110,6 +116,9 @@ it deletes only that kept copy and leaves the catalog, the pin, the project's fi
 Use fetch, not import, to add to a game project.
 A supplydrop.json beside the .uproject with {"packsFolder": "/Game/Packs"} puts every pack under that folder
 (/Game/DarkRuins/SM_Wall arrives as /Game/Packs/DarkRuins/SM_Wall): the scratch editor moves the packages before they are copied.
+It also takes characterSkeleton, characterPostProcess, chest and maxTextureSize, all of which the page sets under In this game in its project list.
+--max-tex <px> downscales oversized staged Texture2D assets (0 disables a project's maxTextureSize default).
+--mesh-only (or --no-materials) skips transitive material and texture dependencies and clears mesh material slots.
 From WSL with a running server:
   supplydrop fetch --server 4317 --project Game --path '/Game/Pack/SM_Crate.SM_Crate' --apply
 Sets lists the clips a character plays together, each with its role, such as Idle, Walk left or Open door. --project adds
@@ -189,8 +198,11 @@ async function serverJson(port, route, body, tries = 3) {
     if (body || tries === 1 || !(error.name === 'TimeoutError' || error.cause?.code === 'ECONNRESET' || error.cause?.code === 'UND_ERR_SOCKET')) throw error;
     return serverJson(port, route, body, tries - 1);
   }
-  const result = await response.json();
-  if (!response.ok) throw new Error(result.error ?? `Server returned ${response.status}`);
+  const text = await response.text();
+  let result;
+  try { result = text ? JSON.parse(text) : {}; }
+  catch { throw new Error(response.ok ? `Expected Supplydrop JSON on port ${port}` : `Server returned ${response.status}`); }
+  if (!response.ok) throw new Error(result?.error ?? `Server returned ${response.status}`);
   return result;
 }
 
@@ -207,13 +219,18 @@ async function fetchServerAvailable(port) {
       throw new Error(`Could not check Supplydrop on port ${port}`, { cause: error });
     });
   if (!response) return false;
-  if (!response.ok || !Object.hasOwn(await response.json(), 'job')) throw new Error(`Expected Supplydrop on port ${port}`);
+  let body;
+  try { body = await response.json(); }
+  catch { throw new Error(`Expected Supplydrop on port ${port}`); }
+  if (!response.ok || !body || typeof body !== 'object' || !Object.hasOwn(body, 'job')) throw new Error(`Expected Supplydrop on port ${port}`);
   return true;
 }
 
 function phaseLine(phase, since) {
   const labels = { queued: 'Queued', starting: 'Starting editor', downloading: 'Downloading with Fab', dependencies: 'Reading dependencies',
-    exporting: 'Exporting with legacy worker', moving: `Moving into ${phase.folder}`, copying: `Copying ${phase.files} files`,
+    exporting: 'Exporting with legacy worker', moving: `Moving into ${phase.folder}`,
+    processing: phase.meshOnly ? 'Clearing mesh materials' : phase.maxTex ? `Downscaling textures over ${phase.maxTex}px` : 'Processing staged packages',
+    copying: `Copying ${phase.files} files`,
     retaining: 'Saving the kept copy', rescanning: 'Rescanning editor', importing: `Importing ${phase.files} generated assets`, done: 'Done' };
   console.error(`[+${Math.floor((phase.startedAt - since) / 1000)}s] ${phase.title ? `${phase.title}: ` : ''}${labels[phase.name]}`);
 }
@@ -307,12 +324,12 @@ async function main([command, ...args]) {
     ['ingest', []], ['search', ['tag', 'ai-tag', 'kind', 'pack', 'skeleton', 'min-animations', 'with-animation', 'include-mannequin', 'hide-composites', 'limit', 'offset', 'text-only', 'in', 'pack-scope', 'cache', 'scratch', 'with-coverage', 'server']],
     ['packs', ['scope', 'query', 'cache', 'scratch', 'server', 'stage-worker', 'min-free-gib', 'plan', 'no-pin']],
     ['coverage', ['kind', 'pack']], ['audit-materials', ['pack', 'path']], ['analyze', ['pack', 'model', 'openai-url', 'limit']], ['unreal-exporter', []],
-    ['serve', ['port', 'stage-worker', 'scratch', 'cache', 'min-free-gib']], ['picks', ['add', 'pack', 'server']], ['tags', ['ai', 'server']], ['labels', ['project', 'since', 'server']], ['tag', ['add', 'remove', 'pack', 'server']], ['selection', ['server']], ['sets', ['project', 'server']], ['projects', []], ['folders', []], ['fetch', ['list', 'set', 'path', 'pack', 'project', 'nanite', 'update', 'apply', 'stage-worker', 'scratch', 'cache', 'server', 'status']],
+    ['serve', ['port', 'stage-worker', 'scratch', 'cache', 'min-free-gib']], ['picks', ['add', 'pack', 'server']], ['tags', ['ai', 'server']], ['labels', ['project', 'since', 'server']], ['tag', ['add', 'remove', 'pack', 'server']], ['selection', ['server']], ['sets', ['project', 'server']], ['projects', []], ['folders', []], ['fetch', ['list', 'set', 'path', 'pack', 'project', 'nanite', 'max-tex', 'mesh-only', 'no-materials', 'update', 'apply', 'stage-worker', 'scratch', 'cache', 'server', 'status']],
     ['generate', ['pack', 'duration', 'takes', 'seed', 'stereo', 'project', 'persona', 'server', 'status', 'stop']], ['generated', ['server', 'pack', 'prompt', 'seed']],
     ['master', ['triangles', 'route', 'server']], ['models', ['server']],
     ['backup', ['tier', 'dry-run', 'verify']],
     ['storage', ['apply', 'to', 'older-than-days', 'scratch', 'cache']],
-    ['status', ['vision']], ['config', []],
+    ['status', ['vision']], ['config', []], ['notes', []],
     ['backfill-materials', ['pack', 'path', 'limit', 'apply', 'stage-worker', 'scratch', 'cache', 'min-free-gib']],
     ['import', ['redo', 'pack', 'stage-worker', 'scratch', 'cache', 'vision', 'min-free-gib', 'editors', 'no-stage', 'no-wait', 'retry-vision']],
   ]);
@@ -320,7 +337,7 @@ async function main([command, ...args]) {
   const options = [...commandOptions.get(command)];
   if (!['unreal-exporter', 'selection'].includes(command)) options.push('db');
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
-    options: Object.fromEntries(options.map(name => [name, { type: ['ai', 'no-stage', 'no-wait', 'retry-vision', 'apply', 'include-mannequin', 'hide-composites', 'text-only', 'with-coverage', 'status', 'plan', 'no-pin', 'stereo', 'dry-run', 'verify'].includes(name) ? 'boolean' : 'string',
+    options: Object.fromEntries(options.map(name => [name, { type: ['ai', 'no-stage', 'no-wait', 'retry-vision', 'apply', 'include-mannequin', 'hide-composites', 'text-only', 'with-coverage', 'status', 'plan', 'no-pin', 'stereo', 'dry-run', 'verify', 'mesh-only', 'no-materials'].includes(name) ? 'boolean' : 'string',
       multiple: ['vision', 'add', 'remove', 'redo', 'with-animation', 'path', 'tag', 'ai-tag'].includes(name) }])) });
   if (values.server !== undefined && values.db !== undefined) throw new Error('Use --server or --db, not both');
   if (['ingest', 'backfill-materials', 'backup'].includes(command) ? positionals.length !== 1 : command === 'search' ? !positionals.length && !values.tag && !values['ai-tag'] && !values.skeleton && !values['min-animations'] && !values['with-animation'] && !values.pack && !values.kind && !values['pack-scope']
@@ -337,12 +354,15 @@ async function main([command, ...args]) {
       || (positionals[0] === 'archive' && !values.to)
     : command === 'generated' ? (positionals[0] === 'motion' ? positionals.length !== 2 || !values.pack || !values.prompt || !values.seed
       : positionals.length !== 3 || positionals[0] !== 'delete')
+    : command === 'notes' ? positionals.length > 0 && !(positionals.length === 2 && positionals[0] === 'done')
     : command === 'tag' ? !positionals.length || (!values.add && !values.remove)
     : command === 'projects' || command === 'folders' ? ![0, 2].includes(positionals.length) || (positionals.length && !['add', 'remove'].includes(positionals[0]))
     : command !== 'tag' && positionals.length > (['picks', 'sets'].includes(command) ? 1 : 0)) {
     throw new Error(`Invalid arguments for ${command}. See --help.`);
   }
   const { project, list, path, pack, set } = values;
+  const fetchMeshOnly = Boolean(values['mesh-only'] || values['no-materials']);
+  const fetchMaxTex = values['max-tex'] !== undefined ? parseMaxTextureSize(values['max-tex'], { allowZero: true, label: '--max-tex' }) : undefined;
   if (values.in !== undefined && values['text-only']) throw new Error('Use --in or --text-only, not both');
   const fields = values.in?.split(',') ?? (values['text-only'] ? searchTextFields : undefined);
   const packScope = values['pack-scope'];
@@ -365,7 +385,7 @@ async function main([command, ...args]) {
   if (command === 'labels' && !project) throw new Error('labels needs --project');
   if (command === 'fetch' && !project && !values.status) throw new Error('fetch needs --project or --status');
   if (command === 'fetch' && values.status && Object.keys(values).some(key => !['status', 'server'].includes(key))) throw new Error('fetch --status only accepts --server');
-  const config = readConfig(configFile());
+  const config = readConfig(configFile(), { recover: command === 'serve' && process.env.SUPPLYDROP_DESKTOP === '1' });
   if (command === 'config') {
     console.log(JSON.stringify({ file: configFile(), settings: config }, null, 2));
     return;
@@ -416,10 +436,11 @@ async function main([command, ...args]) {
     if (action && !['load', 'unload'].includes(action)) {
       let models = action === 'list' ? (await serverJson(port, 'drafts')).models : (await serverJson(port, 'models', { action, id: name })).models;
       const named = () => Object.values(models).flat().find(({ id }) => id === name);
-      for (let last; action === 'install' && named().progress; await sleep(1000), models = (await serverJson(port, 'drafts')).models) {
+      if (name && !named()) throw new Error(`Unknown model: ${name}`);
+      for (let last; action === 'install' && named()?.progress; await sleep(1000), models = (await serverJson(port, 'drafts')).models) {
         if (named().progress !== last) console.error(last = named().progress);
       }
-      if (action === 'install' && !named().installed) process.exitCode = 1;
+      if (action === 'install' && !named()?.installed) process.exitCode = 1;
       console.log(JSON.stringify(name ? named() : models, null, 2));
       return;
     }
@@ -485,7 +506,7 @@ async function main([command, ...args]) {
       return;
     }
     if (command === 'fetch' || command === 'picks') {
-      const result = command === 'fetch' ? await fetchOnServer(port, { project, list, path, pack, set, nanite: values.nanite, update: values.update }, values.apply) : await picksOnServer(port, positionals[0], values);
+      const result = command === 'fetch' ? await fetchOnServer(port, { project, list, path, pack, set, nanite: values.nanite, update: values.update, ...(fetchMeshOnly && { meshOnly: true }), ...(fetchMaxTex !== undefined && { maxTex: fetchMaxTex }) }, values.apply) : await picksOnServer(port, positionals[0], values);
       console.log(JSON.stringify(result, null, 2));
       return;
     }
@@ -557,19 +578,31 @@ async function main([command, ...args]) {
     console.log(JSON.stringify({ url: `http://127.0.0.1:${port}/` }));
     let stopping = false;
     let reopening;
+    let reopenAgain = false;
     // Settings changed on the page take effect by opening the server anew, once nothing is running.
     function reopenWhenIdle() {
-      reopening ??= (async () => {
-        do await sleep(200); while (server.busy() && !stopping);
-        if (stopping) return;
-        reopening = undefined;
-        const config = readConfig(configFile());
-        const closed = new Promise(done => server.once('close', done));
-        await close(server);
-        server.closeAllConnections();
-        await closed;
-        applyToEnvironment(config);
-        server = await open(config, withSettings(given, config, options), port);
+      if (reopening) {
+        reopenAgain = true;
+        return;
+      }
+      reopening = (async () => {
+        try {
+          do {
+            reopenAgain = false;
+            do await sleep(200); while (server.busy() && !stopping);
+            if (stopping) return;
+            const config = readConfig(configFile(), { recover: command === 'serve' && process.env.SUPPLYDROP_DESKTOP === '1' });
+            const closed = new Promise(done => server.once('close', done));
+            await close(server);
+            server.closeAllConnections();
+            await closed;
+            if (stopping) return;
+            applyToEnvironment(config);
+            server = await open(config, withSettings(given, config, options), port);
+          } while (reopenAgain && !stopping);
+        } finally {
+          reopening = undefined;
+        }
       })().catch(error => {
         console.error(`supplydrop: could not apply the settings: ${error.message}`);
         process.exit(1);
@@ -578,14 +611,14 @@ async function main([command, ...args]) {
     const stop = () => {
       if (stopping) return;
       stopping = true;
-      void Promise.all([close(server), server.stopInstalling()]).finally(() => {
-        db.close();
-        process.exit();
+      void Promise.allSettled([close(server), server.stopInstalling()]).finally(() => {
+        try { db.close(); } catch { /* ignore */ }
+        process.exit(0);
       });
     };
     for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, stop);
     // The desktop parent closes its pipe even if Windows cannot deliver a signal.
-    if (process.env.SUPPLYDROP_DESKTOP === '1') process.stdin.on('end', stop).resume();
+    if (process.env.SUPPLYDROP_DESKTOP === '1') process.stdin.on('end', stop).on('close', stop).on('error', stop).resume();
     return;
   }
   try {
@@ -680,7 +713,7 @@ async function main([command, ...args]) {
       const configured = values['stage-worker'] && values.scratch && values.cache;
       const scratch = configured && resolve(values.scratch);
       const plan = packDownload ? planPackDownload(db, packDownload, configured && { scratch })
-        : planFetch(db, fetchChoices(db, { list, path, pack, set }, previews), projectFile(db, project), values.nanite, values.update, { keepExisting: set !== undefined });
+        : planFetch(db, fetchChoices(db, { list, path, pack, set }, previews), projectFile(db, project), values.nanite, values.update, { keepExisting: set !== undefined, meshOnly: fetchMeshOnly, maxTex: fetchMaxTex });
       result = plan.download ?? plan;
       if (packDownload ? !values.plan : values.apply) {
         if (!configured) throw new Error('fetch --apply needs --stage-worker, --scratch and --cache');
@@ -746,6 +779,10 @@ async function main([command, ...args]) {
     if (command === 'folders') {
       const [action, value] = positionals;
       result = { folders: action === 'add' ? addFolder(db, value) : action === 'remove' ? removeFolder(db, value) : folders(db) };
+    }
+    if (command === 'notes') {
+      const notes = noteStore(db);
+      result = positionals.length ? { note: notes.done(positionals[1]) } : { notes: notes.list() };
     }
     if (command === 'tags') result = { tags: tagCounts(db, { ai: values.ai }) };
     if (command === 'labels') result = { labels: await projectLabels(db, findProject(db, project), values.since) };

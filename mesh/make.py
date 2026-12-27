@@ -7,7 +7,7 @@ usage: python3 make.py images <kind> <out> <prompt> [--model flux2] [--takes 4] 
                                      [--back cutout] [--skin-of m] [--build naga|character [--heads]]
        python3 make.py finish <kind> <out> <mesh stem> <image> <cutout> [--size m] [--triangles n]
                                      [--glow strength [--glow-colors #40e0d0 ...]] [--underside "plain planks"] [--match]
-                                     [--pivot stands|hangs|wall|door|lid] [--build wolf]
+                                     [--glassy] [--opens [--seam share] [--front=-x]] [--pivot stands|hangs|wall|door|lid] [--build wolf]
        python3 make.py tentacles <out> octopus 8 coral cups 2 1.4
        python3 make.py motion <out> <manny.glb> --prompt <text> [--duration 4] [--takes 3] [--loop] --seed n
        python3 make.py serve
@@ -32,6 +32,7 @@ from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
 from master import retain, restore
+from model_files import rough_encoder
 from processes import WINDOWS, python_of, stop_with_stdin
 
 HERE = Path(__file__).parent
@@ -62,13 +63,16 @@ POSES = {"character": POSE, "legs": HERE / "creature/pose-legs.png",
          "dragonfly": HERE / "creature/pose-dragonfly.png", "moth": HERE / "creature/pose-moth.png",
          "bird": HERE / "creature/pose-bird.png",
          "bat": HERE / "creature/pose-bat.png", "wyvern": HERE / "creature/pose-wyvern.png",
+         "pterosaur": HERE / "creature/pose-pterosaur.png", "ankylosaurus": HERE / "creature/pose-ankylosaurus.png",
          "griffin": HERE / "creature/pose-griffin.png", "pegasus": HERE / "creature/pose-pegasus.png",
          "dragon": HERE / "creature/pose-dragon.png", "raptor": HERE / "creature/pose-raptor.png",
          "rex": HERE / "creature/pose-rex.png", "ostrich": HERE / "creature/pose-ostrich.png",
          "triceratops": HERE / "creature/pose-triceratops.png", "stegosaurus": HERE / "creature/pose-stegosaurus.png",
          "sauropod": HERE / "creature/pose-sauropod.png", "hydra": HERE / "creature/pose-hydra.png",
          "centaur": HERE / "creature/pose-centaur.png", "naga": HERE / "creature/pose-naga.png",
-         "arachne": HERE / "creature/pose-arachne.png"}
+         "arachne": HERE / "creature/pose-arachne.png",
+         "satyr": HERE / "creature/pose-satyr.png", "minotaur": HERE / "creature/pose-minotaur.png",
+         "werewolf": HERE / "creature/pose-werewolf.png"}
 # What an animal is built like: its legs and tail as shares of the ones in that picture, how many degrees the tail
 # hangs, and its teeth.
 BUILDS = {
@@ -86,26 +90,38 @@ BUILDS = {
     "dragon": (0.88, 1, 45, "fangs", "paws"),
     "triceratops": (1, 1, 0, "beak", "hooves"),
     "stegosaurus": (1, 1, 0, "flat", "hooves"),
+    "ankylosaurus": (1, 1, 0, "beak", "hooves"),
     "sauropod": (1, 1, 0, "flat", "hooves"),
     "hydra": (1, 1, 0, "fangs", "paws"),
     "centaur": (1, 1, 0, None, "hooves"),
 }
 # These have moves of their own.
-OWN_MOVES = ("triceratops", "stegosaurus", "sauropod", "hydra", "centaur")
+OWN_MOVES = ("triceratops", "stegosaurus", "ankylosaurus", "sauropod", "hydra", "centaur")
 # Four-legged animals that can fly, and what their wings are made of.
 WINGS = {"griffin": "feathers", "pegasus": "feathers", "dragon": "skin"}
+# Parts of other animals that any of BUILDS can have, and UPRIGHT the wings. pose.py draws them.
+WING_PARTS = {"feathered-wings": "feathers", "bat-wings": "skin"}
+# Tails with joints of their own, and the clip they strike in.
+TAIL_PARTS = {"scorpion-tail": "Sting", "snake-tail": "TailBite"}
+PARTS = (*TAIL_PARTS, "goat-horns", "bull-horns", "antlers", *WING_PARTS)
 # What stands on two legs beside its wings, and its teeth.
-FLYERS = {"bird": "beak", "bat": "fangs", "wyvern": "fangs"}
+FLYERS = {"bird": "beak", "bat": "fangs", "wyvern": "fangs", "pterosaur": "beak"}
 # What runs on two legs, and its teeth.
 RUNNERS = {"raptor": "snout", "rex": "snout", "ostrich": "beak"}
 REPTILES = ("lizard", "snake")
+# A human upper body on two animal legs.
+UPRIGHT = ("satyr", "minotaur", "werewolf")
+# Those with the head of an animal, and its teeth.
+MUZZLES = {"minotaur": "flat", "werewolf": "fangs"}
 # A human upper body where the head of an animal would be.
-HALF_HUMAN = ("centaur", "naga", "arachne")
+HALF_HUMAN = ("centaur", "naga", "arachne", *UPRIGHT)
 # Where their head and neck are in every picture, since all are drawn over the same pose: left, top and size as
 # shares of its width. The head is then built once more from a close-up of that.
-CLOSE_UPS = {"character": (.4, .015, .2), "centaur": (.414, .045, .19), "naga": (.255, .18, .195), "arachne": (.397, .045, .2)}
+CLOSE_UPS = {"character": (.4, .015, .2), "centaur": (.414, .045, .19), "naga": (.255, .18, .195), "arachne": (.397, .045, .2),
+             "satyr": (.42, .045, .19)}
 # Where the face is in the close-up, the same way.
-FACES = {"character": (.3, .215, .4), "centaur": (.17, .25, .56), "naga": (.2, .04, .58), "arachne": (.2, .35, .62)}
+FACES = {"character": (.3, .215, .4), "centaur": (.17, .25, .56), "naga": (.2, .04, .58), "arachne": (.2, .35, .62),
+         "satyr": (.2, .28, .6)}
 # Saying more changes who it is: told to keep hair and beard, a witch got a beard.
 CLOSE_UP = ("Sharpen this blurry picture and add fine detail. Change nothing else: the same head, the same face, the same mouth "
             "line, the same colors, the same camera angle. Soft even light, no shiny highlights. Plain light grey background, "
@@ -128,16 +144,14 @@ def metahuman_base_paths():
         )
     return head, body
 
-# Props keep thin walls solid on a coarse grid and need few triangles. Fingers and toes fuse on it however many triangles
-# there are, so characters and creatures get a fine one. Characters also need 30k triangles and 4K textures for faces to
-# survive up close, and are this tall unless --size says otherwise.
+# On a coarse grid the gaps between bars and planks fuse shut, and fingers and toes with them, however many triangles there
+# are. A finer one costs no triangles. Characters also need 30k triangles and 4K textures for faces to survive up close, and
+# are this tall unless --size says otherwise.
 KINDS = {
-    "prop": {"tris": 5000, "max_tris": 75000, "low_resolution": 192, "texture": 2048},
+    "prop": {"tris": 5000, "max_tris": 75000, "low_resolution": 384, "texture": 2048},
     "character": {"tris": 30000, "max_tris": 120000, "low_resolution": 512, "texture": 4096, "height": 1.8},
     "creature": {"tris": 20000, "max_tris": 120000, "low_resolution": 512, "texture": 2048},
 }
-# A prop with enough triangles to show it is rebuilt finer, which keeps carved grooves and straps clean up close.
-FINE_PROP = {"tris": 20000, "low_resolution": 384}
 # What TRELLIS spends on the surface every later step copies. Most of the time goes here, not into triangles.
 QUALITIES = {
     "draft": "512",
@@ -185,7 +199,8 @@ def free_gigabytes():
     """Of video memory, or None where nvidia-smi can't say."""
     try:
         answer = subprocess.run(["nvidia-smi", "--query-gpu=memory.free", "--format=csv,noheader,nounits"],
-                                stdin=subprocess.DEVNULL, capture_output=True, text=True, check=True).stdout
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                encoding="utf-8", errors="replace", check=True).stdout
         return int(answer.split()[0]) // 1024
     except (OSError, subprocess.CalledProcessError, ValueError, IndexError):
         return None
@@ -203,7 +218,7 @@ class LoadedModel:
         self.beside = beside
 
     def load(self, name):
-        if self.worker and self.name == name:
+        if self.worker and self.name == name and self.worker.poll() is None:
             return
         self.close()
         kind, command, env = worker_of(name)
@@ -211,7 +226,8 @@ class LoadedModel:
         self.announce(f"model: loading {name}", flush=True)
         self.name = name
         self.free = free_gigabytes()
-        self.worker = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env=env)
+        self.worker = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                       text=True, encoding="utf-8", errors="replace", env=env)
         self.answer()
         self.announce(f"model: ready {name}", flush=True)
 
@@ -220,7 +236,10 @@ class LoadedModel:
             self.beside.close()
         if not self.worker:
             return
-        self.worker.stdin.close()
+        try:
+            self.worker.stdin.close()
+        except OSError:
+            pass
         self.worker.wait()
         self.ended()
 
@@ -232,7 +251,12 @@ class LoadedModel:
         """Waits for the JSON line that ends a request. What comes before it goes to on_line."""
         for line in self.worker.stdout:
             if line.startswith("{"):
-                self.announce(f"memory: {json.loads(line).get('gb', 0)}", flush=True)
+                try:
+                    data = json.loads(line)
+                except json.JSONDecodeError:
+                    on_line(line)
+                    continue
+                self.announce(f"memory: {data.get('gb', 0)}", flush=True)
                 return
             on_line(line)
         kind, _, _ = worker_of(self.name)
@@ -241,12 +265,14 @@ class LoadedModel:
         free = f". {self.free} GB of video memory were free when it started" if self.free is not None else ""
         raise ModelStopped(f"The {kind} model stopped, usually because the GPU ran out of memory{free}")
 
-    def ask(self, name, on_line=sys.stderr.write, **request):
+    def ask(self, name, on_line=sys.stderr.write, on_retry=None, **request):
         """A model that stops gets one more try with a fresh start, since what filled the GPU is often gone by then. The
         second try makes everything again, so on_line can hear of the same result twice."""
         try:
             self.request(name, on_line, request)
         except ModelStopped as problem:
+            if on_retry:
+                on_retry()
             print(f"{problem}. Trying once more", file=sys.stderr, flush=True)
             if self.beside:
                 self.beside.close()
@@ -254,7 +280,12 @@ class LoadedModel:
 
     def request(self, name, on_line, request):
         self.load(name)
-        print(json.dumps(request, default=str), file=self.worker.stdin, flush=True)
+        try:
+            print(json.dumps(request, default=str), file=self.worker.stdin, flush=True)
+        except (BrokenPipeError, OSError):
+            kind, _, _ = worker_of(name)
+            self.close()
+            raise ModelStopped(f"The {kind} model stopped unexpectedly")
         self.answer(on_line)
 
 
@@ -276,9 +307,15 @@ def step(text):
     print(f"step: {text}", flush=True)
 
 
+import threading
+
+_relay_lock = threading.Lock()
+
+
 def relay(line):
-    sys.stdout.write(line)
-    sys.stdout.flush()
+    with _relay_lock:
+        sys.stdout.write(line)
+        sys.stdout.flush()
 
 
 def run(*cmd):
@@ -311,10 +348,22 @@ def free_gpu():
         loaded.close()
 
 
-def images(kind, out, prompt, model, takes, seed, skin_of, over, examples, animal):
+def pose_of(animal, parts, out):
+    """The grey picture a creature is drawn over. One for a hybrid is put together first."""
+    if not parts:
+        return POSES.get(animal, POSES["legs"])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    if animal in UPRIGHT:
+        return shutil.copyfile(HERE / f"creature/pose-{animal}-{parts[0]}.png", out)
+    blender("creature/pose.py", out, animal, *parts)
+    return out
+
+
+def images(kind, out, prompt, model, takes, seed, skin_of, over, marked, examples, animal, parts):
     name = re.sub(r"[^a-z0-9]+", "-", prompt.lower())[:40].strip("-") or "asset"
-    figure = (animal if animal in POSES else "legs") if kind == "creature" else kind
-    with original(skin_of, "reference.png") if skin_of else nullcontext([over or POSES.get(figure)]) as [pose]:
+    if not over and not skin_of:
+        over = pose_of(animal, parts, out / "pose.png") if kind == "creature" else POSES.get(kind)
+    with original(skin_of, "reference.png") if skin_of else nullcontext([over]) as [pose]:
         drawn = set()
 
         def on_line(line):
@@ -324,7 +373,7 @@ def images(kind, out, prompt, model, takes, seed, skin_of, over, examples, anima
                 drawn.add(line)
                 relay(json.dumps({"image": line.removeprefix("drawn: ").strip()}) + "\n")
 
-        draw(model, on_line=on_line, out=out, prompts={name: prompt}, seeds=list(range(seed, seed + takes)), pose=pose, examples=examples)
+        draw(model, on_line=on_line, out=out, prompts={name: prompt}, seeds=list(range(seed, seed + takes)), pose=pose, examples=examples, marked=marked)
 
 
 def cut_out(image, out, skin_of):
@@ -348,11 +397,9 @@ def build_skin(cutout, stem, seed, master):
         notes_file.write_text(json.dumps({**json.loads(notes_file.read_text()), "grids": grids}, indent=2))
 
 
-def rebuild_grid(kind, triangles, build=None):
-    if build in HALF_HUMAN:  # a face needs what a character's does
-        return KINDS["character"]["low_resolution"]
-    fine = kind == "prop" and triangles >= FINE_PROP["tris"]
-    return (FINE_PROP if fine else KINDS[kind])["low_resolution"]
+def rebuild_grid(kind, build=None):
+    # Half a human has a face, which needs what a character's does.
+    return KINDS["character" if build in HALF_HUMAN else kind]["low_resolution"]
 
 
 def build_mesh(kind, cutout, stem, model, quality, seed, triangles, back, animal):
@@ -364,13 +411,13 @@ def build_mesh(kind, cutout, stem, model, quality, seed, triangles, back, animal
     loaded.load(model)
     step("Building the mesh")
     loaded.ask(model, image=cutout, back=back, out=stem, seed=seed, type=pipeline_type, lows=[triangles],
-               low_resolution=rebuild_grid(kind, triangles, animal), kind=kind)
+               low_resolution=rebuild_grid(kind, animal), kind=kind)
     tell_mesh(stem, triangles)
 
 
 def tell_mesh(stem, triangles):
     notes = json.loads(stem.with_name(f"{stem.name}.json").read_text())
-    print(json.dumps({"open_edges": notes["open_edges"][str(triangles)], **({"head": notes["head"]} if "head" in notes else {})}), flush=True)
+    print(json.dumps({"open_edges": notes["open_edges"][str(triangles)], **{key: notes[key] for key in ("head", "grew") if key in notes}}), flush=True)
 
 
 def heads_of(stem):
@@ -383,7 +430,40 @@ def copy_mesh(source, target):
         shutil.copyfile(source.with_name(source.name + part), target.with_name(target.name + part))
 
 
-def change_head(kind, cutout, stem, triangles, build, head_of, head):
+def close_up_box(build, image_scale=1.):
+    """Where the head's close-up lies in the cutout, after any border shrunk the picture around its middle."""
+    left, top, size = CLOSE_UPS[build]
+    return (.5 + (left - .5) / image_scale, .5 + (top - .5) / image_scale, size / image_scale)
+
+
+def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, marks, head, side, view, image_scale=1.):
+    """The mesh change_of with only the marked places made again, from a new picture. It keeps its head, unless
+    that is marked: then it comes without one, to get new ones built from the new picture. With side the new picture is that
+    one, seen by the camera view, and cutout is still the one from the front."""
+    triangles = triangles or KINDS[kind]["tris"]
+    check_triangles(kind, triangles)
+    loaded.load("trellis2")
+    step("Rebuilding the marked spot")
+    grid = rebuild_grid(kind, triangles, build)
+    loaded.ask("trellis2", change_of=change_of, was=was, marks=marks, image=side or cutout, view=json.loads(view) if view else None, out=stem, seed=seed, lows=[triangles],
+               low_resolution=grid, kind=kind)
+    if head is not None and "head_changed" not in json.loads(stem.with_name(f"{stem.name}.json").read_text()):
+        shutil.copytree(heads_of(change_of), heads_of(stem))
+        copy_mesh(stem, heads_of(stem) / "body")
+        change_head(kind, cutout, stem, triangles, build, stem, head, image_scale)
+    else:
+        tell_mesh(stem, triangles)
+
+
+def show_place(cutout, stem, marks, picture, out):
+    free_gpu()
+    # Before anything is drawn, since the mesh can't be changed without it.
+    rough_encoder()
+    step("Finding the spot in the picture")
+    relay(run_in_trellis("one_place.py", cutout, stem, marks, picture, out))
+
+
+def change_head(kind, cutout, stem, triangles, build, head_of, head, image_scale=1.):
     triangles = triangles or KINDS[kind]["tris"]
     check_triangles(kind, triangles)
     loaded.load("trellis2")
@@ -392,32 +472,44 @@ def change_head(kind, cutout, stem, triangles, build, head_of, head):
     copy_mesh(kept / "body", stem)
     with tempfile.TemporaryDirectory() as folder:
         loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, head=head, out=Path(folder) / "head", lows=[triangles],
-                   low_resolution=rebuild_grid(kind, triangles, build), kind=kind)
+                   low_resolution=rebuild_grid(kind, build), kind=kind, close_up=close_up_box(build, image_scale))
     if "head" not in json.loads(stem.with_name(f"{stem.name}.json").read_text()):
         raise ValueError("That head doesn't fit the body. Choose another one.")
     tell_mesh(stem, triangles)
 
 
-def touch_up(stem, out, mode, marks):
-    free_gpu()
-    step({"remove": "Removing the marked spots", "smooth": "Smoothing the marked spots"}[mode])
-    made = subprocess.run([str(part) for part in (python_of(TRELLIS / "env"), HERE / "touch_up.py", f"{stem}.ply", f"{out}.ply", mode, marks)],
-                          stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=subprocess.PIPE, text=True)
+def run_in_trellis(script, *args):
+    """Runs a script that ends with a sentence for the user when it can't do what was asked."""
+    made = subprocess.run([str(part) for part in (python_of(TRELLIS / "env"), HERE / script, *args)],
+                          stdin=subprocess.DEVNULL, capture_output=True, text=True)
     if made.returncode:
         raise ValueError(made.stderr.strip().rsplit("\n", 1)[-1])
+    return made.stdout
 
 
-def build_heads(kind, cutout, stem, seed, triangles, build):
+def touch_up(kind, stem, out, mode, marks):
+    free_gpu()
+    step({"remove": "Removing the marked spots", "smooth": "Smoothing the marked spots"}[mode])
+    run_in_trellis("touch_up.py", kind, f"{stem}.ply", f"{out}.ply", mode, marks)
+    print(json.dumps({"grew": json.loads(out.with_name(f"{out.name}.json").read_text())["grew"]}), flush=True)
+
+
+def build_heads(kind, cutout, stem, seed, triangles, build, image_scale=1.):
     triangles = triangles or KINDS[kind]["tris"]
     step("Drawing its head up close")
     kept = heads_of(stem)
-    kept.mkdir()
+    kept.mkdir(exist_ok=True)
     copy_mesh(stem, kept / "body")
+    box = close_up_box(build, image_scale)
     with tempfile.TemporaryDirectory() as folder:
         folder = Path(folder)
-        run(python_of(TRELLIS / "env"), HERE / "creature/portrait.py", cutout, folder / "crop.png", *CLOSE_UPS[build])
+        cl, ct, cs = json.loads(subprocess.run(
+            [str(part) for part in (python_of(TRELLIS / "env"), HERE / "creature/portrait.py", cutout, folder / "crop.png", *box)],
+            check=True, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, text=True).stdout)
+        fl, ft, fs = FACES[build]
+        face = [(box[0] + fl * box[2] - cl) / cs, (box[1] + ft * box[2] - ct) / cs, fs * box[2] / cs]
         seeds = list(range(seed, seed + (4 if kind == "character" else 1)))
-        draw("flux2", out=folder, seeds=seeds, pose=folder / "crop.png", prompts={"close": (TIDY if build in ("centaur", "arachne") else "") + CLOSE_UP})
+        draw("flux2", out=folder, seeds=seeds, pose=folder / "crop.png", prompts={"close": (TIDY if build in ("centaur", "arachne", "satyr") else "") + CLOSE_UP})
         drawings = [folder / f"close-{one}.png" for one in seeds]
         if kind == "character":
             tool = [python_of(TRELLIS / "env"), HERE / "character_head.py"]
@@ -431,15 +523,15 @@ def build_heads(kind, cutout, stem, seed, triangles, build):
             cut_out(drawings[0], kept / "picture.png", None)
         loaded.load("trellis2")
         step("Building its head several times")
-        loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, face=FACES[build],
-                   out=folder / "head", seed=seed, lows=[triangles], low_resolution=rebuild_grid(kind, triangles, build), kind=kind)
+        loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, face=face,
+                   out=folder / "head", seed=seed, lows=[triangles], low_resolution=rebuild_grid(kind, build), kind=kind, close_up=box, crop_size=cs)
     tell_mesh(stem, triangles)
 
 
 def paint_underside(mesh, look):
     step("Painting the underside")
     folder = mesh.parent / "underside"
-    folder.mkdir()
+    folder.mkdir(exist_ok=True)
     tool = [python_of(TRELLIS / "env"), HERE / "underside.py"]
     run(*tool, "view", mesh, folder / "view.png")
     draw("flux2", out=folder, seeds=[0], pose=folder / "view.png", prompts={"painted": (
@@ -448,23 +540,28 @@ def paint_underside(mesh, look):
     run(*tool, "paint", mesh, folder / "painted-0.png")
 
 
-def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, pivot, animal, heads):
+def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, glassy, opens, pivot, animal, heads, parts):
     if assembly != "freeform" and kind != "character":
         raise ValueError("MetaHuman assembly only applies to characters")
+    if glassy and kind != "prop":
+        raise ValueError("Only props can be glass")
+    if opens is not None and (kind != "prop" or pivot != "stands"):
+        raise ValueError("Only a prop that stands can have a lid that opens")
     if (kind == "creature") != bool(animal):
         raise ValueError("Creatures need --build, and only they have one")
     settings = dict(KINDS[kind], tris=triangles or KINDS[kind]["tris"], occlusion=True, glow=glow, assembly=assembly,
-                    match=match, pivot=pivot, build=animal, heads=heads, size=size)
+                    match=match, glassy=glassy, opens=opens, pivot=pivot, build=animal, heads=heads, parts=parts, size=size)
     check_triangles(kind, settings["tris"])
     measure = real_size(kind, size)
     free_gpu()
     notes_file = stem.with_name(f"{stem.name}.json")
     notes = json.loads(notes_file.read_text())
     if stem.with_name(f"{stem.name}_{settings['tris']}.ply").exists():
-        settings["low_resolution"] = notes.get("grids", {}).get(str(settings["tris"]), settings["low_resolution"])
+        # Game meshes that don't say were made when props had a coarser one.
+        settings["low_resolution"] = notes.get("grids", {}).get(str(settings["tris"]), 192 if kind == "prop" else settings["low_resolution"])
     else:
         step("Simplifying the mesh")
-        settings["low_resolution"] = rebuild_grid(kind, settings["tris"], animal)
+        settings["low_resolution"] = rebuild_grid(kind, animal)
         run(python_of(TRELLIS / "env"), HERE / "simplify.py", stem.with_name(f"{stem.name}.ply"), settings["tris"],
             settings["low_resolution"], kind)
         notes.setdefault("grids", {})[str(settings["tris"])] = settings["low_resolution"]
@@ -472,7 +569,7 @@ def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside
     # clean and deliver expect the mesh inside their output folder. The short name keeps its textures' paths within the
     # 259 characters Windows allows.
     inputs = out / "mesh"
-    inputs.mkdir(parents=True)
+    inputs.mkdir(parents=True, exist_ok=True)
     for file in stem.parent.glob(f"{stem.name}[._]*"):
         if file.suffix != ".glb":
             shutil.copyfile(file, inputs / f"winner{file.name.removeprefix(stem.name)}")
@@ -511,19 +608,21 @@ def replay(kind, out, archive, target, route):
     if recipe["kind"] != kind:
         raise ValueError("Incompatible master recipe")
     first = target == recipe["triangles"]
-    grid = 0 if route != "grid" else recipe["grid"] if first else rebuild_grid(kind, target)
+    grid = 0 if route != "grid" else recipe["grid"] if first else rebuild_grid(kind)
     if not first or not grid:
         step("Simplifying the winning surface")
         run(python_of(TRELLIS / "env"), HERE / "simplify.py", out / "mesh/winner.ply", target, grid, kind)
     settings = {"tris": target, "low_resolution": grid, "texture": recipe["texture"],
                 "occlusion": recipe.get("occlusion"), "glow": recipe.get("glow"),
-                "assembly": recipe.get("assembly", "freeform"), "match": recipe.get("match"),
-                "pivot": recipe.get("pivot", "stands"), "build": recipe.get("build"), "heads": recipe.get("heads", 1), "size": recipe.get("size")}
+                "assembly": recipe.get("assembly", "freeform"), "match": recipe.get("match"), "glassy": recipe.get("glassy"), "opens": recipe.get("opens"),
+                "pivot": recipe.get("pivot", "stands"), "build": recipe.get("build"), "heads": recipe.get("heads", 1),
+                "parts": recipe.get("parts", []), "size": recipe.get("size")}
     cutout = out / "winner.png"
     take = clean(kind, out, "winner", cutout, ("--height", recipe["height"]), settings)
     result = deliver(kind, out, "winner", take, cutout, settings, route)
-    mouth = 3000 if kind == "creature" else 0  # up to 32 teeth, a tongue and a lining come on top
-    if not 0 < result["delivery"]["triangles"] <= (target * 1.05 + mouth) * settings["heads"]:
+    # Up to 32 teeth, a tongue and a lining come on top, or the rims and inside of a chest.
+    extra = 3000 if kind == "creature" else 1000 if settings["opens"] else 0
+    if not 0 < result["delivery"]["triangles"] <= (target * 1.05 + extra) * settings["heads"]:
         raise ValueError("Invalid export triangle count")
     if kind == "character" and (take["forearm_cm"] > 2 or take["max_stretch_mm"] > 100):
         raise ValueError("Unsafe character deformation; keeping previous delivery")
@@ -542,6 +641,8 @@ def clean(kind, out, take, cutout, measure, settings):
         options.append("--occlusion")
     if settings.get("match"):
         options += ["--match", cutout]
+    if settings.get("glassy"):
+        options.append("--glassy")
     options += ["--pivot", settings["pivot"]]
     if glow := settings.get("glow"):
         options += ["--glow", glow["strength"]]
@@ -552,9 +653,11 @@ def clean(kind, out, take, cutout, measure, settings):
     stats = json.loads((folder / f"{take}.json").read_text())
     edges = stats[f"lod{tris}_open_edges"]
     if kind == "prop":
+        if settings.get("opens") is not None:  # {} leaves the seam and front to be found
+            settings["opens"] = open_lid(folder / f"{take}_{tris}.glb", settings["opens"])
         return {"open_edges": edges, "height": stats["height_m"]}
     if kind == "creature":
-        animate(folder / f"{take}_{tris}.glb", folder, settings["build"], settings["heads"], settings["size"])
+        animate(folder / f"{take}_{tris}.glb", folder, settings["build"], settings["heads"], settings["parts"], settings["size"])
         return {"open_edges": edges, "height": stats["height_m"]}
     assembly = settings.get("assembly", "freeform")
     step("Assembling the character" if assembly != "freeform" else "Rigging and checking the character")
@@ -572,7 +675,21 @@ def clean(kind, out, take, cutout, measure, settings):
             "max_stretch_mm": rig["max_stretch_mm"], "stretched_edges": rig["stretched_edges"]}
 
 
-def animate(mesh, folder, build, heads, size):
+def open_lid(chest, asked):
+    """Cuts a closed chest into a body and a lid, beside it as <chest>-open.*. Returns what was asked with what was found."""
+    step("Opening the lid")
+    options = [f"--{name}={value}" for name, value in asked.items()]
+    done = subprocess.run([str(c) for c in (BLENDER, "-b", "--python-exit-code", 1, "--python", HERE / "open_lid.py", "--", chest,
+                                            chest.parent, *options)], stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=subprocess.PIPE, text=True)
+    print(done.stderr, file=sys.stderr)
+    if done.returncode:
+        refused = re.search(r"^Can't open it: .*", done.stderr, re.M)
+        raise ValueError(refused[0] if refused else "Can't open it: cutting off the lid failed. See the log.")
+    facts = json.loads(chest.with_name(f"{chest.stem}-open.json").read_text())
+    return {"seam": facts["seam_share"], "front": facts["front"]}
+
+
+def animate(mesh, folder, build, heads, parts, size):
     """Rigs a creature's mesh and gives it its clips, as rigged.* in folder. Its longest side becomes size meters."""
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
@@ -580,9 +697,10 @@ def animate(mesh, folder, build, heads, size):
             if (work / "reject.txt").exists():
                 raise ValueError(f"{(work / 'reject.txt').read_text()}, so it can't be animated. Try another mesh take.")
 
+        wings = WINGS.get(build) or next((WING_PARTS[part] for part in parts if part in WING_PARTS), None)
         if build in HALF_HUMAN:
             step("Finding its waist")
-            blender("creature/waist.py", mesh, work)
+            blender("creature/waist.py", mesh, work, build, *(["wings"] if wings else []))
             check()
             mesh = work / "beast.blend"
         if build in REPTILES or build == "naga":
@@ -606,6 +724,13 @@ def animate(mesh, folder, build, heads, size):
             step("Rigging and animating")
             blender("creature/flyer.py", work, build)
             check()
+        elif build in UPRIGHT:
+            step("Rigging and animating")
+            blender("creature/upright.py", mesh, work, build, *(["wings"] if wings else []))
+            check()
+            if build in MUZZLES:
+                # one without a clear mouth keeps it closed
+                blender("creature/mouth.py", work / "head", MUZZLES[build])
         elif build in RUNNERS:
             step("Finding its legs and arms")
             blender("creature/stride.py", mesh, work)
@@ -616,8 +741,15 @@ def animate(mesh, folder, build, heads, size):
             check()
         else:
             *shape, teeth, feet = BUILDS[build]
+            strike = next((TAIL_PARTS[part] for part in parts if part in TAIL_PARTS), None)
+            if strike:
+                shape[2] = 0
+                step("Finding its tail")
+                blender("creature/sting.py", "off", mesh, work)
+                check()
+                mesh = work / "beast.blend"
             step("Checking the legs")
-            blender("creature/prep.py", mesh, work, *(["wings"] if build in WINGS else []))
+            blender("creature/prep.py", mesh, work, *(["wings"] if wings else []))
             check()
             step("Giving it its own proportions")
             blender("creature/shape.py", work, *shape)
@@ -627,15 +759,21 @@ def animate(mesh, folder, build, heads, size):
             blender("creature/rig.py", work, feet)
             step("Animating")
             blender("creature/plant.py", work, feet)
-            blender("creature/clips.py", work, feet, *([build] if build in OWN_MOVES else []))
+            blender("creature/clips.py", work, feet, *([build] if build in OWN_MOVES else []), *([strike] if strike else []))
             blender("creature/neck.py", work)
-            if build in WINGS:
+            if wings:
                 step("Teaching it to fly")
-                blender("creature/graft.py", work, WINGS[build], feet)
+                blender("creature/graft.py", work, wings, feet)
                 check()
+            if strike:
+                step("Giving it its tail back")
+                blender("creature/sting.py", "on", work, strike)
         if build in HALF_HUMAN:
             step("Animating its human half")
             blender("creature/human.py", work, build)
+            if wings:
+                step("Teaching it to fly")
+                blender("creature/soar.py", work, wings)
         if heads > 1:
             step("Growing more heads")
             blender("creature/heads.py", work, heads)
@@ -655,8 +793,6 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
     warnings = []
     if settings.get("glow") and "glow" not in stats:
         warnings.append("This mesh has no colors of its own to choose a glow from.")
-    if route == "grid" and not stats[f"{lod}_refit"]:
-        warnings.append("Surface refit skipped; kept original simplified geometry.")
     if not (out / "mesh" / f"{pick}.material.npy").exists():
         warnings.append("Missing scalar maps; used matte fallback.")
     result = {"kind": kind, "image": str(cutout), "open_edges": measured["open_edges"], "glb": f"{low}.glb",
@@ -669,6 +805,12 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
                            "textureSize": settings["texture"], "grid": settings["low_resolution"],
                            "route": route, "recipe": 1, "refit": stats.get(f"{lod}_refit", False),
                            "pivot": settings["pivot"], "glow": stats.get("glow"), "glass": stats.get("glass", False), "warnings": warnings}}
+    if settings.get("opens"):
+        opened = low.with_name(f"{low.name}-open")
+        facts = json.loads(opened.with_suffix(".json").read_text())
+        result.update(glb=f"{opened}.glb", fbx=f"{opened}.fbx")
+        result["delivery"].update(triangles=sum(facts["triangles"].values()),
+                                  opens=settings["opens"] | {key: facts[key] for key in ("hinge", "inside", "grips")})
     if kind == "creature":
         rigged = low.with_name("rigged")
         made = json.loads(rigged.with_suffix(".json").read_text())
@@ -676,7 +818,7 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
         if pulled:
             warnings.append(f"The skin stretches in {', '.join(pulled)}.")
         result.update(glb=f"{rigged}.glb", fbx=f"{rigged}.fbx", preview=f"{rigged}-preview.png", clips=made["clips"])
-        result["delivery"].update(triangles=made["triangles"], build=settings["build"], heads=settings["heads"],
+        result["delivery"].update(triangles=made["triangles"], build=settings["build"], heads=settings["heads"], parts=settings["parts"],
                                   sizeCm=[round(side * 100, 1) for side in made["size_m"]])
     if kind == "character":
         if not measured["reference_detail"]:
@@ -704,7 +846,7 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
 
 def motion(out, body, prompt, duration, takes, seed, loop):
     scripts = HERE.parent / "motion"
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=True)
 
     def fit(stem):
         run(BLENDER, "-b", "-t", 4, "--factory-startup", "--python-exit-code", 1, "--python", scripts / "fit.py", "--",
@@ -722,11 +864,18 @@ def motion(out, body, prompt, duration, takes, seed, loop):
         else:
             relay(line)
 
+    def drain_fits():
+        for key, future in list(fits.items()):
+            try:
+                future.result()
+            except Exception:
+                fits.pop(key, None)
+
     loaded.load("kimodo")
     print("phase: generate", flush=True)
     # Takes go on Manny while the next ones are generated: that needs the CPU, not the GPU.
     with ThreadPoolExecutor(takes) as pool:
-        loaded.ask("kimodo", on_line, out=out, prompt=prompt, duration=duration, takes=takes, seed=seed)
+        loaded.ask("kimodo", on_line, on_retry=drain_fits, out=out, prompt=prompt, duration=duration, takes=takes, seed=seed)
         print("phase: fit", flush=True)
         step("Putting it on Manny")
     for done in fits.values():
@@ -741,23 +890,32 @@ def finish(out, name, result):
 def execute(argv):
     args = parser.parse_args(argv)
     if args.step == "images":
-        images(args.kind, args.out, args.prompt, args.model, args.takes, args.seed, args.skin_of, args.over, args.examples, args.build)
+        images(args.kind, args.out, args.prompt, args.model, args.takes, args.seed, args.skin_of, args.over, args.marked, args.examples, args.build, args.parts)
+    elif args.step == "pose":
+        step("Putting its pose together")
+        pose_of(args.build, args.parts, args.out)
     elif args.step == "cutout":
         cut_out(args.image, args.out, args.skin_of)
     elif args.step == "mesh" and args.skin_of:
         build_skin(args.cutout, args.stem, args.seed, args.skin_of)
+    elif args.step == "mesh" and args.change_of:
+        change_place(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build, args.change_of, args.was, args.marks, args.head,
+                     args.side, args.view, args.image_scale)
     elif args.step == "mesh" and args.head_of:
-        change_head(args.kind, args.cutout, args.stem, args.triangles, args.build, args.head_of, args.head)
+        change_head(args.kind, args.cutout, args.stem, args.triangles, args.build, args.head_of, args.head, args.image_scale)
     elif args.step == "mesh" and args.heads:
-        build_heads(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build)
+        build_heads(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build, args.image_scale)
     elif args.step == "mesh":
         build_mesh(args.kind, args.cutout, args.stem, args.model, args.quality, args.seed, args.triangles, args.back, args.build)
     elif args.step == "finish":
         finish_mesh(args.kind, args.out, args.stem, args.image, args.cutout, args.size, args.triangles,
                     {"strength": args.glow, "colors": args.glow_colors} if args.glow else None, args.underside,
-                    args.assembly, args.match, args.pivot, args.build, args.heads)
+                    args.assembly, args.match, args.glassy,
+                    {key: value for key in ("seam", "front") if (value := getattr(args, key))} if args.opens else None, args.pivot, args.build, args.heads, args.parts)
+    elif args.step == "place":
+        show_place(args.cutout, args.stem, args.marks, args.picture, args.out)
     elif args.step == "touch":
-        touch_up(args.stem, args.out, args.mode, args.marks)
+        touch_up(args.kind, args.stem, args.out, args.mode, args.marks)
     elif args.step == "tentacles":
         step("Growing the arms and baking the animations")
         args.out.mkdir(parents=True, exist_ok=True)
@@ -801,9 +959,15 @@ p.add_argument("--model", choices=IMAGE_PY, default="flux2")
 p.add_argument("--takes", type=int, default=4)
 p.add_argument("--seed", type=int, default=0)
 p.add_argument("--skin-of", type=Path)
+p.add_argument("--marked", type=Path, help="the --over picture with the part to change tinted: only that part is drawn, up close")
 p.add_argument("--examples", type=Path, nargs="+", default=[], help="pictures that show the look")
 p.add_argument("--over", type=Path, help="a picture to change as the prompt says")
-p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, "naga", "arachne"))
+p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]))
+p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
+p = sub.add_parser("pose")
+p.add_argument("out", type=Path)
+p.add_argument("--build", choices=BUILDS, required=True)
+p.add_argument("--parts", nargs="+", choices=PARTS, required=True)
 p = sub.add_parser("cutout")
 p.add_argument("image", type=Path)
 p.add_argument("out", type=Path)
@@ -817,10 +981,16 @@ p.add_argument("--quality", choices=QUALITIES, default="standard")
 p.add_argument("--seed", type=int, required=True)
 p.add_argument("--triangles", type=int)
 p.add_argument("--back", type=Path)
-p.add_argument("--build", choices=CLOSE_UPS, help="whose head to build from a close-up")
+p.add_argument("--build", choices=("character", *HALF_HUMAN), help="what has a human half")
 p.add_argument("--heads", action="store_true", help="builds only the head, several times, for the mesh that is at the stem already")
 p.add_argument("--head-of", type=Path, help="an earlier mesh with --heads: this one gets the same body")
-p.add_argument("--head", type=int, help="with --head-of, which of the heads built for it to put on, from 0")
+p.add_argument("--head", type=int, help="with --head-of or --change-of, which of the heads built for it to put on, from 0")
+p.add_argument("--change-of", type=Path, help="an earlier TRELLIS.2 mesh in standard quality: only what --marks says is made from the cutout")
+p.add_argument("--was", type=Path, help="with --change-of, the cutout it was built from")
+p.add_argument("--marks", help="with --change-of, JSON, a list of [x, y, z, radius] in the coordinates of its .glb")
+p.add_argument("--side", type=Path, help="with --change-of, the changed cutout when it was drawn from another side than the picture")
+p.add_argument("--view", help="with --side, the camera that place told")
+p.add_argument("--image-scale", type=float, default=1., help="how much a border shrunk the picture around its middle")
 p.add_argument("--skin-of", type=Path)
 p = sub.add_parser("finish")
 p.add_argument("kind", choices=KINDS)
@@ -834,11 +1004,23 @@ p.add_argument("--glow", type=float)
 p.add_argument("--glow-colors", nargs="+")
 p.add_argument("--underside", help="what it looks like from below, to paint it")
 p.add_argument("--match", action="store_true", help="give the mesh the colors of the cutout")
+p.add_argument("--glassy", action="store_true", help="what the mesh model took for metal is smooth glass")
+p.add_argument("--opens", action="store_true", help="it is a closed chest: cut off its lid and give it an inside")
+p.add_argument("--seam", type=float, help="where the lid begins, as a share of the height, found by looking unless given")
+p.add_argument("--front", choices=["-x", "x", "-y", "y"], help="the side with the lock, found by looking unless given")
 p.add_argument("--pivot", choices=["stands", "hangs", "wall", "door", "lid"], default="stands", help="how the prop is used, which decides its origin")
 p.add_argument("--assembly", choices=HUMAN_ASSEMBLIES, default="freeform")
-p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, "naga", "arachne"), help="the animal a creature is built like")
+p.add_argument("--build", choices=(*BUILDS, *REPTILES, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")
 p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how many heads a creature gets, copied from its own")
+p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
+p = sub.add_parser("place", help="tints the marked places of a mesh in the picture it was built from")
+p.add_argument("cutout", type=Path)
+p.add_argument("stem", type=Path)
+p.add_argument("marks", help="as for touch")
+p.add_argument("picture", type=Path)
+p.add_argument("out", type=Path)
 p = sub.add_parser("touch")
+p.add_argument("kind", choices=KINDS)
 p.add_argument("stem", type=Path)
 p.add_argument("out", type=Path)
 p.add_argument("mode", choices=["remove", "smooth"])

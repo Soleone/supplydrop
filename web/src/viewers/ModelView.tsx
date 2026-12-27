@@ -53,6 +53,7 @@ import { Thumb } from "@/Thumb";
 import { IconButton } from "@/Tip";
 import { fitDirection, type ViewDirection, viewDirection } from "@/viewers/fit-camera";
 import { fitClip, inView } from "@/viewers/fit-clip";
+import { WebGLContextGuard } from "@/viewers/ViewerErrorBoundary";
 
 export type Materials = Record<string, MeshStandardMaterial>;
 
@@ -118,16 +119,28 @@ export default function ModelView({
   const [animated, setAnimated] = useState(false);
   // The mannequin's model once it has loaded; until then, or when no pack has one, a capsule stands in.
   const [mannequin, setMannequin] = useState<string | null>(null);
+  const [contextLost, setContextLost] = useState(false);
   useEffect(() => {
     let current = true;
     const scene = playing ? loadScene(playing, assetKey(asset)) : sceneOf(asset);
-    void scene.then((scene) => current && setPending(scene));
+    void scene.then(
+      (scene) => {
+        if (current) setPending(scene);
+      },
+      () => {},
+    );
     return () => {
       current = false;
     };
   }, [asset, playing]);
   useEffect(() => {
-    void Promise.all(neighbours.map(sceneOf)).then(setAhead);
+    let current = true;
+    void Promise.all(neighbours.map((n) => sceneOf(n).catch(() => null))).then((loaded) => {
+      if (current) setAhead(loaded.filter((scene): scene is Scene => scene !== null));
+    });
+    return () => {
+      current = false;
+    };
   }, [neighbours]);
   // Once it is framed, the view is yours: another clip on the same model leaves it where you put it.
   const [framed, setFramed] = useState(0);
@@ -152,6 +165,7 @@ export default function ModelView({
         // The popup grows in with a scale transform; layout sizes ignore it, so the canvas isn't sized mid-animation.
         resize={{ offsetSize: true }}
       >
+        <WebGLContextGuard onLost={setContextLost} />
         {pending && (
           <Suspense fallback={null}>
             <Loaded scene={pending} onLoaded={setShown} />
@@ -209,6 +223,14 @@ export default function ModelView({
       {(!shown || (bare && shown === pending)) && (
         <div className="absolute inset-0 overflow-hidden rounded-lg">
           <Thumb asset={asset} />
+        </div>
+      )}
+      {contextLost && (
+        <div
+          role="status"
+          className="absolute inset-0 flex items-center justify-center rounded-lg bg-muted/90 p-4 text-center text-xs text-muted-foreground"
+        >
+          3D view paused while GPU resets…
         </div>
       )}
       {!sphere && (
@@ -450,12 +472,14 @@ export function Fit({
     group.current.traverse((object) => {
       if ((object as Bone).isBone) box.expandByPoint(object.getWorldPosition(new Vector3()));
     });
+    if (box.isEmpty()) return;
     if (side) {
       const height = box.max.y - box.min.y;
       box.min.y = side > 0 ? 0 : -height;
       box.max.y = side > 0 ? height : 0;
     }
     const sphere = box.getBoundingSphere(new Sphere());
+    if (!Number.isFinite(sphere.radius) || sphere.radius <= 0) return;
     // In a picture taller than wide, the width is what it has to fit.
     const distance =
       (sphere.radius * 1.15) / Math.sin((cam.fov * Math.PI) / 360) / Math.min(1, cam.aspect);
@@ -584,9 +608,18 @@ export function dress(scene: Object3D, materials: Materials, wireframe = false) 
   scene.traverse((object) => {
     const mesh = object as Mesh;
     if (!mesh.isMesh) return;
-    const own = mesh.material as MeshStandardMaterial;
-    mesh.material = materials[own.name] ?? own;
-    (mesh.material as MeshStandardMaterial).wireframe = wireframe;
+    if (Array.isArray(mesh.material)) {
+      mesh.material = mesh.material.map((own) => {
+        const next = (materials[own.name] ?? own) as MeshStandardMaterial;
+        next.wireframe = wireframe;
+        return next;
+      });
+    } else if (mesh.material) {
+      const own = mesh.material as MeshStandardMaterial;
+      const next = (materials[own.name] ?? own) as MeshStandardMaterial;
+      next.wireframe = wireframe;
+      mesh.material = next;
+    }
   });
 }
 

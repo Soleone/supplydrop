@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { askFirst, chosenLlms, defaultLlms } from '../src/labelers.js';
 import { openCatalog } from '../src/catalog.js';
 import { serve } from '../src/server.js';
+import { readConfig } from '../src/settings.js';
 import { computer, editedSettings, storageOf } from '../src/setup.js';
 import { agentModels } from '../src/agent-models.js';
 import { agentCommand } from '../src/windows.js';
@@ -170,5 +171,26 @@ test('settings.agent: an agent npm installed on Windows is run with Node', t => 
   const dir = folder(t);
   writeFileSync(join(dir, 'codex.cmd'), '@ECHO off\r\n"%_prog%"  "%dp0%\\node_modules\\codex\\bin\\codex.js" %*\r\n');
   assert.deepEqual(agentCommand('codex', dir, true), [process.execPath, join(dir, 'node_modules/codex/bin/codex.js')]);
+  assert.deepEqual(agentCommand('codex', `"${dir}"`, true), [process.execPath, join(dir, 'node_modules/codex/bin/codex.js')]);
+  assert.deepEqual(agentCommand('codex', null, true), ['codex']);
   assert.deepEqual([agentCommand('claude', dir, true), agentCommand('/usr/bin/codex', dir, true)], [['claude'], ['/usr/bin/codex']]);
+});
+
+test('settings.save: rejects non-object config sections, relative folders, whitespace storage, and missing uproject', t => {
+  const dir = folder(t);
+  const file = join(dir, 'config.json');
+  writeFileSync(file, 'null');
+  assert.throws(() => readConfig(file), /JSON object/);
+  writeFileSync(file, '{"llms":null}');
+  assert.throws(() => readConfig(file), /llms .* object/);
+  writeFileSync(file, '{"limits":{"codex":null}}');
+  assert.throws(() => readConfig(file), /limits\.codex .* object/);
+  assert.deepEqual(editedSettings({ storage: '   ' }), { scratch: null, cache: null });
+  assert.throws(() => editedSettings({ scratch: 'relative/path' }), /absolute path/);
+  assert.throws(() => editedSettings({ metahumanProject: join(dir, 'Missing.uproject') }), /No Unreal project/);
+
+  writeFileSync(file, '{truncated');
+  assert.throws(() => readConfig(file), /Could not read/);
+  assert.deepEqual(readConfig(file, { recover: true }), {});
+  assert.equal(existsSync(file), false);
 });

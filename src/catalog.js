@@ -7,7 +7,7 @@ import { setImmediate as letOthersRun } from 'node:timers/promises';
 import { readRigs, rigOf } from './rigs.js';
 import { initSteps, inputOf, pending, record, redoneFirst, stateOf, steps } from './steps.js';
 
-export const kinds = ['static-mesh', 'skeletal-mesh', 'texture', 'material', 'decal', 'animation', 'vfx', 'sound'];
+export const kinds = ['static-mesh', 'skeletal-mesh', 'texture', 'material', 'decal', 'animation', 'vfx', 'sound', 'interactive'];
 export const defaultDb = () => process.env.SUPPLYDROP_DB || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'supplydrop', 'catalog.sqlite');
 
 // Raise it when the schema below changes. A catalog at this version opens without taking the write lock.
@@ -236,7 +236,7 @@ function transaction(db, run) {
     db.exec('COMMIT');
     return result;
   } catch (error) {
-    db.exec('ROLLBACK');
+    try { db.exec('ROLLBACK'); } catch { /* already rolled back */ }
     throw error;
   }
 }
@@ -245,12 +245,21 @@ const nonempty = value => typeof value === 'string' && value.trim().length > 0;
 // A material is baked onto Unreal's preview sphere, which the viewer dresses meshes with.
 const roles = ['model', 'animation', 'texture', 'audio', 'material'];
 
-// Writes bytes into the content-addressed store and returns the stored file name.
+// Writes bytes into the content-addressed store atomically and returns the stored file name.
 export function store(previewDir, bytes, extension) {
   const filename = createHash('sha256').update(bytes).digest('hex') + extension;
   const image = join(previewDir, filename);
   if (!existsSync(previewDir)) mkdirSync(previewDir, { recursive: true });
-  if (!existsSync(image)) writeFileSync(image, bytes);
+  if (!existsSync(image)) {
+    const temp = join(previewDir, `.${filename}.${process.pid}.${randomUUID()}.tmp`);
+    try {
+      writeFileSync(temp, bytes);
+      renameSync(temp, image);
+    } catch (error) {
+      rmSync(temp, { force: true });
+      if (!existsSync(image)) throw error;
+    }
+  }
   return filename;
 }
 
@@ -413,33 +422,41 @@ export function saveSoundCaption(db, asset, producer, caption) {
 
 export function saveSoundVector(db, asset, vector) {
   return transaction(db, () => {
-    if (!db.prepare('UPDATE assets SET soundVector = ? WHERE id = ? AND media = ?').run(new Uint8Array(vector.buffer), asset.id, asset.media).changes) return false;
+    const bytes = new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength);
+    if (!db.prepare('UPDATE assets SET soundVector = ? WHERE id = ? AND media = ?').run(bytes, asset.id, asset.media).changes) return false;
     record(db, 'similar', asset, steps.similar.version);
     return true;
   });
 }
 
 // A redone pack goes first, then the pack with the fewest left, so packs finish one by one.
-export function renderTargets(db, { pack = null, limit = -1 } = {}) {
+export function renderTargets(db, { pack = null, limit = -1, ids = null } = {}) {
   return db.prepare(`SELECT id, pack, path, kind, previews, previewKey, media, ${inputOf('render')} FROM assets a
-    WHERE (? IS NULL OR pack = ?) AND ${pending('render')}
-    ORDER BY ${redoneFirst('a.pack')}, count(*) OVER (PARTITION BY pack), pack, path LIMIT ?`).all(pack, pack, limit);
+    WHERE (?1 IS NULL OR pack = ?1) AND (?2 IS NULL OR id IN (SELECT value FROM json_each(?2))) AND ${pending('render')}
+    ORDER BY ${redoneFirst('a.pack')}, count(*) OVER (PARTITION BY pack), pack, path LIMIT ?3`).all(pack, ids && JSON.stringify(ids), limit);
 }
 
-// Adds renders to an asset's media, unless an ingest replaced its media since it was read. shown puts the render
-// before Unreal's thumbnail, for the grid and the labelers. An animation is labeled from its poses, so the label input
-// (previewKey) changes and the asset is labeled again; so is one whose shown picture changed.
+// An asset's media and previews as they were before it was rendered.
+export function beforeRender(asset) {
+  const media = JSON.parse(asset.media);
+  const drawn = media.filter(entry => entry.role === 'render').map(entry => entry.file);
+  return { media: media.filter(entry => !['render', 'poses'].includes(entry.role)),
+    previews: JSON.parse(asset.previews).filter(file => !drawn.includes(file)) };
+}
+
+// Puts renders in an asset's media in place of earlier ones, unless an ingest replaced its media since it was read. shown
+// puts the render before Unreal's thumbnail, for the grid and the labelers. An animation is labeled from its poses, so the
+// label input (previewKey) changes and the asset is labeled again; so is one whose shown picture changed. It keeps its
+// caption until then.
 export function saveRenders(db, asset, entries, shown) {
-  const previews = JSON.parse(asset.previews);
+  const { media, previews } = beforeRender(asset);
   if (shown) previews.unshift(entries[0].file);
   const poses = entries.find(entry => entry.role === 'poses');
   const previewKey = poses && asset.kind === 'animation' ? poses.file : previews.join(':');
   return transaction(db, () => {
-    const row = db.prepare(`UPDATE assets SET media = ?, previews = ?, previewKey = ?,
-      caption = CASE WHEN previewKey = ?3 THEN caption ELSE '' END, tags = CASE WHEN previewKey = ?3 THEN tags ELSE '[]' END,
-      analyzer = CASE WHEN previewKey = ?3 THEN analyzer END, embedder = CASE WHEN previewKey = ?3 THEN embedder END
+    const row = db.prepare(`UPDATE assets SET media = ?, previews = ?, previewKey = ?
       WHERE id = ? AND media = ? RETURNING *`)
-      .get(JSON.stringify([...JSON.parse(asset.media), ...entries]), JSON.stringify(previews), previewKey, asset.id, asset.media);
+      .get(JSON.stringify([...media, ...entries]), JSON.stringify(previews), previewKey, asset.id, asset.media);
     if (row) refreshSearch(db, row);
     return Boolean(row);
   });
@@ -467,7 +484,7 @@ const present = (previewDir, { source, previews, media, tags, userTags, labels, 
 // A pack without a Fab title, such as a free download, is named by its folder under /Game. A pack from a folder source
 // is that folder, so it is named like it.
 const packTitle = (pack, path, fabTitle) => fabTitle ?? (/[\\/]/.test(pack) ? pack.split(/[\\/]/).at(-1)
-  : path.split('/').length > 3 ? words(path.split('/')[2]) : pack);
+  : path.startsWith('/Game/') && path.split('/').length > 3 ? words(path.split('/')[2]) : pack);
 
 // Unreal reports a sound that loops forever as 10000 seconds long.
 const LOOPS_FOREVER = 10000;
@@ -479,8 +496,9 @@ const factLabels = { unrealClass: 'Type', sizeCm: 'Size', durationSeconds: 'Leng
   textureMaps: 'Textures', parent: 'Parent material', width: 'Resolution', srgb: 'sRGB', fabUrl: 'Fab page',
   fabNoAI: 'Fab NoAI', fabEngineVersion: 'Made for', unrealVersion: 'Exported with' };
 // The pack line names the listing, Skeleton repeats skeleton and Resolution includes the height.
-// stamp only tells a folder scan whether a file changed.
-const unlisted = new Set(['fabListingId', 'fabTitle', 'skeleton', 'height', 'stamp']);
+// stamp only tells a folder scan whether a file changed, exportedAt a project scan. An interactive's settings are long, and
+// its page shows them.
+const unlisted = new Set(['fabListingId', 'fabTitle', 'skeleton', 'height', 'stamp', 'interactive', 'exportedAt', 'plugin']);
 const factValue = (key, value, metadata) => {
   if (key === 'sizeCm') return `${value.map(n => n < 10 ? Math.round(n * 10) / 10 : Math.round(n)).join(' × ')} cm`;
   if (key === 'durationSeconds' || key === 'SequenceLength') return Number(value) >= LOOPS_FOREVER ? 'loops' : `${Number(value).toFixed(1)} s`;
@@ -532,6 +550,7 @@ function stepState(input, version, recorded) {
 
 function computeSteps(row, ownMedia, metadata, recorded) {
   const renderInput = row.kind === 'material' ? row.path
+    : row.kind === 'interactive' ? createHash('sha1').update(row.source).digest('hex')
     : ownMedia.filter(m => m.role === 'model' || m.role === 'animation').map(m => m.file).join(':') || null;
   const audioInput = ownMedia.find(m => m.role === 'audio')?.file ?? null;
   const embedInput = createHash('sha1').update([row.name, row.caption, row.tags + (metadata.generated?.prompt ?? '')].join('\0')).digest('hex');
@@ -837,14 +856,15 @@ const vectorCaches = new WeakMap();
 function allVectors(db, column, embedder) {
   const caches = vectorCaches.get(db) ?? {};
   vectorCaches.set(db, caches);
+  const key = `${column}\0${embedder ?? ''}`;
   const revision = vectorRevision(db, column);
-  if (caches[column]?.revision !== revision) {
+  if (caches[key]?.revision !== revision) {
     const vectors = readAllVectors(db, column, embedder);
-    caches[column] = { revision, vectors };
+    caches[key] = { revision, vectors };
     // A failed read is not kept.
-    vectors.catch(() => { if (caches[column].vectors === vectors) delete caches[column]; });
+    vectors.catch(() => { if (caches[key]?.vectors === vectors) delete caches[key]; });
   }
-  return caches[column].vectors;
+  return caches[key].vectors;
 }
 
 async function related(db, embedder, query, filter, direct, signal) {
@@ -963,17 +983,22 @@ export function links(db, pack, path, previewDir) {
     : new Map();
   const uniqueIds = [...new Set([...(mesh ? [mesh.id] : []), ...animIds, ...skins, ...pathToId.values()])];
   const hydrated = hydrateAssets(db, previewDir, uniqueIds, { withAnimations: false });
-  const byId = new Map(uniqueIds.map((id, i) => [id, hydrated[i]]));
+  const keyOf = asset => `${asset.pack}\0${asset.path}`;
+  const idByKey = uniqueIds.length
+    ? new Map(db.prepare('SELECT id, pack, path FROM assets WHERE id IN (SELECT value FROM json_each(?))')
+        .all(JSON.stringify(uniqueIds)).map(row => [`${row.pack}\0${row.path}`, row.id]))
+    : new Map();
+  const byId = new Map(hydrated.map(asset => [idByKey.get(keyOf(asset)), asset]));
   const resolve = packagePath => {
     const id = pathToId.get(`${packagePath}.${leaf(packagePath)}`);
-    return id !== undefined ? byId.get(id) : { path: packagePath, name: leaf(packagePath) };
+    return id !== undefined && byId.has(id) ? byId.get(id) : { path: packagePath, name: leaf(packagePath) };
   };
   return {
-    mesh: mesh ? byId.get(mesh.id) : null,
+    mesh: mesh ? byId.get(mesh.id) ?? null : null,
     skeleton: skeleton ?? null,
     // The other animations on an animation's skeleton, in any pack, its own pack's first.
-    animations: animIds.map(id => byId.get(id)),
-    skins: skins.map(id => byId.get(id)),
+    animations: animIds.map(id => byId.get(id)).filter(Boolean),
+    skins: skins.map(id => byId.get(id)).filter(Boolean),
     uses: usesPkgs.map(resolve),
     usedBy: usedByPkgs.map(resolve),
   };
@@ -1151,7 +1176,8 @@ export function scene(db, pack, path, previewDir, chosen = null) {
   if (!asset) throw new Error(`No asset ${path} in pack ${pack}`);
   const animation = asset.kind === 'animation' ? file(asset, 'animation') : null;
   const { Skeleton = null } = JSON.parse(asset.source);
-  const wanted = animation && chosen ? get.get(...chosen.split('\n')) : null;
+  const chosenParts = chosen ? chosen.split('\n') : [];
+  const wanted = animation && chosenParts.length === 2 ? get.get(chosenParts[0], chosenParts[1]) : null;
   const fits = wanted?.kind === 'skeletal-mesh' && file(wanted, 'model')
     && ((asset.rig && wanted.rig) || (Skeleton && JSON.parse(wanted.source).Skeleton === Skeleton));
   const mesh = asset.kind !== 'animation' ? asset : fits ? wanted
@@ -1162,6 +1188,7 @@ export function scene(db, pack, path, previewDir, chosen = null) {
     model: file(mesh, 'model'),
     animation,
     ...(asset.path === creature && { clip }),
+    ...(asset.kind === 'interactive' && { interactive: JSON.parse(asset.source).interactive }),
     mesh: asset.kind === 'animation' && mesh ? { pack: mesh.pack, path: mesh.path, name: mesh.name } : null,
     // With no replacement media, let the viewer keep the material that came with the primitive.
     materials: Object.fromEntries(slots.map(slot => [leaf(packageOf(slot)), maps(mesh?.pack ?? pack, slot)])

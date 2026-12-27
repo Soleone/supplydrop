@@ -20,7 +20,7 @@ SHUT, OPEN = ((8, 0, 0, 1), (8, 4, 6, 0))
 # What the wings do in the clips on the ground.
 WINGS = {
  'Bite': {0:SHUT,7:(24,6,6,.7),12:(34,6,8,.55),26:SHUT}, 'Swipe': {0:SHUT,8:(26,6,8,.6),12:(38,6,10,.4),28:SHUT}, 'Headbutt': {0:SHUT,9:(20,10,0,.75),14:(34,10,6,.5),30:SHUT},
- 'Pounce': {0:SHUT,9:(46,0,10,.3),14:(52,0,14,.05),19:(20,0,8,0),24:(8,4,6,.1),36:SHUT}, 'Howl': {0:SHUT,14:(20,0,10,.6),24:(44,6,24,.1),36:(38,6,22,.14),50:(46,6,24,.1),72:SHUT},
+ 'Pounce': {0:SHUT,9:(46,0,10,.3),14:(52,0,14,.05),19:(20,0,8,0),24:(8,4,6,.1),36:SHUT}, **dict.fromkeys(('Sting', 'TailBite'), {0:SHUT,10:(30,6,8,.6),15:(42,6,10,.35),21:(38,6,10,.4),40:SHUT}), 'Howl': {0:SHUT,14:(20,0,10,.6),24:(44,6,24,.1),36:(38,6,22,.14),50:(46,6,24,.1),72:SHUT},
  'Rear': {0:SHUT,8:(20,0,8,.6),17:(50,2,24,0),22:(20,2,14,0),27:(48,2,22,0),36:(26,4,8,.4),48:SHUT}, 'Kick': {0:SHUT,12:(30,14,0,.6),18:(34,14,0,.5),30:SHUT},
  'Hit': {0:SHUT,4:(34,-6,10,.45),10:(20,0,4,.75),18:SHUT}, 'Death': {0:SHUT,5:(44,-6,14,.3),13:(36,0,8,.4),22:(30,10,0,.3),48:(30,10,0,.3)},
 }
@@ -44,6 +44,9 @@ AIR = {
 }
 
 class Winged:
+    # see wing.py: what turns the body until its back is up
+    lay = np.eye(3)
+    called = ''
 
     def __init__(self, folder, kind):
         d = dict(np.load(folder / 'rigged.npz'))
@@ -53,11 +56,9 @@ class Winged:
         names, par, bind = (list(d['names']), list(d['parents']), list(d['bind'].astype(float)))
         self.count = len(names)
         middle, shoulder, tail, long = self.back(own, d['bind'])
-        # it lives in the ribs, behind the front legs
-        near = np.linalg.norm(own - [middle, *shoulder[1:]], axis=1)
-        self.chest = int(d['skin_w'][np.argsort(near)[:200]].sum(0)[2:5].argmax()) + 2
+        self.chest = self.ribs(own, [middle, *shoulder[1:]])
         mirror = lambda at, sign: np.array([middle + sign * at[0], *at[1:]])
-        wings = [Wing(mirror(shoulder, sign), sign, long, kind) for sign in SIDES.values()]
+        wings = [Wing(mirror(shoulder, sign), sign, long, kind, self.lay) for sign in SIDES.values()]
         v, f, held = grow(body, wings, [np.array([mirror(shoulder * [0.75, 1, 1], sign), mirror(tail, sign)]) for sign in SIDES.values()])
         each = len(wings[0].bones)
         w = np.zeros((len(v), self.count + 2 * each))
@@ -65,7 +66,7 @@ class Winged:
         for (side, wing), (on, share) in zip(zip(SIDES, wings), held):
             wing.first, wing.on = (len(names), on)
             for (name, *_), m, hold in zip(wing.bones, *wing.bind()):
-                names.append(side + name)
+                names.append(side + self.called + name)
                 par.append(self.chest if hold < 0 else wing.first + hold)
                 bind.append(m)
             wing.carry(v, w, wing.first, (on, share), len(own))
@@ -79,13 +80,22 @@ class Winged:
         for k in range(3):
             np.add.at(normals, triangles[:, k], np.cross(own[triangles[:, 1]] - own[triangles[:, 0]], own[triangles[:, 2]] - own[triangles[:, 0]]))
         normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-12)
-        trunk = np.flatnonzero(own[:, 2] > 0.35 * own[:, 2].max())[::4]
+        trunk = self.beside(own)[::4]
         costs = []
         for wing, (on, share) in zip(wings, held):
             wing.shoulder[0] -= middle
             costs.append(wing.folds(v[on] - [middle, 0, 0], share, own[trunk] - [middle, 0, 0], normals[trunk]))
             wing.shoulder[0] += middle
         fold_alike(wings, costs)
+
+    def ribs(self, own, shoulder):
+        """The joint the wings hang from, in the ribs behind the front legs."""
+        near = np.linalg.norm(own - shoulder, axis=1)
+        return int(self.old['skin_w'][np.argsort(near)[:200]].sum(0)[2:5].argmax()) + 2
+
+    def beside(self, own):
+        """The points a folded wing lies against."""
+        return np.flatnonzero(own[:, 2] > 0.35 * own[:, 2].max())
 
     def back(self, own, bind):
         """The middle of the body, where the left wing starts and its skin ends, measured from that middle, and how long a wing is."""
@@ -106,6 +116,10 @@ class Winged:
         print('trunk', trunk.round(3), 'old wings', reach.round(3), 'shoulder', shoulder.round(3))
         return front[0], shoulder, tail, np.clip(reach, 1.45 * trunk, 1.9 * trunk)
 
+    def level(self, chest, open_):
+        """The turn of a wing that is that far open, on top of what the clip asks for."""
+        return np.eye(3)
+
     def dropped(self, M):
         """How far each wing points up when it lies on the ground, limp, beside a fallen body."""
         chest = M[self.chest] @ np.linalg.inv(self.bind[self.chest])
@@ -121,7 +135,8 @@ class Winged:
 
     def wing_skin(self, wing, chest, c):
         """The joints of a wing, and how high its skin is."""
-        A = chest @ np.array(wing.pose(*c[:5], limp=c[5] if len(c) > 5 else 0))
+        limp = c[5] if len(c) > 5 else 0
+        A = chest @ np.array(wing.pose(*c[:5], self.level(chest, (1 - c[3]) * (1 - limp)), limp))
         ids = wing.on[::5]
         w = self.w[ids, wing.first:wing.first + len(wing.bones)]
         ids, w = ids[w.sum(1) > 0.9], w[w.sum(1) > 0.9]
@@ -153,6 +168,19 @@ class Winged:
                 clear_floor(out[f, wing.first:wing.first + len(wing.bones)], skin, wing.share)
             P.append(skin)
         return out, np.array(P)
+
+    def finish(self, folder, clips, report):
+        """Writes every clip with its wings. clips: the joints of the rest and what the wings do, see add."""
+        # feathers slide over each other, so only the rest is looked at for skin that stretches
+        rest = dict(self.d, skin_f=self.f[(self.w[:, self.count:].sum(1) < 0.5)[self.f].all(1)])
+        for name, (M, wings) in clips.items():
+            M, P = self.add(M, wings, step((np.arange(len(M)) - 8) / 18) if name == 'Death' else None)
+            np.savez(folder / f'{name}.npz', M=M, P=P)
+            report[name].update(stretched=round(strain(rest, P), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))
+            print(name, report[name])
+        np.savez(folder / 'rigged.npz', **self.d)
+        (folder / 'clips.json').write_text(json.dumps(report))
+        bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'mouth.blend'))
 
 def fly(d, base, below, parts, hooves, n, still, keys):
     """The joints of a clip in the air, without wings, and what the wings do."""
@@ -218,16 +246,7 @@ def main(folder, kind, hooves):
         M, wings, miss = fly(d, base, below, parts, hooves, n, still, keys)
         done[name] = (M, wings)
         report[name] = dict(frames=n + 1, loops=name in ('Hover', 'Fly', 'Glide'), metres_per_second=0, slip_mm=round(miss, 2))
-    # feathers slide over each other, so only the rest is looked at for skin that stretches
-    rest = dict(rig.d, skin_f=rig.f[(rig.w[:, rig.count:].sum(1) < 0.5)[rig.f].all(1)])
-    for name, (M, wings) in done.items():
-        M, P = rig.add(M, wings, step((np.arange(len(M)) - 8) / 18) if name == 'Death' else None)
-        np.savez(folder / f'{name}.npz', M=M, P=P)
-        report[name].update(stretched=round(strain(rest, P), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))
-        print(name, report[name])
-    np.savez(folder / 'rigged.npz', **rig.d)
-    (folder / 'clips.json').write_text(json.dumps(report))
-    bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'mouth.blend'))
+    rig.finish(folder, done, report)
 
 if __name__ == '__main__':
     folder, kind, feet = sys.argv[sys.argv.index('--') + 1:]

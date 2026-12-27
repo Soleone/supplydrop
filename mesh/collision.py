@@ -1,9 +1,11 @@
 """Convex collision shapes that follow a prop: one hull where that fits, else a few parts, so players walk through an arch
 and reach into a crate."""
 import coacd  # not bundled with Blender: setup installs it into Blender's Python
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 import numpy as np
 
-CELLS = 40  # along the longest side
+CELLS = 64  # along the longest side
 ONE_HULL_FILLS = 0.7  # of its hull is solid
 MOST_PARTS = 16
 coacd.set_log_level("error")
@@ -54,12 +56,37 @@ def surface(cells):
     return points, index.reshape(-1)[np.concatenate(triangles)]
 
 
+def volume(cells):
+    """In cells. The ones with surface in them are half full on average: counted whole, a thin door frame looks solid."""
+    deep = cells.copy()
+    for axis in range(3):
+        deep &= np.roll(cells, 1, axis) & np.roll(cells, -1, axis)
+    return (cells.sum() + deep.sum()) / 2
+
+
 def parts(points, triangles, hull_volume):
     """Points of each convex part, or nothing where one hull fits."""
     cells, low, cell = solid(points, triangles)
-    if cells.sum() * cell ** 3 > ONE_HULL_FILLS * hull_volume:
+    if volume(cells) * cell ** 3 > ONE_HULL_FILLS * hull_volume:
         return []
     shape = coacd.Mesh(*surface(cells))
     found = coacd.run_coacd(shape, threshold=.1, max_convex_hull=MOST_PARTS, max_ch_vertex=32, decimate=True,
                             mcts_iterations=60, mcts_nodes=10, mcts_max_depth=2, resolution=1000)
-    return [low + np.array(corners) * cell for corners, _ in found]
+    # The cells stick out of the prop. Pull the corners back onto it, but not those of cuts through its inside. A corner
+    # can land beside the prop's own, so add the points of the prop that reach furthest.
+    tree = BVHTree.FromPolygons(points.tolist(), triangles.tolist(), all_triangles=True)
+    directions = np.stack(np.meshgrid(*[(-1, 0, 1)] * 3), -1).reshape(-1, 3)
+    pieces = []
+    for corners, sides in found:
+        corners = low + np.array(corners) * cell
+        a, b, c = corners[np.array(sides)].transpose(1, 0, 2)
+        out = np.cross(b - a, c - a)
+        within = points[(points @ out.T <= (a * out).sum(1) + 1e-9).all(1)]
+        for corner in corners:
+            nearest, _, _, distance = tree.find_nearest(Vector(corner))
+            if distance < 1.5 * cell:
+                corner[:] = nearest
+        if len(within):
+            corners = np.concatenate([corners, within[np.unique((within @ directions.T).argmax(0))]])
+        pieces.append(corners)
+    return pieces

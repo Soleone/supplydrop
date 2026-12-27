@@ -1,4 +1,4 @@
-"""Hand-keyed combat clips on the fitted rig: blender -b -P clips.py -- folder paws|hooves [kind]. Starts from the first idle frame, so every clip blends from idle.
+"""Hand-keyed combat clips on the fitted rig: blender -b -P clips.py -- folder paws|hooves [kind] [Sting|TailBite]. Starts from the first idle frame, so every clip blends from idle.
 Units: degrees, and hip heights for distances. Creature faces -Y. Pitch + is nose down, yaw + is to its left, roll + falls on its left side."""
 import sys, json, numpy as np
 from pathlib import Path
@@ -56,6 +56,10 @@ CLIPS={
   FR={0:(0,0,0),8:(0,0,0),13:(0,.02,.55),17:(0,-.2,1.12),21:(0,.0,1.0),25:(0,-.22,1.2),29:(0,-.06,.9),33:(0,-.05,.25),36:(0,0,0)}),
 }
 # Hooves can't swipe or pounce.
+# For an animal that strikes with its tail, by the name of the clip. It goes down in front, so that the tail has a way over its head.
+STING = dict(end=40, jaw={0:(0,0,0),10:(16,0,0),15:(26,0,0),22:(20,0,0),34:(0,0,0),40:(0,0,0)}, move={0:(0,0,0),10:(0,.10,-.10),15:(0,-.14,-.24),21:(0,-.12,-.23),40:(0,0,0)},
+  turn={0:(0,0,0),10:(-3,0,0),15:(17,0,0),21:(16,0,0),40:(0,0,0)}, neck={0:(0,0,0),10:(4,0,0),15:(38,0,0),21:(36,0,0),40:(0,0,0)}, head={0:(0,0,0),15:(-30,0,0),21:(-28,0,0),40:(0,0,0)},
+  FL={0:(0,0,0),9:(0,0,0),12:(.03,-.14,.10),14:(.06,-.28,0),28:(.06,-.28,0),32:(.03,-.12,.08),35:(0,0,0),40:(0,0,0)}, FR={0:(0,0,0),10:(0,0,0),13:(-.03,-.12,.08),15:(-.06,-.24,0),30:(-.06,-.24,0),34:(-.03,-.10,.07),37:(0,0,0),40:(0,0,0)})
 HOOVES = {
  'Kick':dict(end=30,
   move={0:(0,0,0),7:(0,-.10,-.06),12:(0,-.22,.02),15:(0,-.20,.04),21:(0,-.08,-.04),30:(0,0,0)},turn={0:(0,0,0),7:(-3,0,0),12:(18,0,0),15:(21,0,0),21:(5,0,0),30:(0,0,0)},
@@ -119,16 +123,30 @@ COIL = {
   neck={0:(0,0,0),12:(-6,0,0),24:(-2,14,0),36:(-2,-14,0),48:(-6,0,0),64:(0,0,0)},head={0:(0,0,0),12:(8,0,0),24:(4,8,6),36:(4,-8,-6),48:(8,0,0),64:(0,0,0)},tail={0:(0,0,0),14:(14,0,0),26:(12,24,0),38:(12,-24,0),64:(0,0,0)},
   jaw={0:(0,0,0),12:(18,0,0),20:(26,0,0),30:(16,0,0),40:(26,0,0),50:(14,0,0),64:(0,0,0)}),
 }
+# A club swings slowly and lands hard, and armor only helps who gets down behind it.
+CLUB = {
+ 'TailSlam':dict(end=48,
+  move={0:(0,0,0),12:(0,.10,-.10),17:(0,.04,-.02),21:(0,.12,-.16),30:(0,.08,-.10),48:(0,0,0)},turn={0:(0,0,0),12:(6,0,0),17:(8,0,0),21:(-7,0,0),30:(-3,0,0),48:(0,0,0)},
+  spine={0:(0,0,0),12:(5,0,0),21:(-6,0,0),48:(0,0,0)},neck={0:(0,0,0),12:(8,-18,0),21:(-4,-14,0),32:(0,-6,0),48:(0,0,0)},head={0:(0,0,0),12:(4,-14,0),21:(-6,-10,0),48:(0,0,0)},
+  tail={0:(0,0,0),6:(-8,0,0),13:(78,0,0),16:(84,0,0),20:(-40,0,0),24:(-26,0,0),27:(-36,0,0),48:(0,0,0)},jaw={0:(0,0,0),13:(4,0,0),20:(20,0,0),30:(6,0,0),48:(0,0,0)}),
+ # its head is near the ground as it is
+ 'Eat':dict(CLIPS['Eat'],move={0:(0,0,0),14:(0,-.02,-.08),60:(0,-.02,-.08),72:(0,0,0)},turn={0:(0,0,0),14:(4,0,0),60:(4,0,0),72:(0,0,0)},spine={0:(0,0,0),14:(5,0,0),60:(5,0,0),72:(0,0,0)},neck={0:(0,0,0),14:(18,0,0),24:(21,8,0),36:(17,-6,0),48:(21,-10,0),60:(18,0,0),72:(0,0,0)}),
+ 'Guard':dict(end=72,
+  move={0:(0,0,0),9:(0,.05,-.34),13:(0,.04,-.30),58:(0,.04,-.31),72:(0,0,0)},turn={0:(0,0,0),58:(0,0,0),72:(0,0,0)},
+  spine={0:(0,0,0),9:(3,0,0),58:(3,0,0),72:(0,0,0)},neck={0:(0,0,0),9:(14,0,0),58:(14,0,0),72:(0,0,0)},head={0:(0,0,0),9:(10,0,0),30:(8,6,0),44:(8,-6,0),58:(10,0,0),72:(0,0,0)},
+  tail={0:(0,0,0),12:(14,0,0),24:(18,34,0),36:(14,-34,0),48:(18,30,0),60:(8,0,0),72:(0,0,0)}),
+}
 # An animal with moves of its own: which of the usual ones it keeps, and those it adds.
 OWN = {
  'centaur': (('Hit', 'Death', 'Rear', 'Kick'), CENTAUR),
  'triceratops': (('Bite', 'Hit', 'Death', 'Eat'), HEAVY | GORE),
  'stegosaurus': (('Bite', 'Hit', 'Death', 'Eat'), HEAVY),
+ 'ankylosaurus': (('Bite', 'Hit', 'Death'), HEAVY | CLUB),
  'sauropod': (('Bite', 'Hit', 'Death'), HEAVY | LONG),
  'hydra': (('Bite', 'Swipe', 'Hit', 'Death'), HEAVY | COIL),
 }
 # too heavy to gallop
-TROTS = ('stegosaurus', 'sauropod', 'hydra')
+TROTS = ('stegosaurus', 'ankylosaurus', 'sauropod', 'hydra')
 
 def turn(pyr):
     p, y, r = np.radians(pyr)
@@ -283,7 +301,7 @@ def anatomy(d):
         np.flatnonzero(w[:, [7, 8, 24, 10, 11, 25, 16, 17, 18, 20, 21, 22]].sum(1) > 0.5))
     return below, parts
 
-def main(folder, hooves, kind=None):
+def main(folder, hooves, strike, kind=None):
     d = np.load(folder / 'rigged.npz')
     base = np.load(folder / 'Idle.npz')['M'][0].astype(float)
     report = json.loads((folder / 'clips.json').read_text())
@@ -292,6 +310,8 @@ def main(folder, hooves, kind=None):
     if kind:
         keeps, adds = OWN[kind]
         clips = {k: clips[k] for k in keeps} | adds
+    if strike:
+        clips = clips | {strike: STING}
     if kind in TROTS:
         (folder / 'Trot.npz').replace(folder / 'Run.npz')
         report['Run'] = report.pop('Trot')
@@ -305,4 +325,5 @@ def main(folder, hooves, kind=None):
 
 if __name__ == '__main__':
     folder, feet, *kind = sys.argv[sys.argv.index('--') + 1:]
-    main(Path(folder), feet == 'hooves', *kind)
+    strikes = ('Sting', 'TailBite')
+    main(Path(folder), feet == 'hooves', next((x for x in kind if x in strikes), None), *(x for x in kind if x not in strikes))

@@ -31,10 +31,14 @@ export async function analyze(db, previewDir, { pack = null, model, endpoint, pr
 }
 
 async function describeMesh(asset, previewDir, { model, endpoint, protocol }) {
-  const images = JSON.parse(asset.previews).map(file => ({
-    bytes: readFileSync(join(previewDir, file), 'base64'),
-    mime: imageMimeTypes[extname(file)],
-  }));
+  const images = JSON.parse(asset.previews).map(file => {
+    const mime = imageMimeTypes[extname(file).toLowerCase()];
+    if (!mime) throw new Error(`Unsupported preview image type for ${asset.path}: ${file}`);
+    return {
+      bytes: readFileSync(join(previewDir, file), 'base64'),
+      mime,
+    };
+  });
   const openai = protocol === 'openai';
   const request = openai ? {
     model, stream: false, temperature: 0,
@@ -55,7 +59,12 @@ async function describeMesh(asset, previewDir, { model, endpoint, protocol }) {
     signal: AbortSignal.timeout(120_000),
   });
   if (!response.ok) throw new Error(`Vision endpoint returned HTTP ${response.status}: ${(await response.text()).slice(0, 500)}`);
-  const result = await response.json();
+  let result;
+  try {
+    result = await response.json();
+  } catch (cause) {
+    throw new Error(`Vision endpoint returned invalid JSON for ${asset.path}`, { cause });
+  }
   const content = openai ? result.choices?.[0]?.message?.content : result.message?.content;
   if (typeof content !== 'string' || !content.trim()) throw new Error(`Vision endpoint returned no caption for ${asset.path}`);
   let label;

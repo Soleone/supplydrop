@@ -6,11 +6,12 @@ worker.py match: one JSON line {"text": ..., "files": [...]}, answered with {"ma
 file to fit the text.
 The first line, {"ready": "..."}, says the model is loaded. A file that fails answers {"error": "..."}.
 """
-import json, sys
+import gc, json, os, sys
 import torch
 
-out = sys.stdout
-# Libraries print progress while loading; only answers go to stdout.
+# Native C/CUDA libraries write directly to OS fd 1; keep a private pipe for JSON answers.
+out = os.fdopen(os.dup(1), 'w', encoding='utf-8')
+os.dup2(2, 1)
 sys.stdout = sys.stderr
 
 def send(message):
@@ -68,4 +69,7 @@ for line in sys.stdin:
         with torch.no_grad():
             send(answer(line.strip()))
     except Exception as error:
+        if torch.cuda.is_available():
+            gc.collect()
+            torch.cuda.empty_cache()
         send({'error': str(error)[:500]})
