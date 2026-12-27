@@ -1,7 +1,7 @@
-import { CircleDot, Maximize, PersonStanding, RotateCcw, Trash2 } from "lucide-react";
+import { CircleDot, Maximize, PersonStanding, Redo2, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { type ReactNode, Suspense, useMemo, useRef, useState } from "react";
+import { type ReactNode, Suspense, useMemo, useReducer, useRef, useState } from "react";
 import type { WebGLRenderer } from "three";
 import { type Asset, SHOWCASE } from "@/api";
 import { InteractiveSave } from "@/InteractiveSave";
@@ -17,6 +17,7 @@ import {
   meshSlots,
   type Values,
 } from "@/interactives/settings";
+import { startTuning, tune } from "@/interactives/tuning";
 import { Thumb } from "@/Thumb";
 import { IconButton } from "@/Tip";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,9 @@ function Playing({
   thing: Interactive;
   about?: ReactNode;
 }) {
-  const [values, setValues] = useState(() => defaultValues(thing));
+  const [history, edit] = useReducer(tune, thing, startTuning);
+  const values = history.preview ?? history.current;
+  const setValues = (apply: Values) => edit({ apply });
   const snare = thing.type === "TentacleSnare";
   const [phase, setPhase] = useState("Tracking");
   const [walker, setWalker] = useState(false);
@@ -56,11 +59,27 @@ function Playing({
   const kind = behaviors[thing.type];
   const known = Boolean(kind);
   const changed = useMemo(() => changedValues(thing, values), [thing, values]);
+  const changeCount = Object.keys(changed).length;
   const meshes = meshSlots(thing, values)
     .map(({ path }) => values[path])
     .join("|");
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_20rem]">
+    <div
+      className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_20rem]"
+      onKeyDown={(event) => {
+        if ((!event.ctrlKey && !event.metaKey) || event.altKey || event.defaultPrevented) return;
+        if (
+          (event.target as HTMLElement).closest(
+            "textarea, input:not([type=range]), [contenteditable]",
+          )
+        )
+          return;
+        const key = event.key.toLowerCase();
+        if (key !== "z" && key !== "y") return;
+        event.preventDefault();
+        edit(key === "y" || event.shiftKey ? "redo" : "undo");
+      }}
+    >
       <div className="flex min-w-0 flex-col gap-3 self-start md:sticky md:top-0">
         <div className="relative">
           {known ? (
@@ -158,17 +177,6 @@ function Playing({
                 </IconButton>
               </>
             )}
-            {Object.keys(changed).length > 0 && (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="ml-auto"
-                onClick={() => setValues(defaultValues(thing))}
-              >
-                <RotateCcw />
-                {asset ? "Back to the game's settings" : "Reset example"}
-              </Button>
-            )}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">
@@ -182,7 +190,42 @@ function Playing({
         </p>
       </div>
       <aside className="flex min-w-0 flex-col gap-4 text-sm">
-        <InteractiveSettings thing={thing} values={values} changed={changed} onChange={setValues} />
+        <div className="sticky top-0 z-10 flex items-center gap-1 bg-background py-1">
+          <span className="mr-auto text-xs text-muted-foreground">
+            {changeCount ? `${changeCount} changed` : "Original settings"}
+          </span>
+          <IconButton
+            label="Undo change"
+            size="icon-sm"
+            disabled={!history.past.length}
+            onClick={() => edit("undo")}
+          >
+            <Undo2 />
+          </IconButton>
+          <IconButton
+            label="Redo change"
+            size="icon-sm"
+            disabled={!history.future.length}
+            onClick={() => edit("redo")}
+          >
+            <Redo2 />
+          </IconButton>
+          <IconButton
+            label={asset ? "Reset all settings" : "Reset example"}
+            size="icon-sm"
+            disabled={!changeCount}
+            onClick={() => setValues(defaultValues(thing))}
+          >
+            <RotateCcw />
+          </IconButton>
+        </div>
+        <InteractiveSettings
+          thing={thing}
+          values={values}
+          changed={changed}
+          onChange={setValues}
+          onPreview={(preview) => edit({ preview })}
+        />
         {asset && (
           <>
             {!SHOWCASE && <InteractiveSave asset={asset} thing={thing} changed={changed} />}

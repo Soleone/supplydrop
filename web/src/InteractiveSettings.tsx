@@ -26,11 +26,13 @@ export function InteractiveSettings({
   values,
   changed,
   onChange,
+  onPreview,
 }: {
   thing: Interactive;
   values: Values;
   changed: Values;
   onChange: (values: Values) => void;
+  onPreview: (values: Values) => void;
 }) {
   const own = defaultValues(thing);
   const picker = presetSetting(thing);
@@ -53,6 +55,7 @@ export function InteractiveSettings({
             (placed.path === "SpikeFlare" && values.Attack !== "Spike")))
       }
       onChange={(value) => set(placed.path, value)}
+      onPreview={(value) => onPreview({ ...values, [placed.path]: value })}
     />
   );
   const slots = meshSlots(thing, values);
@@ -133,6 +136,7 @@ function SettingField({
   changed,
   disabled,
   onChange,
+  onPreview,
 }: {
   placed: Placed;
   value: Value;
@@ -140,6 +144,7 @@ function SettingField({
   changed: boolean;
   disabled: boolean;
   onChange: (value: Value) => void;
+  onPreview: (value: number) => void;
 }) {
   const { label, help } = setting;
   // Unreal makes up a tooltip from the name when the class has none.
@@ -255,7 +260,8 @@ function SettingField({
         step={step}
         disabled={disabled}
         value={[number]}
-        onValueChange={(next) => onChange([next].flat()[0])}
+        onValueChange={(next) => onPreview([next].flat()[0])}
+        onValueCommitted={(next) => onChange([next].flat()[0])}
       />
     </div>
   );
