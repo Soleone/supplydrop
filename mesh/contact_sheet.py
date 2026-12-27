@@ -26,7 +26,7 @@ def use_cycles(samples):
     return "CPU"
 
 
-def render_preview(low, path, sides):
+def render_preview(low, path, sides, center=None):
     """Four views of one object standing at the origin. sides: its width, depth and height in meters."""
     scene = bpy.context.scene
     for o in scene.objects:
@@ -46,7 +46,8 @@ def render_preview(low, path, sides):
     scene.camera = cam
     size = max(sides)
     cam.data.clip_start = size * 0.1  # the default hides things under 5 cm
-    center = Vector((0, 0, sides[2] / 2))
+    if center is None:
+        center = Vector((0, 0, sides[2] / 2))
     # Close enough that the sphere around it fills the view, so nothing long or flat ends up tiny and nothing is cut off.
     distance = 1.05 * Vector(sides).length / 2 / math.sin(cam.data.angle / 2)
     tiles = []

@@ -11,6 +11,7 @@ import { ModelsDialog } from "@/ModelsDialog";
 import { SetUpModels } from "@/ModelSetup";
 import { Segments } from "@/Segments";
 import { SetComposer } from "@/SetComposer";
+import { TentacleComposer, TentacleJobs, tentacleForms } from "@/TentacleComposer";
 import { ReplayComposer } from "@/showcase/ReplayComposer";
 
 /** Describe an asset on the left; every asset made so far on the right. An open one takes the whole page. */
@@ -36,14 +37,19 @@ export function GenerateMesh({
   onAddToProject: (asset: { pack: string; path: string }, label: string) => void;
 }) {
   const [error, setError] = useState("");
-  const [amount, setAmount] = useState<"one" | "set">("one");
+  const [choice, setChoice] = useState<"one" | "set" | "tentacles">("one");
+  const [form, setForm] = useState(tentacleForms[0]);
   const [chosenMethod, setMethod] = useState(lastMethod);
   const [choosing, setChoosing] = useState(false);
   if (!state) return offline && <p role="alert">{offline}</p>;
   const drawn = state.models.mesh.some(({ installed }) => installed);
   const written =
     kind !== "character" && Boolean(state.models.llm?.some(({ installed }) => installed));
-  if (state.setup || !(drawn || written)) return <SetUpModels state={state} refresh={refresh} />;
+  const tentacles = !SHOWCASE && kind === "creature" && state.hasBlender;
+  const fromModels = drawn || written;
+  const amount = !fromModels ? "tentacles" : choice === "tentacles" && !tentacles ? "one" : choice;
+  if (state.setup || !(fromModels || tentacles))
+    return <SetUpModels state={state} refresh={refresh} />;
   const methods = { drawn, written };
   const other = chosenMethod === "drawn" ? "written" : "drawn";
   const method = methods[chosenMethod] ? chosenMethod : other;
@@ -81,12 +87,16 @@ export function GenerateMesh({
             <Segments
               label="Make"
               items={[
-                { value: "one", label: "One" },
-                { value: "set", label: "A set" },
+                { value: "one", label: "One", disabled: !fromModels },
+                { value: "set", label: "A set", disabled: !fromModels },
+                ...(tentacles ? [{ value: "tentacles" as const, label: "Tentacles" }] : []),
               ]}
               value={amount}
-              onChange={setAmount}
+              onChange={setChoice}
             />
+            {amount === "tentacles" && (
+              <TentacleComposer form={form} onForm={setForm} refresh={refresh} />
+            )}
             <div hidden={amount !== "one"}>
               <AssetComposer
                 key={kind}
@@ -122,16 +132,26 @@ export function GenerateMesh({
               {problem}
             </p>
           )}
-          <AssetGrid
-            key={kind}
-            kind={kind}
-            state={state}
-            onOpen={onAsset}
-            onError={setError}
-            refresh={refresh}
-          >
-            <ModelsDialog models={state.models} move={state.move} refresh={refresh} />
-          </AssetGrid>
+          {amount === "tentacles" ? (
+            <TentacleJobs
+              form={form}
+              visible={visible && !draft}
+              state={state}
+              refresh={refresh}
+              onOpen={onOpen}
+            />
+          ) : (
+            <AssetGrid
+              key={kind}
+              kind={kind}
+              state={state}
+              onOpen={onAsset}
+              onError={setError}
+              refresh={refresh}
+            >
+              <ModelsDialog models={state.models} move={state.move} refresh={refresh} />
+            </AssetGrid>
+          )}
         </section>
       </div>
     </>

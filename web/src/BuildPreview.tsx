@@ -12,7 +12,7 @@ const files = import.meta.glob<string>("./creature-previews/*.glb", {
 /** A grey creature of this build, moving the way a new one will. scripts/creature-preview.mjs makes them. */
 export function BuildPreview({ build }: { build: string }) {
   return (
-    <div className="relative grid aspect-video w-full max-w-md place-items-center overflow-hidden rounded-lg bg-muted">
+    <div className="relative grid aspect-video w-full place-items-center overflow-hidden rounded-lg bg-muted">
       <Suspense fallback={<LoaderCircle className="motion-safe:animate-spin" />}>
         <TakeView
           key={build}

@@ -46,10 +46,16 @@ export function InteractiveSettings({
       value={values[placed.path]}
       own={own[placed.path]}
       changed={placed.path in changed}
-      disabled={!inUse(placed, values)}
+      disabled={
+        !inUse(placed, values) ||
+        (thing.type === "TentacleSnare" &&
+          ((placed.path === "SnapTurns" && values.Attack !== "Grab") ||
+            (placed.path === "SpikeFlare" && values.Attack !== "Spike")))
+      }
       onChange={(value) => set(placed.path, value)}
     />
   );
+  const slots = meshSlots(thing, values);
   const shown = all.filter(({ setting }) => !unseen(thing.type, setting));
   const hidden = all.filter(
     ({ setting, preset }) => unseen(thing.type, setting) && (!preset || preset === using),
@@ -71,10 +77,10 @@ export function InteractiveSettings({
         )}
         {shown.filter(({ preset }) => !preset).map(field)}
       </section>
-      {meshSlots(thing, values).length > 0 && (
+      {slots.length > 0 && (
         <section className="flex flex-col gap-3 rounded-lg border p-3">
           <h3 className="text-xs font-medium text-muted-foreground">Meshes</h3>
-          {meshSlots(thing, values).map(({ path, label, help }) => (
+          {slots.map(({ path, label, help }) => (
             <MeshChoice
               key={path}
               label={label}

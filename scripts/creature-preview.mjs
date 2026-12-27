@@ -9,11 +9,12 @@ import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer
 import { creatureBuilds, foxBodies } from '../src/drafts.js';
 
 const [build, input] = process.argv.slice(2);
-if (!creatureBuilds[build] || !input) throw new Error(`Give a build and a GLB. Builds: ${Object.keys(creatureBuilds).join(', ')}`);
+const tentacles = ['octopus', 'eldritch', 'jellyfish', 'ground', 'ceiling', 'tail'].includes(build);
+if ((!creatureBuilds[build] && !tentacles) || !input) throw new Error(`Give a build and a GLB. Builds: ${Object.keys(creatureBuilds).join(', ')}`);
 const folder = fileURLToPath(new URL('../web/src/creature-previews/', import.meta.url));
 const triangles = 5000;
 // How it gets around. The first one a creature has is what the preview starts with.
-const moves = ['Walk', 'Slither', 'Swim', 'Run', 'Dash', 'Fly'];
+const moves = tentacles ? ['Idle', 'Lash'] : ['Walk', 'Slither', 'Swim', 'Run', 'Dash', 'Fly'];
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)
@@ -60,7 +61,7 @@ scene.addChild(turned);
 
 const now = root.listMeshes().flatMap(mesh => mesh.listPrimitives()).reduce((sum, part) => sum + part.getIndices().getCount() / 3, 0);
 if (foxBodies.includes(creatureBuilds[build])) root.getAsset().copyright = 'Rig and animation based on the Khronos Fox by tomkranis, AsoboStudio and scurest, CC BY 4.0';
-await doc.transform(prune(), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: triangles / now, error: 0.03 }), resample(),
+await doc.transform(prune(), weld(), simplify({ simplifier: MeshoptSimplifier, ratio: Math.min(1, triangles / now), error: 0.03 }), resample(),
   prune(), meshopt({ encoder: MeshoptEncoder, level: 'high' }));
 await io.write(`${folder}${build}.glb`, doc);
 

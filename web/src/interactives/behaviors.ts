@@ -7,6 +7,7 @@ import { hangingCloth } from "@/interactives/hanging-cloth";
 import { hangingStrand } from "@/interactives/hanging-strand";
 import { movingPart } from "@/interactives/moving-part";
 import type { Setting } from "@/interactives/settings";
+import { makeSnare } from "@/interactives/tentacle-snare";
 import { surfaceSpline } from "@/interactives/surface-spline";
 
 type Kind = {
@@ -22,6 +23,12 @@ type Kind = {
 
 /** By Unreal class: how it behaves here. */
 export const behaviors: Record<string, Kind> = {
+  TentacleSnare: {
+    make: (_, values) => makeSnare(values),
+    unseen: ["bCheckObstacles", "bWatchPlayer"],
+    verb: "Attack now",
+    walk: true,
+  },
   MovingPart: { make: movingPart, unseen: [], verb: "Open or close", balls: true },
   HangingBridge: {
     make: hangingBridge,

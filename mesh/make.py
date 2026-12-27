@@ -8,6 +8,7 @@ usage: python3 make.py images <kind> <out> <prompt> [--model flux2] [--takes 4] 
        python3 make.py finish <kind> <out> <mesh stem> <image> <cutout> [--size m] [--triangles n]
                                      [--glow strength [--glow-colors #40e0d0 ...]] [--underside "plain planks"] [--match]
                                      [--glassy] [--opens [--seam share] [--front=-x]] [--pivot stands|hangs|wall|door|lid] [--build wolf]
+       python3 make.py tentacles <out> octopus 8 coral cups 2 1.4
        python3 make.py motion <out> <manny.glb> --prompt <text> [--duration 4] [--takes 3] [--loop] --seed n
        python3 make.py serve
 kind is prop, character or creature. Props and creatures need --size, the real length of their longest side in meters.
@@ -927,6 +928,11 @@ def execute(argv):
         show_place(args.cutout, args.stem, args.marks, args.picture, args.out)
     elif args.step == "touch":
         touch_up(args.kind, args.stem, args.out, args.mode, args.marks)
+    elif args.step == "tentacles":
+        step("Growing the arms and baking the animations")
+        args.out.mkdir(parents=True, exist_ok=True)
+        blender("creature/tentacles.py", args.out, args.form, args.arms, args.palette, args.detail, args.size, args.reach)
+        print((args.out / "rigged.json").read_text(), flush=True)
     elif args.step == "preview":
         step("Preparing animation preview")
         blender("preview.py", args.fbx)
@@ -1031,6 +1037,14 @@ p.add_argument("stem", type=Path)
 p.add_argument("out", type=Path)
 p.add_argument("mode", choices=["remove", "smooth"])
 p.add_argument("marks", help="JSON, a list of [x, y, z, radius] in the coordinates of the mesh's .glb")
+p = sub.add_parser("tentacles")
+p.add_argument("out", type=Path)
+p.add_argument("form", choices=["octopus", "eldritch", "ground", "ceiling", "jellyfish", "tail"])
+p.add_argument("arms", type=int, choices=range(1, 11))
+p.add_argument("palette", choices=["coral", "abyss", "reef"])
+p.add_argument("detail", choices=["cups", "barbs", "smooth"])
+p.add_argument("size", type=float)
+p.add_argument("reach", type=float)
 p = sub.add_parser("motion")
 p.add_argument("out", type=Path)
 p.add_argument("body", type=Path)

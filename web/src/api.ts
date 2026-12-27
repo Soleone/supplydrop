@@ -276,6 +276,7 @@ export const loadVideoMemory = () =>
 export type MeshJob = Omit<GenerationJob, "results" | keyof GenerationInput> & {
   /** "draft", "motion", or what is done to a master. */
   action: string;
+  recipe?: { form: string };
   /** How many takes of a motion it makes. */
   takes?: number;
   kind: MeshKind;
@@ -647,6 +648,7 @@ export type MeshSnapshot = {
   loaded: LoadedState;
   triangleLimits: Record<MeshKind, [number, number]>;
   metahuman?: MetahumanOptions;
+  hasBlender?: boolean;
   /** The animals a creature can be built like, and the body each has. */
   creatureBuilds: Record<string, string>;
   headCounts: number[];
@@ -701,6 +703,15 @@ export const startMaster = (
   });
 export const loadMaster = (id: string, signal: AbortSignal) =>
   api<{ jobs: MasterJob[] }>(`/api/meshes?id=${id}`, undefined, signal);
+export const generateTentacles = (input: {
+  form: string;
+  arms: number;
+  detail: string;
+  palette: string;
+  size: number;
+  reach: number;
+  pack: string;
+}) => api<{ job: MeshJob }>("/api/tentacles", input);
 export const loadMeshJobs = (signal?: AbortSignal) =>
   api<MeshSnapshot>("/api/drafts", undefined, signal);
 export const stopMesh = (id: string) => api<{ stopping: true }>("/api/meshes/stop", { id });
@@ -744,7 +755,13 @@ export type GeneratedMesh = {
   createdAt?: string;
   /** Whose work the animations build on, which has to be named wherever the model is used. */
   credit?: string;
-  delivery?: { seed?: number; quality?: MeshQuality; triangles?: number; sourceTriangles?: number };
+  delivery?: {
+    seed?: number;
+    quality?: MeshQuality;
+    triangles?: number;
+    sourceTriangles?: number;
+    form?: string;
+  };
 };
 export const generatedMesh = (asset: Pick<Asset, "kind" | "metadata">) =>
   masterLimits(asset) && (asset.metadata.generated as GeneratedMesh);

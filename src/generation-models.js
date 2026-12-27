@@ -45,8 +45,9 @@ export function modelLibrary(db, root, python) {
   const waiting = [];
   const failures = {};
 
+  const installedFolders = () => folders ??= root ? host.installed() : [];
   function list() {
-    folders ??= root ? host.installed() : [];
+    const folders = installedFolders();
     const hidden = db.prepare('SELECT id FROM hidden_models').all().map(({ id }) => id);
     return Object.fromEntries(Object.entries(groups).map(([type, models]) => [type, Object.entries(models).map(([id, { folder, native, gigabytes, ...model }]) => {
       const installed = !folder || folders.includes(folder);
@@ -154,6 +155,7 @@ export function modelLibrary(db, root, python) {
 
   return {
     list,
+    hasBlender: () => installedFolders().includes('blender'),
     move: () => ({ progress: current?.id === 'move' ? current.progress : undefined, error: failures.move }),
     /** Which folder downloads go to, what is free there, and the size of each model and whether it is somewhere else. */
     async files() {

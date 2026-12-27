@@ -35,12 +35,14 @@ export default function TakeView({
   url,
   before,
   clips,
+  mount,
   marking,
 }: {
   url: string;
   /** What it was before a change, to look at from the same side. */
   before?: string;
   clips?: string[];
+  mount?: string;
   marking?: Marking;
 }) {
   const [clip, setClip] = useState(clips?.[0]);
@@ -58,7 +60,7 @@ export default function TakeView({
       >
         <WebGLContextGuard onLost={setContextLost} />
         <Suspense fallback={null}>
-          <Fit refit={`${url}|${clip}`} still={!clip}>
+          <Fit refit={mount ? url : `${url}|${clip}`} still={!clip} mount={mount}>
             <group visible={!showsBefore}>
               <Take
                 url={url}

@@ -74,7 +74,8 @@ function meshEntry(
     return { ...entry, medium: draft.kind, title: draftTitle(draft), status, draft, opens };
   }
   // Exports and previews show their result in the asset's details, so they only matter here while they run.
-  if (job.action) return job.endedAt ? undefined : { ...entry, medium: "prop" };
+  if (job.action && job.action !== "tentacles")
+    return job.endedAt ? undefined : { ...entry, medium: "prop" };
   const saved = job.results.find((result) => "pack" in result);
   return { ...entry, opens: saved && { pack: saved.pack, path: saved.path } };
 }
