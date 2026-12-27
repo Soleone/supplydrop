@@ -95,11 +95,14 @@ def jaws(v, f, head):
     # a head can be held to one side
     slices = [snout[abs(snout[:, 1] - y) < 0.05 * long] for y in np.linspace(*np.percentile(snout[:, 1], [5, 95]), 8)]
     turn = np.polyfit(*np.array([(x[:, 1].mean(), (x[:, 0].min() + x[:, 0].max()) / 2) for x in slices if len(x) > 5]).T, 1)
-    aside = v[:, 0] - np.polyval(turn, v[:, 1])
     wide = np.percentile(abs(snout[:, 0] - np.polyval(turn, snout[:, 1])), 98)
+    # and its lower jaw can be modelled askew
+    skew = askew(v, f, hinge, way, down, long, drop, wide, turn) * np.maximum(ahead, 0)
+    straight = v - np.where(angle > 0, skew, 0)[:, None] * [1, 0, 0]
+    aside = straight[:, 0] - np.polyval(turn, v[:, 1])
     jaw *= step((2.2 * wide - abs(aside)) / (0.8 * wide))
     # what hangs further down than a chin is the neck, or an arm
-    at, low = underside(v, f, hinge, way, down, long, drop, wide, turn)
+    at, low = underside(straight, f, hinge, way, down, long, drop, wide, turn)
     if not (at < 0.6 * long).any():
         return None
     under_it = np.interp(ahead, at, low) + drop * np.maximum(ahead - at[-1], 0) + (0.15 + 0.3 * drop) * long
@@ -146,7 +149,8 @@ def jaws(v, f, head):
     parts = pieces(v, g) if len(g) else np.zeros(0, int)
     for part in set(parts.tolist()):
         i = np.unique(g[parts == part])
-        if np.ptp(ahead[i]) > 0.35 * long and abs(aside[i]).min() < 0.05 * long:
+        # the hook at the tip of a beak is not one
+        if ahead[i].min() < 0.6 * long and np.ptp(ahead[i]) > 0.35 * long and abs(aside[i]).min() < 0.05 * long:
             tongue[i] = True
     if tongue.any():
         share = np.clip(0.5 + angle[tongue].mean() / (2 * open_), 0.3, 1)
@@ -159,17 +163,31 @@ def jaws(v, f, head):
     teeth = (jaw < 0.01) & (angle < open_) & (ahead > 0.3 * long) & (ahead < at[-1]) & (abs(aside) < wide)
     room = np.degrees(np.arctan2(np.interp(ahead[teeth], at, low), ahead[teeth])) - angle[teeth]
     most = np.nanpercentile(np.append(room, 90), 1) - 3
-    shut_by = np.clip(min(lips(v, f, jaw, hinge, way, down, long, wide, turn), most), gape, gape + 15 * step((45 - gape) / 25))
+    shut_by = np.clip(min(lips(straight, f, jaw, hinge, way, down, long, wide, turn), most), gape, gape + 15 * step((45 - gape) / 25))
     up = turned(v, jaw, hinge, min(shut_by, 60))
     upper, lower = (up[k & (abs((up[:, 1:] - hinge[1:]) @ [np.sin(over), -np.cos(over)]) < 0.08 * long), 1] for k in (jaw < 0.01, jaw > 0.99))
     back = np.clip(upper.min() - lower.min() + 0.03 * long, 0, 0.25 * long) if len(upper) and len(lower) else 0
     print('mouth open', round(2 * open_, 1), 'deg, lips', round(shut_by, 1), 'deg, long', round(long / L, 2), 'pulled back', round(back / long, 2), 'hinge', hinge.round(3))
-    shut = up + jaw[:, None] * [0, back, 0]
+    shut = up + jaw[:, None] * np.stack([-skew, np.full(len(v), back), np.zeros(len(v))], 1)
     if tongue.any():
         # and stays behind the lips
         out = shut[jaw > 0.99, 1].min() + 0.15 * long - shut[tongue, 1].min()
         shut[tongue, 1] += max(out, 0) * step(ahead[tongue] / long)
     return dict(hinge=hinge, jaw=jaw, shut=shut)
+
+def askew(v, f, hinge, way, down, long, drop, wide, turn):
+    """How far the lower jaw goes to one side, as a share of the way to its tip."""
+    skin, below = BVHTree.FromPolygons(v.tolist(), f.tolist()), Vector((0, *down))
+    aside = np.linspace(-2.2, 2.2, 45) * wide
+    slopes = []
+    for at in np.linspace(0.6, 1, 13) * long:
+        y, z = hinge[1:] + at * way
+        hit = [skin.ray_cast(Vector((np.polyval(turn, y) + x, y, z)), below, (0.15 + 1.2 * drop) * long)[0] is not None for x in aside]
+        runs = np.split(np.arange(45), np.flatnonzero(np.diff(hit)) + 1)
+        jaw = max((run for run in runs if hit[run[0]]), key=len, default=None)
+        if jaw is not None:
+            slopes.append(aside[jaw].mean() / at)
+    return np.median(slopes) if slopes else 0
 
 def underside(v, f, hinge, way, down, long, drop, wide, turn):
     """How far down the lower jaw reaches, from its hinge to its tip."""
