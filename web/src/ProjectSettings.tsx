@@ -33,6 +33,12 @@ const fields: {
     example: "/Game/Packs",
     note: "Everything new goes here. What is already in the project stays where it is.",
   },
+  {
+    key: "maxTextureSize",
+    label: "Max texture size",
+    example: "2048",
+    note: "Caps fetched textures to this size in pixels (e.g. 1024, 2048). Leave blank for original size.",
+  },
 ];
 
 /** What a game wants done with the assets added to it, kept in its supplydrop.json. */
@@ -46,7 +52,7 @@ export function ProjectSettings({
   onSave: (settings: ImportSettings) => void;
 }) {
   const [form, setForm] = useState(settings);
-  const changed = fields.some(({ key }) => (form[key] ?? "") !== (settings[key] ?? ""));
+  const changed = fields.some(({ key }) => String(form[key] ?? "") !== String(settings[key] ?? ""));
   const set = fields.filter(({ key }) => settings[key]).map(({ label }) => label.toLowerCase());
   return (
     <details className="text-sm">
@@ -58,7 +64,7 @@ export function ProjectSettings({
         className="mt-3 flex flex-col gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          onSave(Object.fromEntries(fields.map(({ key }) => [key, form[key] ?? ""])));
+          onSave(Object.fromEntries(fields.map(({ key }) => [key, String(form[key] ?? "")])));
         }}
       >
         <p className="text-xs text-muted-foreground">
@@ -69,7 +75,7 @@ export function ProjectSettings({
             <span className="font-medium">{label}</span>
             <Input
               placeholder={example}
-              value={form[key] ?? ""}
+              value={String(form[key] ?? "")}
               onChange={({ target }) => setForm({ ...form, [key]: target.value })}
             />
             <span className="text-xs text-muted-foreground">{note}</span>

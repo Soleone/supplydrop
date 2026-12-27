@@ -11,6 +11,7 @@ const engine = process.env.SUPPLYDROP_UNREAL_EXE;
 // The first of ten MCP ports this worker may use.
 const port = Number(process.env.SUPPLYDROP_UNREAL_PORT || 8016);
 const exporter = readFileSync(new URL('./export_catalog.py', import.meta.url), 'utf8');
+const fetchProcessor = readFileSync(new URL('./process_fetch.py', import.meta.url), 'utf8');
 // The exit code that asks the queue to discard this workspace and stage the pack again from scratch.
 const startOver = 75;
 const fetchParent = process.env.SUPPLYDROP_FETCH_PARENT === '1';
@@ -415,16 +416,71 @@ result
   if (purpose !== 'fetch') await publish(pending, manifest);
 }
 
-// Moves staged packages to new paths, such as the folder a project keeps its packs in. The editor rewrites the paths
-// they store of each other, then saves them; their old paths keep redirectors, which fetch does not copy.
-async function move({ workspace, cacheRoot, move: moves }) {
-  if (workspace !== process.cwd() || !Object.keys(moves ?? {}).length) throw new Error('Expected a queue-owned workspace and packages to move');
+// Post-processes staged packages in one scratch-editor session: clears mesh materials (--mesh-only), downscales
+// oversized Texture2D bulk data (--max-tex), and/or moves packages into a project's packsFolder.
+async function processPackages({ workspace, cacheRoot, move: moves, meshOnly, maxTex, packages, resultPath }) {
+  const hasMoves = Boolean(moves && Object.keys(moves).length);
+  if (workspace !== process.cwd() || (!hasMoves && !meshOnly && !maxTex)) {
+    throw new Error('Expected a queue-owned workspace and packages to process');
+  }
+  const result = {};
   await withProject(project(workspace), cacheRoot, async python => {
-    status(`moving ${Object.keys(moves).length} packages`);
-    const { missing } = await python(`${unpack}
-moves = json.loads(${JSON.stringify(JSON.stringify(moves))})
+    await python(`${unpack}
 registry = unreal.AssetRegistryHelpers.get_asset_registry()
 registry.scan_paths_synchronous(['/Game'], force_rescan=True)
+True
+`, 10 * 60_000);
+    if (meshOnly && packages?.length) {
+      status(`clearing materials on ${packages.length} packages`);
+      const cleared = await python(`${unpack}
+${fetchProcessor}
+registry = unreal.AssetRegistryHelpers.get_asset_registry()
+clear_mesh_materials(registry, json.loads(${JSON.stringify(JSON.stringify(packages))}))
+`, 15 * 60_000);
+      Object.assign(result, cleared);
+      progress(`cleared materials on ${cleared.clearedMeshes} meshes`);
+    }
+    if (maxTex && !meshOnly && packages?.length) {
+      status(`downscaling textures over ${maxTex}px`);
+      const exportDir = mkdtempSync(join(workspace, 'tex-export-'));
+      const resizedDir = mkdtempSync(join(workspace, 'tex-resized-'));
+      try {
+        const { exported, skipped } = await python(`${unpack}
+${fetchProcessor}
+registry = unreal.AssetRegistryHelpers.get_asset_registry()
+export_oversized_textures(registry, json.loads(${JSON.stringify(JSON.stringify(packages))}), ${Number(maxTex)}, ${JSON.stringify(windows(exportDir))})
+`, 20 * 60_000);
+        const reimportItems = [];
+        for (const [index, item] of exported.entries()) {
+          const source = process.platform === 'win32' ? item.file : execFileSync('wslpath', ['-u', item.file], { encoding: 'utf8' }).trim();
+          const resized = join(resizedDir, `resized_${index}.png`);
+          const image = source.endsWith('.bmp') ? sharp(...readBmp(readFileSync(source))) : sharp(source);
+          await image.resize(maxTex, maxTex, { fit: 'inside', withoutEnlargement: true }).png({ compressionLevel: 2 }).toFile(resized);
+          reimportItems.push({ ...item, resizedFile: windows(resized) });
+        }
+        if (reimportItems.length) {
+          const reimported = await python(`${unpack}
+${fetchProcessor}
+reimport_resized_textures(json.loads(${JSON.stringify(JSON.stringify(reimportItems))}))
+`, 20 * 60_000);
+          result.downscaled = reimported.downscaled;
+          result.savedBytes = reimported.savedBytes;
+          if (skipped.length || reimported.skipped.length) result.skippedTextures = [...skipped, ...reimported.skipped];
+          progress(`downscaled ${reimported.downscaled} textures, saved ${(reimported.savedBytes / 1e6).toFixed(1)} MB`);
+        } else {
+          result.downscaled = 0;
+          result.savedBytes = 0;
+        }
+      } finally {
+        rmSync(exportDir, { recursive: true, force: true });
+        rmSync(resizedDir, { recursive: true, force: true });
+      }
+    }
+    if (hasMoves) {
+      status(`moving ${Object.keys(moves).length} packages`);
+      const { missing } = await python(`${unpack}
+moves = json.loads(${JSON.stringify(JSON.stringify(moves))})
+registry = unreal.AssetRegistryHelpers.get_asset_registry()
 renames = []
 for old, new in moves.items():
     found = registry.get_assets_by_package_name(old)
@@ -434,9 +490,11 @@ if not unreal.AssetToolsHelpers.get_asset_tools().rename_assets(renames): raise 
 unreal.EditorLoadingAndSavingUtils.save_dirty_packages(True, True)
 {'missing': [new for new in moves.values() if not registry.get_assets_by_package_name(new)]}
 `, 30 * 60_000);
-    if (missing.length) throw new Error(`Unreal did not move ${missing.join(', ')}`);
-    progress(`moved ${Object.keys(moves).length} packages`);
+      if (missing.length) throw new Error(`Unreal did not move ${missing.join(', ')}`);
+      progress(`moved ${Object.keys(moves).length} packages`);
+    }
   });
+  if (resultPath) writeFileSync(resultPath, JSON.stringify(result));
 }
 
 async function main(args) {
@@ -444,11 +502,11 @@ async function main(args) {
   if (!engine || !isAbsolute(engine) || !existsSync(engine) || !Number.isInteger(port) || port < 1024 || port > 65526 || (port <= 8000 && port + 9 >= 8000)) {
     throw new Error('Set SUPPLYDROP_UNREAL_EXE to Windows UnrealEditor.exe (its /mnt path under WSL); use a dedicated scratch MCP port (default 8016)');
   }
-  if (args[0] !== 'inventory' && JSON.parse(args[0]).move) return move(JSON.parse(args[0]));
   if (args[0] !== 'inventory') {
+    const request = JSON.parse(args[0]);
+    if (request.move || request.meshOnly || request.maxTex) return processPackages(request);
     // A crash can come from Unreal still building data it then has cached, and a big pack can outlast the export's
     // 90 minutes, so a fresh editor gets one more try. The download is kept and the export goes on where it stopped.
-    const request = JSON.parse(args[0]);
     try { return await stage(request); }
     catch (error) {
       if (request.purpose === 'fetch') throw error;

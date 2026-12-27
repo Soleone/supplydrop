@@ -926,10 +926,10 @@ export const loadPicks = (list: string, signal?: AbortSignal) =>
     signal,
   );
 
-/** Where a project wants what is added to it, as paths under /Game, from its supplydrop.json. */
+/** Where a project wants what is added to it, as paths under /Game (and optional maxTextureSize), from its supplydrop.json. */
 export type ImportSettings = Partial<
   Record<"packsFolder" | "characterSkeleton" | "characterPostProcess" | "chest", string>
->;
+> & { maxTextureSize?: number | string };
 /** engine is null when the .uproject file is gone. */
 export type Project = {
   name: string;
@@ -1078,8 +1078,15 @@ export type FetchTarget = { project: string } & (
   | { pack: string; path: string }
 );
 
+export type FetchOptions = {
+  meshOnly?: boolean;
+  maxTex?: number;
+};
+
 export type FetchPlan = {
   engine: string;
+  meshOnly?: boolean;
+  maxTex?: number;
   generated?: { kind: string; path: string; to: string; triangles?: number; route?: string }[];
   review?: { token: string; recover?: boolean; nanite?: boolean };
   packs: {
@@ -1091,6 +1098,12 @@ export type FetchPlan = {
     picked: string[];
     packages: { package: string; bytes: number }[];
     bytes: number;
+    breakdown?: Record<
+      "meshes" | "textures" | "materials" | "other",
+      { count: number; bytes: number }
+    >;
+    largestDependencies?: { package: string; bytes: number; mb: number; kind: string }[];
+    heavyTextures?: { count: number; bytes: number; mb: number };
   }[];
   conflicts: { package: string; file?: string; packs?: string[] }[];
   blockers: string[];
@@ -1106,6 +1119,7 @@ export type FetchPhase = {
     | "dependencies"
     | "exporting"
     | "moving"
+    | "processing"
     | "copying"
     | "retaining"
     | "rescanning"
@@ -1119,6 +1133,8 @@ export type FetchPhase = {
   bytesPerSecond?: number;
   files?: number;
   folder?: string;
+  maxTex?: number;
+  meshOnly?: boolean;
 };
 
 export type FetchJob = {
@@ -1135,7 +1151,15 @@ export type FetchJob = {
   phases: FetchPhase[];
   progress: string[];
   result?: {
-    copied?: { pack: string; files: number; kept: string | null }[];
+    copied?: {
+      pack: string;
+      files: number;
+      kept: string | null;
+      texturesDownscaled?: number;
+      savedBytes?: number;
+      savedMb?: number;
+      clearedMeshes?: number;
+    }[];
     imported?: { to: string; nanite?: boolean }[];
     /** Skeletons whose clips the project's characters can play from now on. */
     linked?: string[];
@@ -1145,9 +1169,11 @@ export type FetchJob = {
   workspace?: string;
 };
 
-export const planFetch = (target: FetchTarget) => api<FetchPlan>("/api/fetch/plan", target);
-export const startFetch = (target: FetchTarget & { nanite?: Nanite; update?: string }) =>
-  api<{ job: FetchJob }>("/api/fetch", target);
+export const planFetch = (target: FetchTarget & FetchOptions) =>
+  api<FetchPlan>("/api/fetch/plan", target);
+export const startFetch = (
+  target: FetchTarget & FetchOptions & { nanite?: Nanite; update?: string },
+) => api<{ job: FetchJob }>("/api/fetch", target);
 export const stopFetch = (id: string) => api<{ stopping: true }>("/api/fetch/stop", { id });
 
 /** The import as started from the page; status holds the lines its terminal would show, refreshed each second. */

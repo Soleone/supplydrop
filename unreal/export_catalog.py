@@ -182,6 +182,9 @@ def export_fetch_packages(registry, picked, output_path):
         visited.add(package)
         entry = read(package)
         if entry is not None:
+            found = registry.get_assets_by_package_name(package) or []
+            if found:
+                entry['assetClass'] = str(found[0].asset_class_path.asset_name)
             packages[package] = entry
             pending.extend(entry['uses'])
     Path(output_path).write_text(json.dumps({'packages': packages}), encoding='utf-8')

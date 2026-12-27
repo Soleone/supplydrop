@@ -13,7 +13,7 @@ import { addFolder, folders, removeFolder } from './folders.js';
 import { customPacks } from './custom-packs.js';
 import { collection } from './collection.js';
 import { draftCommand, motionCommand } from './draft-cli.js';
-import { addProject, applyFetch, fabWorker, fetchChoices, findProject, planFetch, planPackDownload, projectFile, projects, removeProject, setInProject } from './fetch.js';
+import { addProject, applyFetch, fabWorker, fetchChoices, findProject, parseMaxTextureSize, planFetch, planPackDownload, projectFile, projects, removeProject, setInProject } from './fetch.js';
 import { chosenLlms, visionsOf } from './labelers.js';
 import { auditMaterials } from './material-audit.js';
 import { backfillPlan, runMaterialBackfill } from './material-backfill.js';
@@ -73,7 +73,7 @@ const help = `Usage:
   supplydrop sets [name] [--project name] [--db path | --server port]
   supplydrop projects [add path/Game.uproject | remove name] [--db path]
   supplydrop folders [add path | remove path] [--db path]
-  supplydrop fetch (--list name | --set name | --path /Game/... [--path /Game/... ...] [--pack pack]) --project (name | path/Game.uproject) [--nanite inherit|on|off] [--update <review.token>]
+  supplydrop fetch (--list name | --set name | --path /Game/... [--path /Game/... ...] [--pack pack]) --project (name | path/Game.uproject) [--nanite inherit|on|off] [--max-tex px] [--mesh-only] [--update <review.token>]
                       [--apply [--stage-worker path --scratch dir --cache dir]] [--db path | --server port]
   supplydrop fetch --status [--server port]
   supplydrop config
@@ -112,7 +112,9 @@ it deletes only that kept copy and leaves the catalog, the pin, the project's fi
 Use fetch, not import, to add to a game project.
 A supplydrop.json beside the .uproject with {"packsFolder": "/Game/Packs"} puts every pack under that folder
 (/Game/DarkRuins/SM_Wall arrives as /Game/Packs/DarkRuins/SM_Wall): the scratch editor moves the packages before they are copied.
-It also takes characterSkeleton, characterPostProcess and chest, all of which the page sets under In this game in its project list.
+It also takes characterSkeleton, characterPostProcess, chest and maxTextureSize, all of which the page sets under In this game in its project list.
+--max-tex <px> downscales oversized staged Texture2D assets (0 disables a project's maxTextureSize default).
+--mesh-only (or --no-materials) skips transitive material and texture dependencies and clears mesh material slots.
 From WSL with a running server:
   supplydrop fetch --server 4317 --project Game --path '/Game/Pack/SM_Crate.SM_Crate' --apply
 Sets lists the clips a character plays together, each with its role, such as Idle, Walk left or Open door. --project adds
@@ -222,7 +224,9 @@ async function fetchServerAvailable(port) {
 
 function phaseLine(phase, since) {
   const labels = { queued: 'Queued', starting: 'Starting editor', downloading: 'Downloading with Fab', dependencies: 'Reading dependencies',
-    exporting: 'Exporting with legacy worker', moving: `Moving into ${phase.folder}`, copying: `Copying ${phase.files} files`,
+    exporting: 'Exporting with legacy worker', moving: `Moving into ${phase.folder}`,
+    processing: phase.meshOnly ? 'Clearing mesh materials' : phase.maxTex ? `Downscaling textures over ${phase.maxTex}px` : 'Processing staged packages',
+    copying: `Copying ${phase.files} files`,
     retaining: 'Saving the kept copy', rescanning: 'Rescanning editor', importing: `Importing ${phase.files} generated assets`, done: 'Done' };
   console.error(`[+${Math.floor((phase.startedAt - since) / 1000)}s] ${phase.title ? `${phase.title}: ` : ''}${labels[phase.name]}`);
 }
@@ -316,7 +320,7 @@ async function main([command, ...args]) {
     ['ingest', []], ['search', ['tag', 'ai-tag', 'kind', 'pack', 'skeleton', 'min-animations', 'with-animation', 'include-mannequin', 'hide-composites', 'limit', 'offset', 'text-only', 'in', 'pack-scope', 'cache', 'scratch', 'with-coverage', 'server']],
     ['packs', ['scope', 'query', 'cache', 'scratch', 'server', 'stage-worker', 'min-free-gib', 'plan', 'no-pin']],
     ['coverage', ['kind', 'pack']], ['audit-materials', ['pack', 'path']], ['analyze', ['pack', 'model', 'openai-url', 'limit']], ['unreal-exporter', []],
-    ['serve', ['port', 'stage-worker', 'scratch', 'cache', 'min-free-gib']], ['picks', ['add', 'pack', 'server']], ['tags', ['ai', 'server']], ['labels', ['project', 'since', 'server']], ['tag', ['add', 'remove', 'pack', 'server']], ['selection', ['server']], ['sets', ['project', 'server']], ['projects', []], ['folders', []], ['fetch', ['list', 'set', 'path', 'pack', 'project', 'nanite', 'update', 'apply', 'stage-worker', 'scratch', 'cache', 'server', 'status']],
+    ['serve', ['port', 'stage-worker', 'scratch', 'cache', 'min-free-gib']], ['picks', ['add', 'pack', 'server']], ['tags', ['ai', 'server']], ['labels', ['project', 'since', 'server']], ['tag', ['add', 'remove', 'pack', 'server']], ['selection', ['server']], ['sets', ['project', 'server']], ['projects', []], ['folders', []], ['fetch', ['list', 'set', 'path', 'pack', 'project', 'nanite', 'max-tex', 'mesh-only', 'no-materials', 'update', 'apply', 'stage-worker', 'scratch', 'cache', 'server', 'status']],
     ['generate', ['pack', 'duration', 'takes', 'seed', 'stereo', 'project', 'persona', 'server', 'status', 'stop']], ['generated', ['server', 'pack', 'prompt', 'seed']],
     ['master', ['triangles', 'route', 'server']], ['models', ['server']],
     ['backup', ['tier', 'dry-run', 'verify']],
@@ -329,7 +333,7 @@ async function main([command, ...args]) {
   const options = [...commandOptions.get(command)];
   if (!['unreal-exporter', 'selection'].includes(command)) options.push('db');
   const { values, positionals } = parseArgs({ args, allowPositionals: true,
-    options: Object.fromEntries(options.map(name => [name, { type: ['ai', 'no-stage', 'no-wait', 'retry-vision', 'apply', 'include-mannequin', 'hide-composites', 'text-only', 'with-coverage', 'status', 'plan', 'no-pin', 'stereo', 'dry-run', 'verify'].includes(name) ? 'boolean' : 'string',
+    options: Object.fromEntries(options.map(name => [name, { type: ['ai', 'no-stage', 'no-wait', 'retry-vision', 'apply', 'include-mannequin', 'hide-composites', 'text-only', 'with-coverage', 'status', 'plan', 'no-pin', 'stereo', 'dry-run', 'verify', 'mesh-only', 'no-materials'].includes(name) ? 'boolean' : 'string',
       multiple: ['vision', 'add', 'remove', 'redo', 'with-animation', 'path', 'tag', 'ai-tag'].includes(name) }])) });
   if (values.server !== undefined && values.db !== undefined) throw new Error('Use --server or --db, not both');
   if (['ingest', 'backfill-materials', 'backup'].includes(command) ? positionals.length !== 1 : command === 'search' ? !positionals.length && !values.tag && !values['ai-tag'] && !values.skeleton && !values['min-animations'] && !values['with-animation'] && !values.pack && !values.kind && !values['pack-scope']
@@ -352,6 +356,8 @@ async function main([command, ...args]) {
     throw new Error(`Invalid arguments for ${command}. See --help.`);
   }
   const { project, list, path, pack, set } = values;
+  const fetchMeshOnly = Boolean(values['mesh-only'] || values['no-materials']);
+  const fetchMaxTex = values['max-tex'] !== undefined ? parseMaxTextureSize(values['max-tex'], { allowZero: true, label: '--max-tex' }) : undefined;
   if (values.in !== undefined && values['text-only']) throw new Error('Use --in or --text-only, not both');
   const fields = values.in?.split(',') ?? (values['text-only'] ? searchTextFields : undefined);
   const packScope = values['pack-scope'];
@@ -495,7 +501,7 @@ async function main([command, ...args]) {
       return;
     }
     if (command === 'fetch' || command === 'picks') {
-      const result = command === 'fetch' ? await fetchOnServer(port, { project, list, path, pack, set, nanite: values.nanite, update: values.update }, values.apply) : await picksOnServer(port, positionals[0], values);
+      const result = command === 'fetch' ? await fetchOnServer(port, { project, list, path, pack, set, nanite: values.nanite, update: values.update, ...(fetchMeshOnly && { meshOnly: true }), ...(fetchMaxTex !== undefined && { maxTex: fetchMaxTex }) }, values.apply) : await picksOnServer(port, positionals[0], values);
       console.log(JSON.stringify(result, null, 2));
       return;
     }
@@ -702,7 +708,7 @@ async function main([command, ...args]) {
       const configured = values['stage-worker'] && values.scratch && values.cache;
       const scratch = configured && resolve(values.scratch);
       const plan = packDownload ? planPackDownload(db, packDownload, configured && { scratch })
-        : planFetch(db, fetchChoices(db, { list, path, pack, set }, previews), projectFile(db, project), values.nanite, values.update, { keepExisting: set !== undefined });
+        : planFetch(db, fetchChoices(db, { list, path, pack, set }, previews), projectFile(db, project), values.nanite, values.update, { keepExisting: set !== undefined, meshOnly: fetchMeshOnly, maxTex: fetchMaxTex });
       result = plan.download ?? plan;
       if (packDownload ? !values.plan : values.apply) {
         if (!configured) throw new Error('fetch --apply needs --stage-worker, --scratch and --cache');

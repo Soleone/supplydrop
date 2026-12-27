@@ -35,7 +35,7 @@
     "release:feedback": "pnpm dlx wrangler deploy -c web/src/feedback/wrangler.toml",
     "check": "pnpm run --no-bail \"/^test(:|$)/\"",
     "test": "node --test test/*.test.js",
-    "test:python": "cd test && python3 -m unittest export_catalog_test mesh_import_test mesh_master_test mesh_service_test motion_generate_test physics_bodies_test",
+    "test:python": "cd test && python3 -m unittest export_catalog_test mesh_import_test mesh_master_test mesh_service_test motion_generate_test physics_bodies_test process_fetch_test",
     "test:web": "pnpm --dir web exec tsc -b && pnpm --dir web exec vp test run"
   },
   "devDependencies": {

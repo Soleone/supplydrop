@@ -1485,4 +1485,101 @@ test('serves the catalog to a browser and shares picked assets with agents', asy
   await assert.rejects(f.cli('fetch', ...remote, '--list', 'remote', '--project', 'Game', '--apply'), /Start serve with --stage-worker, --scratch and --cache/);
 });
 
+test('browse.add: fetch plan reports breakdown and heavy textures, and supports --mesh-only and --max-tex', async t => {
+  const f = fixture(t);
+  const metadata = { fabTitle: 'Cathedral', fabUrl: 'https://www.fab.com/listings/cathedral', fabEngineVersion: 'UE_5.8' };
+  const manifest = f.writeManifest('Cathedral', [
+    { ...mesh('SKM_Statue'), kind: 'skeletal-mesh', metadata: { ...metadata, unrealClass: 'SkeletalMesh' } },
+    { path: '/Game/Props/MI_Stone.MI_Stone', name: 'MI_Stone', kind: 'material', metadata: { ...metadata, unrealClass: 'MaterialInstanceConstant' } },
+    { path: '/Game/Props/T_Stone_D.T_Stone_D', name: 'T_Stone_D', kind: 'texture', metadata: { ...metadata, unrealClass: 'Texture2D', width: 8192, height: 8192 } },
+    { path: '/Game/Props/T_Stone_N.T_Stone_N', name: 'T_Stone_N', kind: 'texture', metadata: { ...metadata, unrealClass: 'Texture2D', width: 1024, height: 1024 } },
+    { path: '/Game/Props/T_BigMask.T_BigMask', name: 'T_BigMask', kind: 'texture', metadata: { ...metadata, unrealClass: 'Texture2D', width: 2048, height: 2048 } },
+  ], {
+    '/Game/Props/SKM_Statue': { uses: ['/Game/Props/SK_Statue', '/Game/Props/PHYS_Statue', '/Game/Props/MI_Stone'], bytes: 5_000_000 },
+    '/Game/Props/SK_Statue': { uses: [], bytes: 500_000 },
+    '/Game/Props/PHYS_Statue': { uses: [], bytes: 200_000 },
+    '/Game/Props/MI_Stone': { uses: ['/Game/Props/MF_Detail', '/Game/Props/T_Stone_D', '/Game/Props/T_Stone_N', '/Game/Props/T_BigMask'], bytes: 100_000 },
+    '/Game/Props/MF_Detail': { uses: [], bytes: 50_000 },
+    '/Game/Props/T_Stone_D': { uses: [], bytes: 40_000_000 },
+    '/Game/Props/T_Stone_N': { uses: [], bytes: 1_000_000 },
+    '/Game/Props/T_BigMask': { uses: [], bytes: 12_000_000 },
+  });
+  await f.cli('ingest', manifest);
+  const projectDir = join(f.dir, 'Game');
+  mkdirSync(join(projectDir, 'Content'), { recursive: true });
+  const project = join(projectDir, 'Game.uproject');
+  writeFileSync(project, JSON.stringify({ EngineAssociation: '5.9' }));
+  await f.cli('projects', 'add', projectDir);
+
+  const plan = (...args) => f.cli('fetch', '--project', 'Game', '--pack', 'Cathedral', '--path', '/Game/Props/SKM_Statue.SKM_Statue', ...args);
+  const full = await plan();
+  assert.deepEqual(full.packs[0].breakdown, {
+    meshes: { count: 1, bytes: 5_000_000 },
+    textures: { count: 3, bytes: 53_000_000 },
+    materials: { count: 1, bytes: 100_000 },
+    other: { count: 3, bytes: 750_000 },
+  });
+  assert.deepEqual(full.packs[0].heavyTextures, { count: 2, bytes: 52_000_000, mb: 52 });
+  assert.equal(full.packs[0].largestDependencies.length, 5);
+  assert.deepEqual(full.packs[0].largestDependencies[0], { package: '/Game/Props/T_Stone_D', bytes: 40_000_000, mb: 40, kind: 'texture' });
+  assert.equal(full.packs[0].largestDependencies.some(d => d.package === '/Game/Props/SKM_Statue'), false);
+
+  // Per-project maxTextureSize default and --max-tex override / disable (0).
+  writeFileSync(join(projectDir, 'supplydrop.json'), JSON.stringify({ maxTextureSize: 2048 }));
+  assert.equal((await plan()).maxTex, 2048);
+  assert.equal((await plan('--max-tex', '1024')).maxTex, 1024);
+  assert.equal((await plan('--max-tex', '0')).maxTex, undefined);
+  await assert.rejects(plan('--max-tex', '32'), /64 and 16384/);
+
+  // --mesh-only and --no-materials skip materials, material functions, and textures, keeping skeleton and physics asset.
+  const meshOnly = await plan('--mesh-only');
+  assert.equal(meshOnly.meshOnly, true);
+  assert.equal(meshOnly.maxTex, undefined);
+  assert.deepEqual(meshOnly.packs[0].packages.map(p => p.package).sort(), ['/Game/Props/PHYS_Statue', '/Game/Props/SKM_Statue', '/Game/Props/SK_Statue']);
+  assert.deepEqual(meshOnly.packs[0].heavyTextures, { count: 0, bytes: 0, mb: 0 });
+  const noMaterials = await plan('--no-materials');
+  assert.deepEqual(noMaterials, meshOnly);
+
+  // Apply with --mesh-only and --max-tex against a fake worker verifying requests and results.
+  const worker = join(f.dir, 'stage.mjs');
+  const seen = join(f.dir, 'seen.jsonl');
+  writeFileSync(worker, `#!${process.execPath}
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+const req = JSON.parse(process.argv[2]);
+appendFileSync(${JSON.stringify(seen)}, JSON.stringify(req) + '\\n');
+if (req.meshOnly) {
+  if (req.resultPath) writeFileSync(req.resultPath, JSON.stringify({ clearedMeshes: 1 }));
+} else if (req.maxTex) {
+  if (req.resultPath) writeFileSync(req.resultPath, JSON.stringify({ downscaled: 2, savedBytes: 35_000_000 }));
+} else {
+  mkdirSync('Content/Props', { recursive: true });
+  for (const name of ['SKM_Statue', 'SK_Statue', 'PHYS_Statue', 'MI_Stone', 'MF_Detail', 'T_Stone_D', 'T_Stone_N', 'T_BigMask']) {
+    writeFileSync('Content/Props/' + name + '.uasset', name);
+  }
+  writeFileSync(req.manifest, JSON.stringify({ packages: {
+    '/Game/Props/SKM_Statue': { uses: ['/Game/Props/SK_Statue', '/Game/Props/PHYS_Statue', '/Game/Props/MI_Stone'], bytes: 1, assetClass: 'SkeletalMesh' },
+    '/Game/Props/SK_Statue': { uses: [], bytes: 1, assetClass: 'Skeleton' },
+    '/Game/Props/PHYS_Statue': { uses: [], bytes: 1, assetClass: 'PhysicsAsset' },
+    '/Game/Props/MI_Stone': { uses: ['/Game/Props/MF_Detail', '/Game/Props/T_Stone_D'], bytes: 1, assetClass: 'MaterialInstanceConstant' },
+    '/Game/Props/MF_Detail': { uses: [], bytes: 1, assetClass: 'MaterialFunction' },
+    '/Game/Props/T_Stone_D': { uses: [], bytes: 1, assetClass: 'Texture2D' },
+  } }));
+}
+`, { mode: 0o700 });
+  const scratch = join(f.dir, 'scratch');
+  const cache = join(f.dir, 'cache');
+  const appliedMesh = await plan('--mesh-only', '--apply', '--stage-worker', worker, '--scratch', scratch, '--cache', cache);
+  assert.deepEqual(appliedMesh.copied[0].clearedMeshes, 1);
+  assert.deepEqual(readdirSync(join(projectDir, 'Content', 'Props')).sort(), ['PHYS_Statue.uasset', 'SKM_Statue.uasset', 'SK_Statue.uasset']);
+
+  rmSync(join(projectDir, 'Content', 'Props'), { recursive: true });
+  const appliedTex = await plan('--max-tex', '2048', '--apply', '--stage-worker', worker, '--scratch', scratch, '--cache', cache);
+  assert.equal(appliedTex.copied[0].texturesDownscaled, 2);
+  assert.equal(appliedTex.copied[0].savedBytes, 35_000_000);
+  assert.equal(appliedTex.copied[0].savedMb, 35);
+  const calls = readFileSync(seen, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(calls.some(call => call.meshOnly === true), true);
+  assert.equal(calls.some(call => call.maxTex === 2048), true);
+});
+
 });

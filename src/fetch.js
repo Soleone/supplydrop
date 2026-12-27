@@ -25,7 +25,7 @@ const motionScript = fileURLToPath(new URL('../motion/fbx.py', import.meta.url))
 const version = text => text?.match(/^(?:UE_)?(\d+)\.(\d+)$/)?.slice(1).map(Number);
 const older = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);
 const relative = name => name.replace(/^\/Game\//, '');
-const phaseMinutes = { starting: 20, downloading: 91, dependencies: 16, exporting: 95, moving: 50, copying: 30 };
+const phaseMinutes = { starting: 20, downloading: 91, dependencies: 16, exporting: 95, moving: 50, processing: 50, copying: 30 };
 const phaseLimits = Object.fromEntries(Object.entries(phaseMinutes).map(([phase, minutes]) => [phase, minutes * 60_000]));
 const stalled = (phase, ms) => new Error(`Fetch stalled in ${phase} after ${ms / 1000} seconds`);
 
@@ -33,14 +33,32 @@ const stalled = (phase, ms) => new Error(`Fetch stalled in ${phase} after ${ms /
 // one folder: /Game/DarkRuins/SM_Wall lands at /Game/Packs/DarkRuins/SM_Wall. Generated characters and motions are imported
 // on "characterSkeleton", which also learns to play the clips of fetched packs, characters with "characterPostProcess" as their post-process Anim Blueprint.
 // A chest that opens becomes a child of the Blueprint "chest", with its own body and lid.
-const importSettings = ['packsFolder', 'characterSkeleton', 'characterPostProcess', 'chest'];
+// "maxTextureSize" caps fetched Texture2D dimensions in pixels (e.g. 2048).
+const pathSettings = ['packsFolder', 'characterSkeleton', 'characterPostProcess', 'chest'];
+const importSettings = [...pathSettings, 'maxTextureSize'];
 const settingsFile = project => join(dirname(project), 'supplydrop.json');
+
+export function parseMaxTextureSize(value, { allowZero = false, label = 'maxTextureSize' } = {}) {
+  if (value === undefined || value === null || (typeof value === 'string' && !value.trim())) return null;
+  let number;
+  if (typeof value === 'number') number = value;
+  else if (typeof value === 'string' && /^\d+$/.test(value.trim())) number = Number(value.trim());
+  else throw new Error(`${label} must be an integer between 64 and 16384 (e.g. 1024, 2048)`);
+  if (!Number.isInteger(number)) throw new Error(`${label} must be an integer between 64 and 16384 (e.g. 1024, 2048)`);
+  if (allowZero && number === 0) return 0;
+  if (number < 64 || number > 16384) throw new Error(`${label} must be an integer between 64 and 16384 (e.g. 1024, 2048)`);
+  return number;
+}
+
 function projectSettings(project) {
   const settings = settingsFile(project);
   if (!existsSync(settings)) return {};
   const values = JSON.parse(readFileSync(settings, 'utf8'));
-  for (const key of importSettings) {
+  for (const key of pathSettings) {
     if (values[key] !== undefined && !/^\/Game(\/\w+)+$/.test(values[key])) throw new Error(`${settings}: ${key} must be a ${key === 'packsFolder' ? 'folder' : 'path'} under /Game, such as /Game/Packs`);
+  }
+  if (values.maxTextureSize !== undefined) {
+    values.maxTextureSize = parseMaxTextureSize(values.maxTextureSize, { label: `${settings}: maxTextureSize` });
   }
   return values;
 }
@@ -51,7 +69,14 @@ export function setProjectSettings(db, { project, ...given }) {
   if (!existsSync(file)) throw new Error(`No Unreal project at ${file}`);
   const values = projectSettings(file);
   for (const [key, value] of Object.entries(given)) {
-    if (!importSettings.includes(key) || typeof value !== 'string') throw new Error(`Choose ${importSettings.join(', ')} as text`);
+    if (!importSettings.includes(key)) throw new Error(`Choose ${importSettings.join(', ')}`);
+    if (key === 'maxTextureSize') {
+      const parsed = parseMaxTextureSize(value, { allowZero: true });
+      if (parsed) values.maxTextureSize = parsed;
+      else delete values.maxTextureSize;
+      continue;
+    }
+    if (typeof value !== 'string') throw new Error(`Choose ${pathSettings.join(', ')} as text`);
     const path = value.trim().match(/^(?:.*')?(\/Game(?:\/\w+)+)(?:\.\w+)?'?$/)?.[1];
     if (value.trim() && !path) throw new Error(`${value.trim()} is not a path under /Game. In Unreal, right-click the asset and choose Copy Reference`);
     if (path) values[key] = path;
@@ -230,13 +255,84 @@ export function setInProject(db, set, project) {
   return { ...set, clips: set.clips.map(clip => ({ ...clip, inProject: added(clip) })) };
 }
 
+const materialOrTextureClasses = new Set([
+  'Material', 'MaterialInstanceConstant', 'MaterialInstance', 'MaterialFunction',
+  'MaterialFunctionInterface', 'MaterialParameterCollection',
+  'Texture2D', 'TextureCube', 'Texture2DArray', 'VolumeTexture', 'VirtualTexture2D',
+]);
+
+function isMaterialOrTexture(info, entry) {
+  const assetClass = entry?.assetClass ?? info?.unrealClass;
+  if (assetClass && materialOrTextureClasses.has(assetClass)) return true;
+  return Boolean(info && ['material', 'decal', 'texture'].includes(info.kind));
+}
+
+function packAssetInfo(db, pack) {
+  const map = new Map();
+  if (!db) return map;
+  const rows = db.prepare(`SELECT path, kind, json_extract(source, '$.width') AS width,
+    json_extract(source, '$.height') AS height, json_extract(source, '$.unrealClass') AS unrealClass
+    FROM assets WHERE pack = ?`).all(pack);
+  for (const row of rows) {
+    const pkg = packageOf(row.path);
+    if (!map.has(pkg)) map.set(pkg, row);
+  }
+  return map;
+}
+
+function breakdownGroup(kind) {
+  if (kind === 'static-mesh' || kind === 'skeletal-mesh') return 'meshes';
+  if (kind === 'texture') return 'textures';
+  if (kind === 'material' || kind === 'decal') return 'materials';
+  return 'other';
+}
+
+const toMb = bytes => Number((bytes / 1e6).toFixed(2));
+
+function summarizePackages(found, pickedPackages, infoByPackage) {
+  const breakdown = {
+    meshes: { count: 0, bytes: 0 },
+    textures: { count: 0, bytes: 0 },
+    materials: { count: 0, bytes: 0 },
+    other: { count: 0, bytes: 0 },
+  };
+  let heavyCount = 0;
+  let heavyBytes = 0;
+  const transitive = [];
+  for (const [name, bytes] of found) {
+    const info = infoByPackage.get(name);
+    const kind = info?.kind ?? 'other';
+    const group = breakdownGroup(kind);
+    breakdown[group].count += 1;
+    breakdown[group].bytes += bytes;
+    if (kind === 'texture') {
+      const maxDim = Math.max(Number(info.width) || 0, Number(info.height) || 0);
+      if (maxDim > 2048 || bytes > 10_000_000) {
+        heavyCount += 1;
+        heavyBytes += bytes;
+      }
+    }
+    if (!pickedPackages.has(name)) {
+      transitive.push({ package: name, bytes, mb: toMb(bytes), kind });
+    }
+  }
+  transitive.sort((a, b) => b.bytes - a.bytes || a.package.localeCompare(b.package));
+  return {
+    breakdown,
+    largestDependencies: transitive.slice(0, 5),
+    heavyTextures: { count: heavyCount, bytes: heavyBytes, mb: toMb(heavyBytes) },
+  };
+}
+
 // Every package the roots need, by following hard dependencies. lookup(name) gives { bytes, uses } or nothing.
-function closure(roots, lookup) {
+function closure(roots, lookup, { skip } = {}) {
+  const rootSet = new Set(roots);
   const found = new Map();
   const missing = new Set();
   const visit = name => {
     if (found.has(name) || missing.has(name)) return;
     const entry = lookup(name);
+    if (!rootSet.has(name) && skip?.(name, entry)) return;
     if (!entry) return missing.add(name);
     found.set(name, entry.bytes);
     entry.uses.forEach(visit);
@@ -272,7 +368,8 @@ function catalogPackages(db, pack) {
 // so we stage whole packs when necessary, but copy only the closure. Planning touches nothing.
 // With keepExisting, what the project already has stays and only the rest is added. Clips need little more than their
 // skeleton, which one set shares with the next.
-export function planFetch(db, chosen, project, nanite = 'inherit', update, { keepExisting = false } = {}) {
+export function planFetch(db, chosen, project, nanite = 'inherit', update, { keepExisting = false, meshOnly = false, maxTex } = {}) {
+  if (typeof meshOnly !== 'boolean') throw new Error('meshOnly must be a boolean');
   const engine = JSON.parse(readFileSync(project, 'utf8')).EngineAssociation;
   const content = join(dirname(project), 'Content');
   const isGenerated = db.prepare("SELECT 1 FROM assets WHERE pack = ? AND path = ? AND json_extract(source, '$.generated') IS NOT NULL");
@@ -292,7 +389,11 @@ export function planFetch(db, chosen, project, nanite = 'inherit', update, { kee
   } else if (generated.conflicts.length || review?.recover) {
     generated.blockers.push(review?.recover ? 'Recover the interrupted update before fetching.' : 'Generated asset already imported. Normal fetch cannot overwrite it.');
   }
-  const folder = packsFolder(project);
+  const { packsFolder: folder, maxTextureSize } = projectSettings(project);
+  const parsedMaxTex = maxTex !== undefined && maxTex !== null && maxTex !== ''
+    ? parseMaxTextureSize(maxTex, { allowZero: true, label: '--max-tex' })
+    : undefined;
+  const effectiveMaxTex = meshOnly ? null : parsedMaxTex === 0 ? null : (parsedMaxTex ?? maxTextureSize ?? null);
   const picks = chosen.filter(pick => !isGenerated.get(pick.pack, pick.path) && !(keepExisting && inContent(content, placed(packageOf(pick.path), folder))));
   const present = chosen.length - picks.length - generated.items.length;
   const owner = new Map();
@@ -305,7 +406,10 @@ export function planFetch(db, chosen, project, nanite = 'inherit', update, { kee
     const info = db.prepare(`SELECT max(json_extract(source, '$.fabTitle')) AS title, max(json_extract(source, '$.fabUrl')) AS fabUrl,
       max(json_extract(source, '$.fabEngineVersion')) AS engineVersion FROM assets WHERE pack = ?`).get(pack);
     const label = info.title ?? pack;
-    const { found, missing } = closure(picked.map(pick => packageOf(pick.path)), catalogPackages(db, pack));
+    const infoByPackage = packAssetInfo(db, pack);
+    const pickedPackages = picked.map(pick => packageOf(pick.path));
+    const skip = meshOnly ? (name, entry) => isMaterialOrTexture(infoByPackage.get(name), entry) : undefined;
+    const { found, missing } = closure(pickedPackages, catalogPackages(db, pack), { skip });
     for (const name of found.keys()) {
       const to = placed(name, folder);
       const existing = inContent(content, to);
@@ -320,14 +424,17 @@ export function planFetch(db, chosen, project, nanite = 'inherit', update, { kee
       blockers.push(`${label}: needs Unreal ${info.engineVersion.replace('UE_', '')} or newer, the project uses ${engine}`);
     }
     const downloadBytes = estimates?.get(pack, info.engineVersion)?.estimatedBytes || null;
+    const summary = summarizePackages(found, new Set(pickedPackages), infoByPackage);
     return { pack, ...info, downloadBytes, indexedPackBytes: stagedSizes.get(pack).bytes, picked: picked.map(pick => pick.path), missing,
       packages: [...found].map(([name, bytes]) => ({ package: name, ...(folder && { to: placed(name, folder) }), bytes })),
-      bytes: found.values().reduce((sum, bytes) => sum + bytes, 0) };
+      bytes: found.values().reduce((sum, bytes) => sum + bytes, 0), ...summary };
   });
   const skeletons = unlinkedSkeletons(db, chosen, project, content);
   if (present === chosen.length) blockers.push('Everything here is already in the project');
   if (conflicts.length) blockers.push(`${conflicts.length} packages already exist in the project or come from two packs`);
-  return { project, engine, content, ...(review && { review }), ...(update && { update }), ...(folder && { packsFolder: folder }), ...(keepExisting && { keepExisting, present }), ...(skeletons && { skeletons }), packs, conflicts: [...conflicts, ...generated.conflicts],
+  return { project, engine, content, ...(review && { review }), ...(update && { update }), ...(folder && { packsFolder: folder }),
+    ...(meshOnly && { meshOnly: true }), ...(effectiveMaxTex && { maxTex: effectiveMaxTex }),
+    ...(keepExisting && { keepExisting, present }), ...(skeletons && { skeletons }), packs, conflicts: [...conflicts, ...generated.conflicts],
     blockers: [...blockers, ...generated.blockers], ...(generated.items.length && { generated: generated.items }) };
 }
 
@@ -500,11 +607,12 @@ async function stageFetch(worker, request, { signal, onLine, bundled, limits }) 
     const limit = phase === 'starting' && !bundled ? 2 * 3600_000 : limits[phase];
     timer = setTimeout(() => deadline.abort(stalled(phase, limit)), limit).unref();
   };
-  enter(request.move ? 'moving' : 'starting');
+  const isProcess = Boolean(request.move || request.meshOnly || request.maxTex);
+  enter(request.move ? 'moving' : isProcess ? 'processing' : 'starting');
   const lines = createInterface({ input: staged.child.stderr });
   lines.on('line', line => {
     const next = onLine(line);
-    if (next && !request.move) enter(next);
+    if (next && !isProcess) enter(next);
   });
   let kill;
   const interrupt = () => {
@@ -537,7 +645,7 @@ function packageFiles(content, name) {
   return parts.some(file => file === `${base}.uasset` || file === `${base}.umap`) ? parts.map(file => join(dir, file)) : [];
 }
 
-function retainedClosure(db, pack, directory, picked) {
+function retainedClosure(db, pack, directory, picked, { skip } = {}) {
   let packages;
   try { ({ packages } = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8'))); }
   catch { return null; }
@@ -552,7 +660,7 @@ function retainedClosure(db, pack, directory, picked) {
     const bytes = parts.filter(file => /\.(?:uasset|umap|ubulk|uexp|uptnl)$/.test(file))
       .reduce((sum, file) => sum + lstatSync(join(content, file)).size, 0);
     if (entry?.bytes === bytes) return entry;
-  });
+  }, { skip });
   return missing.length ? null : found;
 }
 
@@ -619,8 +727,10 @@ async function copyPacks(plan, { db, worker, scratch, cache, signal, onProgress,
       const queuedEngine = revision?.split(':').at(-1);
       const canRetain = revision && (!queuedEngine || queuedEngine === engineVersion);
       discardRetainedPack(db, scratch, pack, { staleOnly: true });
+      const infoByPackage = packAssetInfo(db, pack);
+      const skip = plan.meshOnly ? (name, entry) => isMaterialOrTexture(infoByPackage.get(name), entry) : undefined;
       const kept = revision && retainedPack(db, scratch, pack);
-      let found = kept && retainedClosure(db, pack, kept, picked);
+      let found = kept && retainedClosure(db, pack, kept, picked, { skip });
       let content = join(found ? kept : workspace, 'Content');
       let packages;
       const reused = Boolean(found);
@@ -640,7 +750,7 @@ async function copyPacks(plan, { db, worker, scratch, cache, signal, onProgress,
         } else request.picked = picked;
         await stageFetch(worker, request, workerOptions);
         ({ packages = {} } = JSON.parse(readFileSync(manifest, 'utf8')));
-        const fresh = closure(picked.map(packageOf), name => packages[name]);
+        const fresh = closure(picked.map(packageOf), name => packages[name], { skip });
         if (fresh.missing.length) throw new Error(`${pack}: the staged pack lacks ${fresh.missing.join(', ')}`);
         found = fresh.found;
       }
@@ -661,20 +771,39 @@ async function copyPacks(plan, { db, worker, scratch, cache, signal, onProgress,
         return { pack, path, pinned: plan.download.keep, reused };
       }
       const names = [...found.keys()].map(name => placed(name, plan.packsFolder));
-      if (plan.packsFolder) {
-        // Only the editor can move packages: each one stores the paths of those it uses, which a plain copy would break.
-        phase('moving', { folder: plan.packsFolder });
-        log(`moving ${found.size} packages into ${plan.packsFolder}`);
+      const needsMove = Boolean(plan.packsFolder);
+      const needsMeshOnly = Boolean(plan.meshOnly);
+      const needsMaxTex = Boolean(plan.maxTex && !plan.meshOnly);
+      let processed;
+      if (needsMove || needsMeshOnly || needsMaxTex) {
+        // Only the editor can move packages, clear mesh material slots, or downscale Texture2D source data.
+        if (needsMove) {
+          phase('moving', { folder: plan.packsFolder });
+          log(`moving ${found.size} packages into ${plan.packsFolder}`);
+        } else {
+          phase('processing', { ...(needsMaxTex && { maxTex: plan.maxTex }), ...(needsMeshOnly && { meshOnly: true }) });
+          log(needsMeshOnly ? `clearing materials on ${found.size} packages` : `capping textures to ${plan.maxTex}px`);
+        }
         if (reused || canRetain) {
-          // Relocation rewrites package references. Keep the cached originals untouched.
+          // Processing mutates staged packages. Keep the cached originals untouched.
           if (packages) moveWorkspace = mkdtempSync(join(workspace, 'move-'));
           const from = content;
           const originals = filesFor([...found.keys()]);
           content = join(moveWorkspace, 'Content');
           await copyFiles(originals, from, content, signal);
         }
-        await stageFetch(worker, { workspace: moveWorkspace, cacheRoot: cache, move: Object.fromEntries([...found.keys()].map((name, i) => [name, names[i]])) },
-          workerOptions);
+        const resultPath = join(moveWorkspace, 'process-result.json');
+        await stageFetch(worker, {
+          workspace: moveWorkspace,
+          cacheRoot: cache,
+          ...(needsMove && { move: Object.fromEntries([...found.keys()].map((name, i) => [name, names[i]])) }),
+          ...(needsMeshOnly && { meshOnly: true, packages: [...found.keys()] }),
+          ...(needsMaxTex && { maxTex: plan.maxTex, packages: [...found.keys()] }),
+          ...((needsMeshOnly || needsMaxTex) && { resultPath }),
+        }, workerOptions);
+        if ((needsMeshOnly || needsMaxTex) && existsSync(resultPath)) {
+          processed = JSON.parse(readFileSync(resultPath, 'utf8'));
+        }
       }
       // An earlier pack of this fetch may have brought the same package.
       const wanted = plan.keepExisting ? names.filter(name => !inContent(plan.content, name)) : names;
@@ -695,7 +824,19 @@ async function copyPacks(plan, { db, worker, scratch, cache, signal, onProgress,
         else if (canRetain && packRevision(db, pack) === revision) keptAt = retainPack(db, scratch, pack, workspace, packages);
       } catch (error) { log(`files were copied but the fetch cache could not be updated: ${error.message}`); }
       await rm(workspace, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(error => log(`could not remove temporary workspace: ${error.message}`));
-      copied.push({ pack, assets: picked, packages: wanted.length, files: files.length, kept: keptAt });
+      copied.push({
+        pack,
+        assets: picked,
+        packages: wanted.length,
+        files: files.length,
+        kept: keptAt,
+        ...(processed?.downscaled !== undefined && {
+          texturesDownscaled: processed.downscaled,
+          savedBytes: processed.savedBytes,
+          savedMb: toMb(processed.savedBytes),
+        }),
+        ...(processed?.clearedMeshes !== undefined && { clearedMeshes: processed.clearedMeshes }),
+      });
     } catch (error) {
       if (plan.download) {
         await rm(workspace, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }).catch(() => {});

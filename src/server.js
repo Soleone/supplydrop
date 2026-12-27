@@ -127,7 +127,11 @@ function listedProject(db, name) {
 
 function fetchPlan(db, previewDir, input) {
   const target = listedProject(db, input.project);
-  return planFetch(db, fetchChoices(db, input, previewDir), target, input.nanite, input.update, { keepExisting: input.set !== undefined });
+  return planFetch(db, fetchChoices(db, input, previewDir), target, input.nanite, input.update, {
+    keepExisting: input.set !== undefined,
+    meshOnly: Boolean(input.meshOnly),
+    maxTex: input.maxTex,
+  });
 }
 
 const scanSummary = ({ revision, ids, uncataloged, groups }) => ({ revision, assets: ids.size, uncataloged,

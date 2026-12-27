@@ -258,10 +258,13 @@ test('browse.project-settings: a pasted reference is kept as its path, an empty 
   const written = () => JSON.parse(readFileSync(file, 'utf8'));
   addProject(db, directory);
   const set = settings => setProjectSettings(db, { project: 'Game', ...settings })[0].settings;
-  assert.deepEqual(set({ chest: "/Script/Engine.Blueprint'/Game/World/BP_Chest.BP_Chest'", packsFolder: ' /Game/Packs ' }), { chest: '/Game/World/BP_Chest', packsFolder: '/Game/Packs' });
+  assert.deepEqual(set({ chest: "/Script/Engine.Blueprint'/Game/World/BP_Chest.BP_Chest'", packsFolder: ' /Game/Packs ', maxTextureSize: '2048' }),
+    { chest: '/Game/World/BP_Chest', packsFolder: '/Game/Packs', maxTextureSize: 2048 });
   writeFileSync(file, JSON.stringify({ ...written(), note: 'ours' }));
-  assert.deepEqual(set({ chest: '' }), { packsFolder: '/Game/Packs' });
+  assert.deepEqual(set({ chest: '', maxTextureSize: '' }), { packsFolder: '/Game/Packs' });
   assert.deepEqual(written(), { packsFolder: '/Game/Packs', note: 'ours' });
+  assert.throws(() => set({ maxTextureSize: '32' }), /64 and 16384/);
+  assert.throws(() => set({ maxTextureSize: 'big' }), /64 and 16384/);
   assert.throws(() => set({ chest: 'BP_Chest' }), /Copy Reference/);
   assert.throws(() => set({ note: '/Game/X' }), /Choose/);
   assert.equal(written().note, 'ours');
