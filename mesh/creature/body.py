@@ -3,6 +3,9 @@ import bmesh, bpy, numpy as np
 from mathutils import Matrix, Vector
 from mathutils.kdtree import KDTree
 
+class Reject(Exception):
+    pass
+
 def load(src):
     """The largest mesh of a GLB, alone in the scene as Creature, with its vertices and triangles in world space. A .blend is opened as it is."""
     if str(src).endswith('.blend'):
@@ -27,7 +30,7 @@ def arrays(body):
     return (np.array([x.co for x in body.data.vertices]), np.array([t.vertices[:] for t in body.data.loop_triangles]))
 
 def without_scraps(body):
-    """Takes away small pieces of the mesh that float well clear of the rest. Returns the body, its vertices and triangles."""
+    """Takes away small pieces of the mesh that float well clear of the rest, and refuses one with a big piece like that. Returns the body, its vertices and triangles."""
     v, f = arrays(body)
     size = np.ptp(v, 0).max()
     spot = np.unique(np.round(v, 5), axis=0, return_inverse=True)[1].ravel()
@@ -51,7 +54,9 @@ def without_scraps(body):
         tree.balance()
         near = [i for i in loose if min(tree.find(x)[2] for x in v[piece == i]) < 0.02 * size]
         loose -= set(near)
-    scraps = np.isin(piece, [i for i in loose if area[i] < 0.03])
+    if any(area[i] >= 0.03 for i in loose):
+        raise Reject('This mesh is in several pieces')
+    scraps = np.isin(piece, list(loose))
     if scraps.any():
         b = bmesh.new()
         b.from_mesh(body.data)
