@@ -8,6 +8,7 @@ import { addProject, planFetch } from '../src/fetch.js';
 import { modelHost } from '../src/model-host.js';
 import sharp from 'sharp';
 import { briefStore } from '../src/briefs.js';
+import { onlineQueue } from '../src/generation-queue.js';
 import { buildingClaude, fixture, seeingCodex } from './mesh-fixture.js';
 
 const chest = { action: 'new', kind: 'prop', prompt: 'An oak chest', llm: 'claude:claude-sonnet-5-6:medium', triangles: 6000, size: 0.8, style: 'Bright cartoon' };
@@ -208,6 +209,54 @@ test('generate.llm-animate: animations are added without touching the rest, also
   await meshes.wait();
   assert.match(asked()[3].found, /^lamp[\s\S]*Walk/);
   assert.doesNotMatch(asked()[3].found, /reshaped/);
+});
+
+test('generate.creature-animate: a language model adds animations to a creature the app rigged, from the same start each time', async t => {
+  const { directory, meshes, pack, packs } = fixture(t);
+  const asked = buildingClaude(t, directory, [{ clips: 'Open' }, { clips: 'Walk' }]);
+  const { id } = await meshes.draft({ action: 'new', kind: 'creature', prompt: 'a gaunt wolf', size: 1.6, imageModel: 'flux2', build: 'wolf', auto: true });
+  await meshes.wait();
+  const asset = () => meshes.drafts().drafts[0];
+  const animate = { action: 'animate', id, change: 'It opens its mouth' };
+  await assert.rejects(meshes.draft(animate), /Choose the language model/);
+  const llm = 'claude:claude-opus-5-6:medium';
+  await meshes.draft({ ...animate, llm });
+  await meshes.wait();
+  await meshes.draft({ ...animate, change: 'It limps', llm });
+  await meshes.wait();
+  assert.equal(asset().error, undefined);
+  const [plain, opens, limps] = asset().takes.finish;
+  assert.deepEqual([opens.clips, limps.clips, limps.changes], [['Idle', 'Walk', 'Open'], ['Idle', 'Walk'], ['It opens its mouth', 'It limps']]);
+  assert.deepEqual([opens.from, opens.build, opens.files.master, opens.animated.rigged, limps.animated.rigged], [plain.from, 'wolf', plain.files.master, plain.files.glb, plain.files.glb]);
+  assert.match(asked()[0].prompt, /bones\.txt/);
+  assert.match(asked()[1].found, /creature\.glb[\s\S]*Open/);
+  // A gait it changed has the speed of the new one.
+  assert.deepEqual(limps.built.clips.Walk, { frames: 24, metres_per_second: 0.7 });
+
+  await meshes.draft({ action: 'save', id, pack: pack.pack });
+  await meshes.wait();
+  const { path } = asset().saved[0];
+  const saved = JSON.parse(readFileSync(join(packs.target(pack.pack).directory, `${path}.json`), 'utf8'));
+  assert.deepEqual([saved.animatedBy, saved.llm], [llm, undefined]);
+  assert.match(saved.credit, /CC BY 4\.0/);
+  meshes.master({ action: 'export', pack: pack.pack, path, triangles: 30000 });
+  await meshes.wait();
+  assert.match(meshes.list().jobs[0].error, /would lose/);
+});
+
+test('generate.llm-parallel: several are written at once, and the rest wait their turn', async () => {
+  const add = onlineQueue(2);
+  const events = [];
+  const gates = [0, 1, 2].map(() => Promise.withResolvers());
+  const works = gates.map(({ promise }, i) => add(async () => { events.push(i); await promise; if (!i) throw new Error('broke'); }).catch(error => error.message));
+  await new Promise(setImmediate);
+  assert.deepEqual(events, [0, 1]);
+  gates[0].resolve();
+  assert.equal(await works[0], 'broke');
+  await new Promise(setImmediate);
+  assert.deepEqual(events, [0, 1, 2]);
+  gates.forEach(({ resolve }) => resolve());
+  await Promise.all(works);
 });
 
 const noSandbox = process.platform !== 'linux' || spawnSync('bwrap', ['--unshare-all', '--ro-bind', '/', '/', 'true']).status !== 0;

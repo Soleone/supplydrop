@@ -350,6 +350,8 @@ export type DraftTake = {
   before?: string;
   /** The animations in its file. */
   clips?: string[];
+  /** Set when a language model added animations to the app's own. */
+  animated?: { by: string; seconds: number; usd?: number };
   /** Latest Unreal 5.9 MetaHuman preview rendered for an MH Garment take. */
   metahuman?: MetahumanPreview;
   /** The main colors of a game mesh, most common first. */
@@ -517,9 +519,9 @@ export const changePicture = (id: string, change: string, auto?: boolean) =>
   draftAction({ action: "change", id, change, auto });
 /** Builds another mesh from the same picture, that is checked for what was wrong. */
 export const fixMesh = (id: string, change: string) => draftAction({ action: "fix", id, change });
-/** Adds or changes animations of what a language model built, and nothing else about it. */
-export const animateMesh = (id: string, change: string) =>
-  draftAction({ action: "animate", id, change });
+/** Adds or changes animations of a creature or of what a language model built, which then does it itself, and nothing else about it. */
+export const animateMesh = (id: string, change: string, llm?: string) =>
+  draftAction({ action: "animate", id, change, llm });
 /** A ball over the picked mesh, in the coordinates of its file: x, y, z and radius. */
 export type Mark = [x: number, y: number, z: number, radius: number];
 export type TouchMode = "remove" | "smooth";
@@ -710,6 +712,8 @@ export type GeneratedMesh = {
   model?: string;
   /** The language model that built it with Blender code. */
   llm?: string;
+  /** The language model that added animations to the app's own. */
+  animatedBy?: string;
   /** The animations of a creature or a prop's moving parts by name. */
   clips?: Record<string, { frames: number; metres_per_second: number }>;
   createdAt?: string;

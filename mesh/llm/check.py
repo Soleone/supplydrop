@@ -1,8 +1,10 @@
 """Runs a build.py that makes an asset from nothing, measures it and takes its picture. A clips.py beside it runs right after
-it, with its variables, and may only add or change clips.
+it, with its variables, and may only add or change clips. Then only those clips are shown and measured. With a creature.glb, build.py
+only loads that finished creature.
 
-blender -b --factory-startup --python-exit-code 1 -P check.py -- <folder> [sides | clips | close X Y Z SIZE YAW PITCH | final]
-sides, clips and close show the scene as built. final bakes one texture set, writes asset.glb and shows that file."""
+blender -b --factory-startup --python-exit-code 1 -P check.py -- <folder> [sides | clips | close X Y Z SIZE YAW PITCH | final | bones]
+sides, clips and close show the scene as built. final bakes one texture set, writes asset.glb and shows that file. bones lists the
+skeleton in bones.txt."""
 import hashlib
 import json
 import re
@@ -61,6 +63,12 @@ def looks():
     return found
 
 
+def keys(action):
+    """What a clip does, to see which ones clips.py added or changed."""
+    curves = [c for layer in action.layers for strip in layer.strips for bag in strip.channelbags for c in bag.fcurves]
+    return sorted((c.data_path, c.array_index, tuple(tuple(k.co) for k in c.keyframe_points)) for c in curves)
+
+
 execute("build.py")
 scene = bpy.context.scene
 meshes = [o for o in scene.objects if o.type == "MESH"]
@@ -76,9 +84,16 @@ if len(rigs) > 1:
 rig = rigs[0] if rigs else None
 
 
+finished = (folder / "creature.glb").is_file()
 placed = {o: o.matrix_basis.copy() for o in scene.objects}
+if mode == "bones":
+    (folder / "bones.txt").write_text("name < parent: head -> tail at rest, in meters\n" + "".join(
+        f"{b.name} < {b.parent.name if b.parent else '-'}: {[round(x, 3) for x in b.head_local]} -> {[round(x, 3) for x in b.tail_local]}\n" for b in rig.data.bones))
+    sys.exit()
+old_clips = {}
 if (folder / "clips.py").is_file():
     before = looks()
+    old_clips = {a.name: keys(a) for a in bpy.data.actions}
     execute("clips.py")
     if changed := sorted(name for name, mark in {**before, **looks()}.items() if before.get(name) != mark or name not in scene.objects):
         raise ValueError(f"clips.py may only add or change clips, but it also changed {changed}")
@@ -105,8 +120,9 @@ def play(action):
 
 
 def lay_out_clips():
-    """The exporter leaves out clips of plain objects, such as a lid, unless they lie on a track."""
-    for action in actions:
+    """The exporter leaves out clips of plain objects, such as a lid, unless they lie on a track. Viewers
+    play the first one."""
+    for action in sorted(actions, key=lambda a: a.name != "Idle"):
         play(action)
         for o in [o for o in scene.objects if o.animation_data and o.animation_data.action]:
             slot, o.animation_data.action = o.animation_data.action_slot, None
@@ -518,17 +534,22 @@ def bake():
 actions = list(bpy.data.actions)
 for action in actions:
     action.name = re.sub(r"\W+", "_", action.name)  # Unreal changes other names, and then the clip is not found
+kept = [a for a in actions if old_clips.get(a.name) == keys(a)]
+fresh = [a for a in actions if a not in kept]
 report = facts()
-report["clips"] = {a.name: clip_facts(a) | ({"metres_per_second": ground_speed(a)} if rig and mode == "final" else {}) for a in actions}
+report["clips"] = {a.name: clip_facts(a) | ({"metres_per_second": ground_speed(a)} if rig and mode == "final" else {}) for a in fresh}
+if kept:
+    report["unchanged_clips"] = [a.name for a in kept]
 rest()
 picture = folder / f"{mode}.png"
 if mode == "final":
     joints, moves = moving_parts() if actions and not rig else ({}, {})
-    report["glows"] = bake()
-    if rig:
-        join(low)
-    else:
-        one_mesh(joints)
+    if not finished:
+        report["glows"] = bake()
+        if rig:
+            join(low)
+        else:
+            one_mesh(joints)
     if joints:
         rig, actions = hinge_rig(joints, moves)
         placed = {}
@@ -540,7 +561,7 @@ if mode == "final":
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(folder / "asset.glb"))
     arrived = {t.name for o in bpy.context.scene.objects if o.animation_data for t in o.animation_data.nla_tracks}
-    if missing := set(report["clips"]) - arrived:
+    if missing := {*report["clips"], *report.get("unchanged_clips", [])} - arrived:
         raise ValueError(f"asset.glb lost the clips {sorted(missing)}")
     for o in bpy.context.scene.objects:
         if o.animation_data:
@@ -568,14 +589,15 @@ else:
         lowest, highest = stage.bounds(low)
         stage.light(288, 8)
         shots = []
-        for action in actions:
+        shown_clips = fresh or actions
+        for action in shown_clips:
             play(action)
             first, last = action.frame_range
             for frame in np.linspace(first, last, 7)[:6]:
                 scene.frame_set(round(frame))
                 shots.append(stage.shot((lowest + highest) / 2, 1.3 * float(np.linalg.norm(highest - lowest)), 50, 15))
         stage.sheet(shots, 6, picture)
-        report["rows"] = [a.name for a in actions]
+        report["rows"] = [a.name for a in shown_clips]
     else:
         raise ValueError(f"Unknown mode {mode}")
 print("REPORT " + json.dumps(report))

@@ -29,11 +29,14 @@ export function LlmField({
   kind,
   value,
   drafts,
+  clips = false,
   onChange,
 }: {
   kind: MeshKind;
   value: string;
   drafts: MeshSnapshot["drafts"];
+  /** It only makes animations, which takes less. */
+  clips?: boolean;
   onChange: (spec: string) => void;
 }) {
   const { agent, model, effort } = readSpec(value)!;
@@ -54,8 +57,9 @@ export function LlmField({
   };
   const { models, problem } = found?.agent === agent ? found : {};
   const seconds = usualSeconds(drafts, "finish", { model: value });
-  const takes =
-    seconds !== undefined
+  const takes = clips
+    ? "Takes 5 to 30 minutes."
+    : seconds !== undefined
       ? `Usually takes ${elapsed(0, seconds * 1000)}.`
       : kind === "creature"
         ? "Takes 15 to 60 minutes."
@@ -86,7 +90,7 @@ export function LlmField({
       )}
       <p className="text-xs text-muted-foreground">
         {takes} Uses a good part of your plan's limit:{" "}
-        {kind === "creature" ? "2 to 5" : "0.50 to 2.50"} dollars at API prices.
+        {clips ? "1 to 2" : kind === "creature" ? "2 to 5" : "0.50 to 2.50"} dollars at API prices.
       </p>
     </div>
   );

@@ -170,7 +170,7 @@ export function AssetAbout({
   }, [asset]);
   const links = found?.key === assetKey(asset) ? found : null;
   const made = generatedMesh(asset);
-  const limits = SHOWCASE || made?.llm ? null : masterLimits(asset);
+  const limits = SHOWCASE || made?.llm || made?.animatedBy ? null : masterLimits(asset);
   const generated = generatedSound(asset);
   const recipe = generated ?? generatedMotion(asset);
   const fab = asset.facts.find(([label]) => label === "Fab page")?.[1];

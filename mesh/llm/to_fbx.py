@@ -91,17 +91,22 @@ def save(objects, **more):
                              axis_up="Z", mesh_smooth_type="FACE", path_mode="COPY", embed_textures=True, add_leaf_bones=False, **more)
 
 
-material = unreal_material()
-body.data.materials.clear()
-body.data.materials.append(material)
-body.name = name
-if rig:
+if rig and rig.animation_data:
     # Clips on muted tracks would stay out of the file.
-    if rig.animation_data:
-        rig.animation_data.action = None
-        for track in rig.animation_data.nla_tracks:
-            track.mute = False
-            track.strips[0].name = track.name
-    save([rig, body], bake_anim=True, bake_anim_use_all_actions=False, bake_anim_use_nla_strips=True, bake_anim_simplify_factor=0)
+    rig.animation_data.action = None
+    for track in rig.animation_data.nla_tracks:
+        track.mute = False
+        track.strips[0].name = track.name
+if (out / "creature.glb").is_file():
+    # The app's own creature, so in the way its rig writes it.
+    import fbx
+    fbx.save(out / f"{name}.fbx", body)
 else:
-    save([body, *hulls(body)], bake_anim=False)
+    material = unreal_material()
+    body.data.materials.clear()
+    body.data.materials.append(material)
+    body.name = name
+    if rig:
+        save([rig, body], bake_anim=True, bake_anim_use_all_actions=False, bake_anim_use_nla_strips=True, bake_anim_simplify_factor=0)
+    else:
+        save([body, *hulls(body)], bake_anim=False)

@@ -352,13 +352,13 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       return writing(async () => {
         begin(job);
         const onStep = text => { job.progress = text; };
-        return timed(job, buildStep(drafts.get(job.draft)), () => buildWithLlm({ ...asked, name: slugOf(prompt, 5)?.replaceAll('-', '_') || 'asset',
+        return timed(job, buildStep(drafts.get(job.draft), job), () => buildWithLlm({ ...asked, name: slugOf(prompt, 5)?.replaceAll('-', '_') || 'asset',
           sandbox: fake ? folder => [process.execPath, [fake, folder]] : host.sandboxedBlender, signal: signalOf(job), onStep, onLook: at => { job.look = at; } }));
       }, signalOf(job));
     };
     if (job.step !== 'save') {
-      const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, marks: job.marks, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
-      if (job.check && drafts.get(job.draft).settings.llm) await writeChecked(job, tools);
+      const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
+      if (job.check && (job.clipsOnly || drafts.get(job.draft).settings.llm)) await writeChecked(job, tools);
       else if (job.check && job.auto) await buildChecked(job, tools);
       else {
         await drafts.run(job.draft, job.step, job.auto, tools);
@@ -439,7 +439,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   // Has a language model look at what another one wrote, and that one correct it once.
   async function writeChecked(job, tools) {
     const id = job.draft;
-    const asked = job.clipsOnly ? `\nIts animations were changed for this, so it has to be right now: ${job.change}` : '';
+    const asked = job.clipsOnly ? `\nIts animations were changed for this, so it has to be right now: ${job.change}\nNothing but its animations can still change. Its shape, parts and colors are accepted as they are, so judge only the animations.` : '';
     const check = async () => {
       const draft = drafts.get(id);
       const take = drafts.picked(draft, 'finish');
@@ -447,7 +447,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const [sides, moves, reference] = [inside(take.files.preview), inside(take.moves), drafts.referenceFile(id)].map(file => file && readFileSync(file));
       begin(job, 'Checking the result');
       try {
-        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job)), { kind: draft.kind, prompt: wanted(draft) + asked, clips: take.clips }, { sides, moves, reference }));
+        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job)), { kind: draft.kind, prompt: (draft.settings.llm ? wanted(draft) : draft.prompt) + asked, clips: take.clips?.filter(clip => !take.unchanged?.includes(clip)), unchanged: take.unchanged }, { sides, moves, reference }));
         drafts.review(id, take.id, { ok: usable, reason });
         return usable ? undefined : reason;
       } catch (error) {
@@ -589,7 +589,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const metadata = { prompt: asset.prompt, skinOf: asset.skinOf, style: asset.style, kind: asset.kind, size: asset.size ?? null,
       imageOrigin: asset.imageOrigin, imageModel: asset.imageModel, imageSeed: asset.imageSeed, delivery: built.delivery,
       model: built.delivery?.model ?? 'microsoft/TRELLIS.2-4B', openEdges: built.open_edges,
-      referenceDetail: built.reference_detail, pose: built.pose, llm: built.llm,
+      referenceDetail: built.reference_detail, pose: built.pose, llm: built.llm, animatedBy: built.animatedBy,
       ...(built.clips && { clips: built.clips }),
       // Reptiles and insects have a skeleton and movements of their own.
       ...(built.clips && foxBodies.includes(creatureBuilds[built.delivery.build]) && { credit: 'Skeleton, idle, walk and run based on the Khronos Fox by PixelMannen (CC0), tomkranis, AsoboStudio and scurest (CC BY 4.0)' }),
@@ -620,7 +620,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       await useGpu(job, () => runOnGpu(job, work), job.action === 'motion' ? 'kimodo' : undefined);
     } catch (error) {
       if (job.state !== 'stopping') job.error = error.message;
-      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, clipsOnly: job.clipsOnly, marks: job.marks, touch: job.touch, head: job.head } });
+      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head } });
       // A job the server's end interrupts goes on from where it is.
       if (job.action === 'draft' && !closing.signal.aborted) backToFinished(job);
       if (job.motion && job.error) motions.note(job.motion, { error: job.error });
@@ -678,13 +678,14 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   const sizeStep = { id: 'size', name: 'Estimate the size', turn: 'size', time: 'size' };
   const checkStep = { id: 'check', name: 'Check the result', turn: 'check', time: 'check' };
   const previewStep = { id: 'preview', name: 'Pose the preview', turn: 'preview', time: 'preview' };
-  const buildStep = ({ kind, settings: { llm } }) => ({ id: 'finish', name: `Build it with ${llmOf(llm).model}`, turn: 'finish', time: `llm ${llm} ${kind}` });
+  const buildStep = ({ kind, settings }, { clipsOnly, llm = settings.llm }) => ({ id: 'finish', name: `${clipsOnly ? 'Animate' : 'Build'} it with ${llmOf(llm).model}`, turn: 'finish', time: `llm ${clipsOnly ? 'clips ' : ''}${llm} ${kind}` });
   const saveStep = kind => ({ id: 'save', name: 'Save to the pack', turn: 'save', time: `save ${kind}` });
 
   // What each step of a draft takes on this machine.
-  function madeBy(draft, { head, marks } = {}) {
+  function madeBy(draft, job = {}) {
+    const { head, marks } = job;
     const { kind, size, skinOf, pick, settings: { imageModel, takes, meshModel, quality, underside, assembly, back, pivot, llm } } = draft;
-    if (llm) return { finish: () => [buildStep(draft), ...(draft.settings.check ? [checkStep] : [])] };
+    if (llm || job.clipsOnly) return { finish: () => [buildStep(draft, job), ...(draft.settings.check ? [checkStep] : [])] };
     const cutout = { id: 'cutout', name: 'Cut it out', turn: 'cutout', time: 'cutout' };
     const place = marks || (pick.image && drafts.picked(draft, 'image').place);
     const sized = assembly === 'metahuman-garment' || (size && (kind !== 'prop' || pivot));
@@ -731,12 +732,12 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     return job;
   }
 
-  function startDraft(id, { step, auto, pack, change, clipsOnly, marks, touch, head }) {
+  function startDraft(id, { step, auto, pack, change, clipsOnly, llm, marks, touch, head }) {
     const missing = setup();
     if (missing) throw new Error(missing);
     const { prompt, kind, skinOf, settings, pick } = drafts.get(id);
     // A skin is painted over a shape that is known to be right.
-    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, clipsOnly, marks, touch, head, check: settings.check && !skinOf, prompt, kind });
+    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, clipsOnly, llm, marks, touch, head, check: settings.check && !skinOf, prompt, kind });
   }
 
   // Everything but the look comes from the mesh. A skin of a skin belongs to the same original.
@@ -814,9 +815,13 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     }
     if (action === 'animate') {
       const asset = drafts.get(id);
-      if (!asset.settings.llm) throw new Error('Only a language model can add animations, to what it built itself');
+      if (!asset.settings.llm && asset.kind !== 'creature') throw new Error('Only creatures and what a language model built can get animations this way');
       if (!asset.pick.finish) throw new Error('The game mesh comes first');
-      startDraft(id, { step: 'finish', change: change.trim(), clipsOnly: true, pack });
+      // What it built itself it also animates. For other creatures it has to be chosen.
+      const llm = asset.settings.llm ? undefined : input.llm;
+      if (!asset.settings.llm && !llm) throw new Error('Choose the language model that animates it, like claude:claude-opus-5-6:medium');
+      if (llm) llmOf(llm);
+      startDraft(id, { step: 'finish', change: change.trim(), clipsOnly: true, llm, pack });
       return drafts.get(id);
     }
     // The picture is right but the mesh isn't, so another one is built from it.
@@ -861,7 +866,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const { error } = asset;
       const rejected = !error?.touch && error?.head === undefined && (drafts.picked(asset, 'finish') ?? drafts.picked(asset, 'mesh'))?.review?.ok === false;
       if (!rejected && !error) throw new Error('Nothing went wrong with that asset');
-      startDraft(id, asset.settings.llm ? { ...error, step: 'finish', change: error?.change ?? (rejected ? drafts.picked(asset, 'finish').review.reason : undefined) }
+      startDraft(id, asset.settings.llm || error?.clipsOnly ? { ...error, step: 'finish', change: error?.change ?? (rejected ? drafts.picked(asset, 'finish').review.reason : undefined) }
         : rejected ? { step: 'mesh', auto: true, pack: error?.pack } : error);
       return drafts.get(id);
     }

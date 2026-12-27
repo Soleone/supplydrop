@@ -173,6 +173,7 @@ export async function masterAction(db, packs, job, build) {
     return { ...result, available: false, bytes: 0 };
   }
   if (meta.llm) throw new Error('A language model built this mesh. Ask it for another version on its page');
+  if (meta.animatedBy) throw new Error('A language model added animations to this creature, which another export would lose');
   if (hash(archive) !== meta.master.sha256) throw new Error('Master checksum mismatch');
   const { kind } = meta;
   const [min, max] = triangleLimits[kind];

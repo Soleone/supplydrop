@@ -82,7 +82,7 @@ export async function draftCommand(args, defaultPort, api) {
   if (action === 'part' && rest.length === 2) {
     return follow(await post({ action: 'new', partOf: id, prompt: rest[1], auto: values.auto, pack: values.pack, check: !values.unchecked, ...settings }));
   }
-  if (['change', 'fix', 'animate'].includes(action) && rest.length === 2) return follow(await post({ action, id, change: rest[1], auto: action !== 'change' || values.auto, pack: values.pack }));
+  if (['change', 'fix', 'animate'].includes(action) && rest.length === 2) return follow(await post({ action, id, change: rest[1], llm: settings.llm, auto: action !== 'change' || values.auto, pack: values.pack }));
   if (action === 'head' && rest.length === 2) return follow(await post({ action, id, head: Number(rest[1]) - 1 }));
   if (action === 'cutout' && rest.length === 2) return post({ action, id, imageData: readPicture(resolve(rest[1])) });
   if (action === 'pick' && rest.length === 3) return post({ action, id, step, take });

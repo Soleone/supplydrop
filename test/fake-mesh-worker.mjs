@@ -178,9 +178,9 @@ if (process.argv[2]) {
   else if (args.includes('check.py')) {
     const mode = args[args.indexOf('--') + 2];
     const clips = existsSync(file('clips.py')) ? readFileSync(file('clips.py'), 'utf8') : '';
-    const code = readFileSync(file('build.py'), 'utf8') + clips;
+    const code = (existsSync(file('creature.glb')) ? '' : readFileSync(file('build.py'), 'utf8')) + clips;
     if (code.includes('broken')) { console.error('NameError: broken'); process.exit(1); }
-    const report = { triangles: 5200, size_m: [0.8, 0.6, 0.5], clips: code.includes('Open') ? { Open: { frames: [1, 25] } } : code.includes('Walk') ? { Walk: { frames: [1, 25], metres_per_second: 0.7 } } : {}, glows: false };
+    const report = { triangles: 5200, size_m: [0.8, 0.6, 0.5], clips: code.includes('Open') ? { Open: { frames: [1, 25] } } : code.includes('Walk') ? { Walk: { frames: [1, 25], metres_per_second: 0.7 } } : {}, glows: false, ...(existsSync(file('creature.glb')) && { unchanged_clips: ['Idle', 'Walk'].filter(name => !code.includes(name)) }) };
     writeFileSync(file(`${mode}.png`), await sharp(await png('#404040')).resize(64).composite([{ input: await png('#a08040'), left: 44, top: 44 }]).png().toBuffer());
     if (mode === 'final') {
       writeFileSync(file('asset.glb'), await scene());

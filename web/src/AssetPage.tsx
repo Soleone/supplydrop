@@ -54,7 +54,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { elapsed } from "@/FetchActivity";
 import { GlowField } from "@/GlowField";
 import { FilterSelect } from "@/FilterSelect";
-import { LlmField } from "@/LlmField";
+import { LlmField, chosenLlm } from "@/LlmField";
 import { startNote } from "@/loaded-model";
 import { JobProgress } from "@/JobProgress";
 import {
@@ -512,16 +512,20 @@ export function AssetPage({
                     {warning}
                   </p>
                 ))}
-                {!llm && step === "finish" && current?.review?.ok === false && (
-                  <div className="flex flex-col gap-2">
-                    <Button size="lg" disabled={locked} onClick={() => run("mesh")}>
-                      Build another mesh
-                    </Button>
-                    <p className="text-xs text-muted-foreground">
-                      From the same picture. If that is wrong, go back to Picture and draw another.
-                    </p>
-                  </div>
-                )}
+                {!llm &&
+                  !current?.animated &&
+                  step === "finish" &&
+                  current?.review?.ok === false && (
+                    <div className="flex flex-col gap-2">
+                      <Button size="lg" disabled={locked} onClick={() => run("mesh")}>
+                        Build another mesh
+                      </Button>
+                      <p className="text-xs text-muted-foreground">
+                        From the same picture. If that is wrong, go back to Picture and draw
+                        another.
+                      </p>
+                    </div>
+                  )}
                 {step === "finish" && current && !saved && (
                   <SaveToPack
                     pack={draft.skinOf?.pack}
@@ -587,14 +591,20 @@ export function AssetPage({
               <FixForm
                 key={current.id}
                 picture={llm ? undefined : takeUrl(draft.id, draft.pick.image!, "picture")}
+                animates={
+                  Boolean(llm) ||
+                  (draft.kind === "creature" &&
+                    Boolean(state.models.llm?.some(({ installed }) => installed)))
+                }
+                state={state}
                 checked={Boolean(form.check) && !draft.skinOf}
                 disabled={locked}
-                onFix={(text, where) =>
+                onFix={(text, where, animator) =>
                   void act(() =>
                     where === "picture"
                       ? changePicture(draft.id, text, true)
                       : where === "clips"
-                        ? animateMesh(draft.id, text)
+                        ? animateMesh(draft.id, text, animator)
                         : fixMesh(draft.id, text),
                   )
                 }
@@ -1046,23 +1056,31 @@ type FixPlace = "mesh" | "picture" | "clips";
 /** Says what is wrong with a game mesh, and where: a fault that is in its picture comes back with every mesh. */
 function FixForm({
   picture,
+  animates,
+  state,
   checked,
   disabled,
   onFix,
 }: {
   /** None when a language model built it, which changes its code instead. */
   picture?: string;
+  /** Whether a language model can change only its animations. */
+  animates: boolean;
+  state: MeshSnapshot;
   checked: boolean;
   disabled: boolean;
-  onFix: (text: string, where: FixPlace) => void;
+  /** animator is the language model for the animations of what it didn't build itself. */
+  onFix: (text: string, where: FixPlace, animator?: string) => void;
 }) {
   const [text, setText] = useState("");
   const [where, setWhere] = useState<FixPlace>("mesh");
+  const [llm, setLlm] = useState(() => chosenLlm("creature", state.plannedBy));
+  const clips = where === "clips";
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        onFix(text, where);
+        onFix(text, where, picture && clips ? llm : undefined);
       }}
     >
       <fieldset
@@ -1070,32 +1088,35 @@ function FixForm({
         className="flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4"
       >
         <label className="flex flex-col gap-1.5 text-sm">
-          <span className="font-medium">{picture ? "Fix something" : "Change something"}</span>
+          <span className="font-medium">{animates ? "Change something" : "Fix something"}</span>
           <Textarea
             required
             rows={2}
             maxLength={500}
             value={text}
             placeholder={
-              where === "clips"
+              clips
                 ? "Add a death where it rolls onto its back"
                 : "The tail should end in a dark tuft"
             }
             onChange={(event) => setText(event.target.value)}
           />
         </label>
-        {!picture && (
+        {animates && (
           <Segments
             label="What may change"
             items={[
-              { value: "mesh", label: "Everything" },
+              { value: "mesh", label: picture ? "Its shape and colors" : "Everything" },
               { value: "clips", label: "Only animations" },
             ]}
-            value={where}
+            value={clips ? "clips" : "mesh"}
             onChange={setWhere}
           />
         )}
-        {picture && (
+        {picture && clips && (
+          <LlmField kind="creature" value={llm} drafts={state.drafts} clips onChange={setLlm} />
+        )}
+        {picture && !clips && (
           <>
             <img
               src={picture}
@@ -1114,22 +1135,22 @@ function FixForm({
           </>
         )}
         <Button type="submit" variant="outline" disabled={!text.trim()}>
-          {!picture
+          {!picture || clips
             ? "Change it"
             : where === "mesh"
               ? "Build another mesh"
               : "Change it and build again"}
         </Button>
         <p className="text-xs text-muted-foreground">
-          {!picture
-            ? where === "clips"
-              ? "Adds or changes animations. Its shape, colors and skeleton stay exactly the same."
-              : "The language model changes this in its code."
-            : where === "picture"
-              ? "Changes only this in the picture, then builds a new mesh from it."
-              : checked
-                ? "Builds a new mesh from this picture and checks that this is right."
-                : "Builds a new mesh from this picture. Nothing checks it, so look for yourself."}{" "}
+          {clips
+            ? "Adds or changes animations. Its shape, colors and skeleton stay exactly the same."
+            : !picture
+              ? "The language model changes this in its code."
+              : where === "picture"
+                ? "Changes only this in the picture, then builds a new mesh from it."
+                : checked
+                  ? "Builds a new mesh from this picture and checks that this is right."
+                  : "Builds a new mesh from this picture. Nothing checks it, so look for yourself."}{" "}
           The mesh you have stays.
         </p>
       </fieldset>

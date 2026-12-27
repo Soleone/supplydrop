@@ -19,6 +19,8 @@ signed in. On Linux also bubblewrap.
   Objects that clips move, such as a lid, get a bone each. `stage.py` is its camera and light.
 - To add or change only animations, the model writes `clips.py`, which runs after the finished `build.py`. `check.py` refuses it if meshes, materials,
   weights or bones come out different. Both become one `build.py` afterwards, so the next change can be to anything.
+- A creature the app rigged itself gets animations the same way. Its `build.py` is `creature.py`, which only loads the finished GLB, nothing is
+  baked again, and `../creature/fbx.py` writes its FBX as for any other creature.
 - `to_fbx.py` turns that into an FBX for `unreal/import_generated.py`, with collision or with skeleton and clips.
 - The generated code runs with no network and no files but its own: in bubblewrap on Linux, and through `sandbox.ps1` in an AppContainer on
   Windows, which lets that container read Blender's folder.
@@ -39,7 +41,8 @@ One try each. Prices are what the tokens would cost on the API.
 | Spinning wheel | $1.99 | $2.54 | $2.51 | $0.66 |
 | Potted fern | | | | $0.40 |
 
-Opus took 15 to 60 minutes each, Sonnet 4 to 24, with up to seven at a time on a busy 16-thread computer.
+Opus took 15 to 60 minutes each, Sonnet 4 to 24, with up to seven at a time on a busy 16-thread computer. The app builds one for every
+four threads at once, at most four.
 
 - High effort isn't visibly better than medium. Medium made the better wyvern and wolf, the toads and spiders are a matter of taste.
 - Low is as good as high for props. Not tried on creatures.
@@ -49,6 +52,8 @@ Opus took 15 to 60 minutes each, Sonnet 4 to 24, with up to seven at a time on a
 - Changing a finished asset is cheap: Sonnet low made a lantern taller and hung it on a chain for $0.21.
 - Adding animations: Opus medium gave the marsh toad a death and a hit reaction in 25 minutes ($1.68). Mesh, weights and its three
   older clips came out identical.
+- On creatures the app rigged itself, Opus medium taught a cobra to coil up and sleep in 8 minutes ($1.18), and a winged wolf with 20 clips
+  to shake itself dry in 7 ($0.91). Shape and older clips stayed within 0.1 mm.
 - A picture to go by helps a lot: Sonnet low rebuilt a covered well from one in 5 minutes ($0.51), with the green roof the description asked
   for instead and a crank that turns.
 - Haiku low made a good folding chair ($0.08), but needs more tries: a chest took 13 minutes ($0.37).

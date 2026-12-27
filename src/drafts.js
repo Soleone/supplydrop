@@ -368,12 +368,15 @@ export function draftStore(root) {
   };
 
   // Everything at once, from the description. change is what to fix about the picked one.
-  async function buildFromWords(draft, dir, { build, change, clipsOnly }) {
-    const { llm, triangles } = draft.settings;
+  async function buildFromWords(draft, dir, { build, change, clipsOnly, llm = draft.settings.llm }) {
+    const { triangles } = draft.settings;
     const earlier = change && picked(draft, 'finish');
-    const { files, moves, report, model, seconds, usd } = await build({ spec: llm, dir, change, clipsOnly, from: earlier && join(dir, earlier.files.master),
-      reference: draft.reference && join(dir, referenceName), examples: draft.examples?.map(file => join(dir, file)),
-      request: assetRequest({ kind: draft.kind, prompt: draft.direction?.effective ?? draft.prompt, style: draft.style, size: draft.size, triangles }) });
+    // A creature the app rigged itself. Its first game mesh stays what every later change to its animations starts from.
+    const rigged = !draft.settings.llm && (earlier.animated?.rigged ?? earlier.files.glb);
+    const { files, moves, report, model, seconds, usd } = await build({ spec: llm, dir, change, clipsOnly,
+      ...(rigged ? { creature: join(dir, rigged), from: earlier.animated && join(dir, earlier.animated.code) } : { from: earlier && join(dir, earlier.files.master) }),
+      reference: draft.reference && join(dir, referenceName), examples: clipsOnly ? undefined : draft.examples?.map(file => join(dir, file)),
+      request: rigged ? `A creature for a game: ${draft.prompt}` : assetRequest({ kind: draft.kind, prompt: draft.direction?.effective ?? draft.prompt, style: draft.style, size: draft.size, triangles }) });
     const id = randomUUID();
     mkdirSync(join(dir, 'finish', id), { recursive: true });
     // Copied, because on Windows a moved file would stay open to the sandbox.
@@ -389,13 +392,22 @@ export function draftStore(root) {
     const picture = `finish/${id}/front.png`;
     await sharp(await meshFront(join(dir, kept.preview))).png().toFile(join(dir, picture));
     const sizeCm = report.size_m.map(meters => Math.round(meters * 1000) / 10);
-    const clips = Object.fromEntries(Object.entries(report.clips).map(([name, { frames: [first, last], metres_per_second = 0 }]) =>
+    const unchanged = report.unchanged_clips;
+    const clips = Object.fromEntries(Object.entries((unchanged && earlier.built.clips) ?? {}).filter(([name]) => unchanged.includes(name)));
+    Object.assign(clips, Object.fromEntries(Object.entries(report.clips).map(([name, { frames: [first, last], metres_per_second = 0 }]) =>
       // As for the app's own creatures, a gait counts without its last frame, which is its first again.
-      [name, { frames: last - first + (metres_per_second ? 0 : 1), metres_per_second }]));
+      [name, { frames: last - first + (metres_per_second ? 0 : 1), metres_per_second }])));
+    const made = { scene: kept.glb, picture, moves: keptMoves, clips: moves && Object.keys(clips), unchanged, ...(change && { changes: [...(earlier.changes ?? []), change] }) };
+    if (rigged) {
+      const { review, metahuman, ...rest } = earlier;
+      const { master: code, ...delivered } = kept;
+      const files = { ...earlier.files, ...delivered };
+      return [{ ...rest, ...made, id, files, animated: { by: llm, rigged, code, seconds, usd },
+        built: { ...earlier.built, ...delivered, clips, animatedBy: llm } }];
+    }
     const warnings = report.triangles > triangles ? [`It has ${report.triangles.toLocaleString('en')} triangles, more than asked for.`] : [];
     const delivery = { triangles: report.triangles, requestedTriangles: triangles, route: 'llm', sizeCm, model, warnings, ...(report.glows && { glow: { strength: 3 } }) };
-    return [{ id, model: llm, triangles, size: Math.max(...sizeCm) / 100, sizeCm, clips: moves ? Object.keys(clips) : undefined, ...(change && { changes: [...(earlier.changes ?? []), change] }),
-      seconds, usd, scene: kept.glb, picture, moves: keptMoves, files: kept, warnings, built: { delivery, llm, ...(moves && { clips }) } }];
+    return [{ ...made, id, model: llm, triangles, size: Math.max(...sizeCm) / 100, sizeCm, seconds, usd, files: kept, warnings, built: { delivery, llm, ...(moves && { clips }) } }];
   }
 
   return {
@@ -481,7 +493,7 @@ export function draftStore(root) {
       for (step ??= this.next(get(id)); step; step = this.next(get(id))) {
         tools.onStep(step);
         const draft = get(id);
-        const takes = await (draft.settings.llm ? buildFromWords : make[step])(draft, folder(id), { ...tools, through });
+        const takes = await (draft.settings.llm || tools.clipsOnly ? buildFromWords : make[step])(draft, folder(id), { ...tools, through });
         if (get(id).takes[step].some(take => take.id === takes[0].id)) this.pick(id, step, takes[0].id);
         else add(id, step, takes);
         if (!through && stops.includes(step)) return;

@@ -6,7 +6,7 @@ from mathutils import Matrix
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).parent))
 import contact_sheet
-from glass import SUFFIX
+import fbx
 folder, longest = sys.argv[sys.argv.index('--') + 1:]
 folder = Path(folder)
 bpy.ops.wm.open_mainfile(filepath=str(folder / 'mouth.blend'))
@@ -121,45 +121,8 @@ for track in tracks:
 bpy.ops.export_scene.gltf(filepath=str(folder / 'rigged.glb'), export_animation_mode='NLA_TRACKS',
     export_force_sampling=True, export_optimize_animation_size=False)
 
-def fbx_maps(material):
-    """FBX can't read the packed maps of a GLB, and Unreal only finds a map as a PNG named after its channel."""
-    nodes, links = material.node_tree.nodes, material.node_tree.links
-    bsdf = next(x for x in nodes if x.type == 'BSDF_PRINCIPLED')
-    images = {x.image for x in nodes if x.type == 'TEX_IMAGE' and x.image}
-    stem = next(i.name for i in images if i.name.endswith('_BaseColor')).removesuffix('_BaseColor')
-    # the GLB export joins the names of the maps it packs into one image
-    packed = next(i for i in images if '-T_' in i.name)
-    pixels = np.empty(len(packed.pixels), np.float32)
-    packed.pixels.foreach_get(pixels)
-    pixels = pixels.reshape(-1, 4)
-    pixels[:, 2] = 0  # nothing on an animal is metal
-    image = bpy.data.images.new(f'{stem}_ORM', *packed.size)
-    image.colorspace_settings.name = 'Non-Color'
-    image.pixels.foreach_set(pixels.ravel())
-    node = nodes.new('ShaderNodeTexImage')
-    node.image = image
-    # FBX has no slot for a packed map, and only textures in a slot are embedded. The importer goes by the names.
-    links.new(node.outputs['Color'], bsdf.inputs['Roughness'])
-    for link in bsdf.inputs['Metallic'].links:
-        links.remove(link)
-    images.add(image)
-    for image in images - {packed}:
-        image.filepath_raw = str(folder / f'{image.name}.png')
-        image.file_format = 'PNG'
-        image.save()
-        if image.packed_file:
-            image.unpack(method='REMOVE')
 bpy.ops.object.mode_set(mode='OBJECT')
-for material in body.data.materials:
-    if material.name.endswith(SUFFIX):
-        # The importer makes its own see-through material. FBX would add the picture a second time.
-        for link in list(material.node_tree.links):
-            if link.to_socket.name == 'Alpha':
-                material.node_tree.links.remove(link)
-fbx_maps(body.data.materials[0])
-bpy.ops.export_scene.fbx(filepath=str(folder / 'rigged.fbx'), object_types={'ARMATURE', 'MESH'},
-    apply_scale_options='FBX_SCALE_UNITS', axis_forward='-Y', axis_up='Z', mesh_smooth_type='FACE', path_mode='COPY',
-    embed_textures=True, add_leaf_bones=False, bake_anim_use_all_actions=False, bake_anim_simplify_factor=0)
+fbx.save(folder / 'rigged.fbx', body)
 triangles = sum(len(p.vertices) - 2 for p in body.data.polygons)
 (folder / 'rigged.json').write_text(json.dumps(dict(clips=report, triangles=triangles,
     size_m=[round(float(x), 4) for x in np.ptp(d['skin_v'], 0) * size])))
