@@ -276,6 +276,11 @@ def main(src, out, kind):
     near = [p[abs(p[:, 1] - a) < 0.015 * LENGTH] for a in u]
     fill = lambda x: np.interp(u, u[np.isfinite(x)], x[np.isfinite(x)])
     if flat:
+        # one that was built tilted gets all its feet on the ground
+        front, hind = (p[(p[:, 1] > a * LENGTH) & (p[:, 1] < b * LENGTH)] for a, b in ((0.13, 0.42), (0.42, 0.75)))
+        (_, y0, z0), (_, y1, z1) = (q[q[:, 2].argmin()] for q in (front, hind))
+        if abs(z1 - z0) > 0.02:
+            v[:, 2] -= (z1 - z0) / (y1 - y0) * (v[:, 1] - y0)
         v[:, 2] -= v[:, 2].min()
         floor = np.zeros(61)
     else:
@@ -299,6 +304,8 @@ def main(src, out, kind):
         # Legs join the trunk above the lower flanks, so where it is much wider than those, that is legs. The trunk's width lies between the slices around them.
         flank = fill(np.array([np.percentile(x, 25) if len(x := abs(q[abs(q[:, 2] - a - 0.25 * h) < 0.1 * h, 0])) > 8 else np.nan for q, a, h in zip(near, low, high - low)]))
         leg = half > np.maximum(1.5 * flank, 0.04 * LENGTH)
+        # and where the belly drops for a moment, that is a foot under it
+        leg |= [z < 0.6 * min(low[max(i - 8, 0):i + 1].max(), low[i:i + 9].max()) for i, z in enumerate(low)]
         leg = np.convolve(leg, [1, 1, 1], 'same') > 0
         first = np.flatnonzero(leg & (u > 0.1 * LENGTH))
         neck = int(np.clip(first[0] - 1, lo, hi)) if len(first) else hi
