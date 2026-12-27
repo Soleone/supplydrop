@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Info, X } from "lucide-react";
 import { lazy, type RefObject, Suspense, useEffect, useMemo, useRef } from "react";
-import type { Asset } from "@/api";
+import { type Asset, assetKey } from "@/api";
 import { AssetAbout, AssetActions, type AssetHandlers } from "@/AssetAbout";
 import { KindIcon } from "@/KindIcon";
 import { Thumb } from "@/Thumb";
@@ -12,6 +12,7 @@ import { SoundView } from "@/viewers/SoundView";
 import { TextureView } from "@/viewers/TextureView";
 import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 
+const InteractiveDetail = lazy(() => import("@/InteractiveDetail"));
 const ModelView = lazy(() => import("@/viewers/ModelView"));
 
 export function AssetDetail({
@@ -46,6 +47,15 @@ export function AssetDetail({
   useEffect(() => {
     popup.current?.scrollTo(0, 0);
   }, [asset]);
+  const about = (
+    <AssetAbout
+      asset={asset}
+      {...handlers}
+      labelInput={labelInput}
+      // Back to the panel, so the arrow keys go on to the next asset.
+      onLabeled={() => popup.current?.focus()}
+    />
+  );
   return (
     <Dialog open onOpenChange={(open) => open || onClose()}>
       <GrowingDialogContent
@@ -101,27 +111,25 @@ export function AssetDetail({
             </IconButton>
           </div>
         </div>
-        <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_18rem]">
-          <div className="relative min-w-0 self-start md:sticky md:top-0">
-            <Preview asset={asset} neighbours={neighbours} viewDirection={viewDirection} />
-            {asset.media.length === 0 && asset.kind !== "material" && (
-              <Tip label="Only a thumbnail so far: this pack was cataloged before 3D models, full textures and sounds were saved. Staging the pack again adds them.">
-                <span className="absolute bottom-2 left-2 rounded-md bg-background/80 p-1">
-                  <Info aria-label="Only a thumbnail" className="size-4" />
-                </span>
-              </Tip>
-            )}
+        {asset.kind === "interactive" ? (
+          <Suspense fallback={null}>
+            <InteractiveDetail key={assetKey(asset)} asset={asset} about={about} />
+          </Suspense>
+        ) : (
+          <div className="grid min-w-0 grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_18rem]">
+            <div className="relative min-w-0 self-start md:sticky md:top-0">
+              <Preview asset={asset} neighbours={neighbours} viewDirection={viewDirection} />
+              {asset.media.length === 0 && asset.kind !== "material" && (
+                <Tip label="Only a thumbnail so far: this pack was cataloged before 3D models, full textures and sounds were saved. Staging the pack again adds them.">
+                  <span className="absolute bottom-2 left-2 rounded-md bg-background/80 p-1">
+                    <Info aria-label="Only a thumbnail" className="size-4" />
+                  </span>
+                </Tip>
+              )}
+            </div>
+            <aside className="flex min-w-0 flex-col gap-4 text-sm">{about}</aside>
           </div>
-          <aside className="flex min-w-0 flex-col gap-4 text-sm">
-            <AssetAbout
-              asset={asset}
-              {...handlers}
-              labelInput={labelInput}
-              // Back to the panel, so the arrow keys go on to the next asset.
-              onLabeled={() => popup.current?.focus()}
-            />
-          </aside>
-        </div>
+        )}
       </GrowingDialogContent>
     </Dialog>
   );

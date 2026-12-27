@@ -375,6 +375,19 @@ Right-click an asset, or a selection, for a menu with the same actions plus **Re
 
 An agent can run `supplydrop selection` to read the latest selection as JSON (`pack`, `path`, `name`). It uses the configured port or 4317; pass `--server <port>` for a different running server. The server keeps the most recent update from any tab in memory. Opening or reloading the browser page starts with an empty selection.
 
+### Try interactives
+
+Doors, chests, trapdoors, chains, hanging bridges and vines of the Interactives plugin show under **Kinds → Interactive**. Open one to move it, change every setting its Unreal class has, put other meshes of your library on it, walk through it and drop balls on it. None of this needs Unreal, and nothing you change here changes the game.
+
+They come from projects that have the plugin, and are read when you choose the project in the sidebar. The plugin's `Preview` folder holds what the preview needs; its export script writes it anew after a change.
+
+**Leave note** keeps what you want changed with a picture and your settings. An agent reads the open notes, and marks them done:
+
+```sh
+supplydrop notes
+supplydrop notes done <id>
+```
+
 ### Manage packs and inspect storage
 
 Open **Packs → Manage packs** to star, hide, or pin a pack. Favorites are independent of asset pick lists. Hidden packs are excluded from normal search, but remain in the **Hidden** view and can be unhidden. A pin keeps the original staged Content past the normal 24-hour idle limit. Setting a pin does not start a download or stop Fab's own cache eviction. Unpinning restores the 24-hour idle limit; it is not an immediate delete. Use **Remove kept copy** to free the staged files now. The confirmation shows the measured `Content` size, and the pack stays pinned if it was pinned before. Removal does not change the Fab cache, Launcher Vault, catalog data, or files already copied into a project. It refuses to run while the scratch editor is in use. **Search these packs** uses the current view (and, if entered, the pack-name filter) for asset browsing.

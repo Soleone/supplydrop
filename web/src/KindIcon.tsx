@@ -3,6 +3,7 @@ import {
   Blend,
   Bone,
   Box,
+  DoorOpen,
   ImageIcon,
   Layers,
   type LucideIcon,
@@ -24,6 +25,7 @@ const kinds: Record<string, [LucideIcon, string]> = {
   decal: [Sticker, "Decal"],
   vfx: [Sparkles, "Visual effect"],
   sound: [AudioLines, "Sound"],
+  interactive: [DoorOpen, "Interactive"],
 };
 
 // Composites, which only arrange other assets, get their own icon so they stand apart from the clips they use.

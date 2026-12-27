@@ -11,6 +11,7 @@ import { addList, addPicks, assetAt, changeTags, characters, coverage, describeF
   setClipCategory, setLabels, setPick, similar, similarClips, tagCounts, usedLabels, workRevision } from './catalog.js';
 import { addFolder, folders, removeFolder } from './folders.js';
 import { addProject, fetchChoices, findProject, planFetch, planPackDownload, projects, removeProject, setInProject, setProjectSettings } from './fetch.js';
+import { noteStore, takeInteractives } from './interactives.js';
 import { groupsOfAsset, projectAssets, projectLabels, scanProject, shownScan } from './project-assets.js';
 import { planRemoval, removeAssets, restoreRemoval } from './project-removal.js';
 import { fetchJobs } from './fetch-jobs.js';
@@ -343,8 +344,19 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
       : change.brief && briefs ? briefs.saveProject(change.brief) : projects(db);
     return sendJson(res, 200, { projects: listed, canApply: Boolean(fetching) });
   }
+  if (url.pathname === '/api/notes') {
+    const notes = noteStore(db);
+    if (req.method === 'POST') {
+      const { done, ...note } = await readJson(req, 8 * 1024 * 1024);
+      if (done) notes.done(done);
+      else notes.add(note);
+    }
+    return sendJson(res, 200, { notes: notes.list() });
+  }
   if (req.method === 'POST' && url.pathname === '/api/projects/scan') {
-    return sendJson(res, 200, scanSummary(await scanProject(db, listedProject(db, (await readJson(req)).project))));
+    const project = listedProject(db, (await readJson(req)).project);
+    await takeInteractives(db, previewDir, project);
+    return sendJson(res, 200, scanSummary(await scanProject(db, project)));
   }
   if (req.method === 'GET' && url.pathname === '/api/projects/scan') {
     const found = await shownScan(db, listedProject(db, url.searchParams.get('project')));

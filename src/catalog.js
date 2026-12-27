@@ -7,7 +7,7 @@ import { setImmediate as letOthersRun } from 'node:timers/promises';
 import { readRigs, rigOf } from './rigs.js';
 import { initSteps, inputOf, pending, record, redoneFirst, stateOf, steps } from './steps.js';
 
-export const kinds = ['static-mesh', 'skeletal-mesh', 'texture', 'material', 'decal', 'animation', 'vfx', 'sound'];
+export const kinds = ['static-mesh', 'skeletal-mesh', 'texture', 'material', 'decal', 'animation', 'vfx', 'sound', 'interactive'];
 export const defaultDb = () => process.env.SUPPLYDROP_DB || join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'supplydrop', 'catalog.sqlite');
 
 // Raise it when the schema below changes. A catalog at this version opens without taking the write lock.
@@ -484,7 +484,7 @@ const present = (previewDir, { source, previews, media, tags, userTags, labels, 
 // A pack without a Fab title, such as a free download, is named by its folder under /Game. A pack from a folder source
 // is that folder, so it is named like it.
 const packTitle = (pack, path, fabTitle) => fabTitle ?? (/[\\/]/.test(pack) ? pack.split(/[\\/]/).at(-1)
-  : path.split('/').length > 3 ? words(path.split('/')[2]) : pack);
+  : path.startsWith('/Game/') && path.split('/').length > 3 ? words(path.split('/')[2]) : pack);
 
 // Unreal reports a sound that loops forever as 10000 seconds long.
 const LOOPS_FOREVER = 10000;
@@ -496,8 +496,9 @@ const factLabels = { unrealClass: 'Type', sizeCm: 'Size', durationSeconds: 'Leng
   textureMaps: 'Textures', parent: 'Parent material', width: 'Resolution', srgb: 'sRGB', fabUrl: 'Fab page',
   fabNoAI: 'Fab NoAI', fabEngineVersion: 'Made for', unrealVersion: 'Exported with' };
 // The pack line names the listing, Skeleton repeats skeleton and Resolution includes the height.
-// stamp only tells a folder scan whether a file changed.
-const unlisted = new Set(['fabListingId', 'fabTitle', 'skeleton', 'height', 'stamp']);
+// stamp only tells a folder scan whether a file changed, exportedAt a project scan. An interactive's settings are long, and
+// its page shows them.
+const unlisted = new Set(['fabListingId', 'fabTitle', 'skeleton', 'height', 'stamp', 'interactive', 'exportedAt', 'plugin']);
 const factValue = (key, value, metadata) => {
   if (key === 'sizeCm') return `${value.map(n => n < 10 ? Math.round(n * 10) / 10 : Math.round(n)).join(' × ')} cm`;
   if (key === 'durationSeconds' || key === 'SequenceLength') return Number(value) >= LOOPS_FOREVER ? 'loops' : `${Number(value).toFixed(1)} s`;
@@ -549,6 +550,7 @@ function stepState(input, version, recorded) {
 
 function computeSteps(row, ownMedia, metadata, recorded) {
   const renderInput = row.kind === 'material' ? row.path
+    : row.kind === 'interactive' ? createHash('sha1').update(row.source).digest('hex')
     : ownMedia.filter(m => m.role === 'model' || m.role === 'animation').map(m => m.file).join(':') || null;
   const audioInput = ownMedia.find(m => m.role === 'audio')?.file ?? null;
   const embedInput = createHash('sha1').update([row.name, row.caption, row.tags + (metadata.generated?.prompt ?? '')].join('\0')).digest('hex');
@@ -1186,6 +1188,7 @@ export function scene(db, pack, path, previewDir, chosen = null) {
     model: file(mesh, 'model'),
     animation,
     ...(asset.path === creature && { clip }),
+    ...(asset.kind === 'interactive' && { interactive: JSON.parse(asset.source).interactive }),
     mesh: asset.kind === 'animation' && mesh ? { pack: mesh.pack, path: mesh.path, name: mesh.name } : null,
     // With no replacement media, let the viewer keep the material that came with the primitive.
     materials: Object.fromEntries(slots.map(slot => [leaf(packageOf(slot)), maps(mesh?.pack ?? pack, slot)])

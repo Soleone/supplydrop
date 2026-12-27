@@ -1,0 +1,1904 @@
+{
+  "pack": "Interactives",
+  "assets": [
+    {
+      "path": "/Interactives/BP_Chest.BP_Chest",
+      "name": "BP_Chest",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A chest whose lid opens. What is inside is up to the game.",
+        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_Chest.BP_Chest",
+          "name": "BP_Chest",
+          "type": "MovingPart",
+          "settings": [
+            {
+              "type": "group",
+              "settings": [
+                {
+                  "type": "vector",
+                  "value": [0, 0, 0],
+                  "name": "Moves",
+                  "label": "Moves",
+                  "help": "Slide from the resting spot",
+                  "category": "Motion"
+                },
+                {
+                  "type": "rotator",
+                  "value": [0, 100, 0],
+                  "name": "Turns",
+                  "label": "Turns",
+                  "help": "Rotation around Pivot",
+                  "category": "Motion"
+                },
+                {
+                  "type": "vector",
+                  "value": [0, 0, 0],
+                  "name": "Pivot",
+                  "label": "Pivot",
+                  "help": "Hinge offset from the resting mesh origin, in the same axes as Turns",
+                  "category": "Motion"
+                },
+                {
+                  "type": "number",
+                  "value": 0.8,
+                  "name": "MoveSeconds",
+                  "label": "Move Seconds",
+                  "help": "How long the whole move takes",
+                  "category": "Motion",
+                  "sliderMin": 0.1,
+                  "sliderMax": 5
+                },
+                {
+                  "type": "switch",
+                  "value": false,
+                  "name": "bSnapAtEnd",
+                  "label": "Snap at End",
+                  "help": "Ease into the throw, then accelerate into a hard stop. Mounted handles give slightly at impact.",
+                  "category": "Motion"
+                },
+                {
+                  "type": "number",
+                  "value": 0,
+                  "name": "BreakFreeSeconds",
+                  "label": "Break Free Seconds",
+                  "help": "Moving first jerks against being stuck for this long, then gives and moves over MoveSeconds, slowing to a stop.\n0 moves and returns in one smooth move.",
+                  "category": "Motion",
+                  "min": 0,
+                  "sliderMax": 4
+                },
+                {
+                  "type": "integer",
+                  "value": 3,
+                  "name": "BreakFreeShoves",
+                  "label": "Break Free Shoves",
+                  "help": "How many jerks it takes to break free",
+                  "category": "Motion",
+                  "min": 1,
+                  "sliderMax": 8
+                },
+                {
+                  "type": "number",
+                  "value": 0.05,
+                  "name": "BreakFreeShare",
+                  "label": "Break Free Share",
+                  "help": "How much of the way the jerks move it, as a fraction of the whole move",
+                  "category": "Motion",
+                  "min": 0,
+                  "max": 1
+                }
+              ],
+              "name": "Motion",
+              "label": "Motion",
+              "help": "Where the part goes and how, in the actor's axes",
+              "category": "MovingPart"
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bStartsMoved",
+              "label": "Starts Moved",
+              "help": "Starts in the moved pose, such as an open door",
+              "category": "MovingPart"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MoveSound",
+              "label": "Move Sound",
+              "help": "",
+              "category": "MovingPart|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "ReturnSound",
+              "label": "Return Sound",
+              "help": "",
+              "category": "MovingPart|Sound"
+            }
+          ],
+          "slots": [
+            {
+              "name": "Frame",
+              "label": "Frame",
+              "help": "The fixed mesh: a door's frame, a chest's body. Leave it empty for a part on its own",
+              "mesh": "/Interactives/Meshes/SM_ChestBody.SM_ChestBody",
+              "at": [0, 0, 0, 0, 0, 0, 1, 1, 1, 1]
+            },
+            {
+              "name": "Part",
+              "label": "Part",
+              "help": "The mesh that moves. Its place in the Blueprint is where it rests; it turns around its own origin, moved by Pivot",
+              "mesh": "/Interactives/Meshes/SM_ChestLid.SM_ChestLid",
+              "at": [-27, 0, 38, 0, 0, 0, 1, 1, 1, 1]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "path": "/Interactives/BP_Door.BP_Door",
+      "name": "BP_Door",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A door that swings on its hinge.",
+        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_Door.BP_Door",
+          "name": "BP_Door",
+          "type": "MovingPart",
+          "settings": [
+            {
+              "type": "group",
+              "settings": [
+                {
+                  "type": "vector",
+                  "value": [0, 0, 0],
+                  "name": "Moves",
+                  "label": "Moves",
+                  "help": "Slide from the resting spot",
+                  "category": "Motion"
+                },
+                {
+                  "type": "rotator",
+                  "value": [0, 0, 100],
+                  "name": "Turns",
+                  "label": "Turns",
+                  "help": "Rotation around Pivot",
+                  "category": "Motion"
+                },
+                {
+                  "type": "vector",
+                  "value": [0, 0, 0],
+                  "name": "Pivot",
+                  "label": "Pivot",
+                  "help": "Hinge offset from the resting mesh origin, in the same axes as Turns",
+                  "category": "Motion"
+                },
+                {
+                  "type": "number",
+                  "value": 1.1,
+                  "name": "MoveSeconds",
+                  "label": "Move Seconds",
+                  "help": "How long the whole move takes",
+                  "category": "Motion",
+                  "sliderMin": 0.1,
+                  "sliderMax": 5
+                },
+                {
+                  "type": "switch",
+                  "value": false,
+                  "name": "bSnapAtEnd",
+                  "label": "Snap at End",
+                  "help": "Ease into the throw, then accelerate into a hard stop. Mounted handles give slightly at impact.",
+                  "category": "Motion"
+                },
+                {
+                  "type": "number",
+                  "value": 0,
+                  "name": "BreakFreeSeconds",
+                  "label": "Break Free Seconds",
+                  "help": "Moving first jerks against being stuck for this long, then gives and moves over MoveSeconds, slowing to a stop.\n0 moves and returns in one smooth move.",
+                  "category": "Motion",
+                  "min": 0,
+                  "sliderMax": 4
+                },
+                {
+                  "type": "integer",
+                  "value": 3,
+                  "name": "BreakFreeShoves",
+                  "label": "Break Free Shoves",
+                  "help": "How many jerks it takes to break free",
+                  "category": "Motion",
+                  "min": 1,
+                  "sliderMax": 8
+                },
+                {
+                  "type": "number",
+                  "value": 0.05,
+                  "name": "BreakFreeShare",
+                  "label": "Break Free Share",
+                  "help": "How much of the way the jerks move it, as a fraction of the whole move",
+                  "category": "Motion",
+                  "min": 0,
+                  "max": 1
+                }
+              ],
+              "name": "Motion",
+              "label": "Motion",
+              "help": "Where the part goes and how, in the actor's axes",
+              "category": "MovingPart"
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bStartsMoved",
+              "label": "Starts Moved",
+              "help": "Starts in the moved pose, such as an open door",
+              "category": "MovingPart"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MoveSound",
+              "label": "Move Sound",
+              "help": "",
+              "category": "MovingPart|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "ReturnSound",
+              "label": "Return Sound",
+              "help": "",
+              "category": "MovingPart|Sound"
+            }
+          ],
+          "slots": [
+            {
+              "name": "Frame",
+              "label": "Frame",
+              "help": "The fixed mesh: a door's frame, a chest's body. Leave it empty for a part on its own",
+              "mesh": "/Interactives/Meshes/SM_DoorFrame.SM_DoorFrame",
+              "at": [0, 0, 0, 0, 0, 0, 1, 1, 1, 1]
+            },
+            {
+              "name": "Part",
+              "label": "Part",
+              "help": "The mesh that moves. Its place in the Blueprint is where it rests; it turns around its own origin, moved by Pivot",
+              "mesh": "/Interactives/Meshes/SM_Door.SM_Door",
+              "at": [0, -50, 0, 0, 0, 0, 1, 1, 1, 1]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "path": "/Interactives/BP_HangingBridge.BP_HangingBridge",
+      "name": "BP_HangingBridge",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A rope bridge of any length that sags, and dips and rolls under whoever crosses it.",
+        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_HangingBridge.BP_HangingBridge",
+          "name": "BP_HangingBridge",
+          "type": "HangingBridge",
+          "settings": [
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bUseEndPoint",
+              "label": "Use End Point",
+              "help": "When set, spans from the actor origin to EndPoint instead of centering Span around the origin.",
+              "category": "HangingBridge"
+            },
+            {
+              "type": "vector",
+              "value": [1000, 0, 0],
+              "name": "EndPoint",
+              "label": "End Point",
+              "help": "Far bank anchor in local space when Use End Point is enabled; drag its widget in the viewport.",
+              "category": "HangingBridge",
+              "when": "bUseEndPoint",
+              "handle": true
+            },
+            {
+              "type": "number",
+              "value": 1000,
+              "name": "Span",
+              "label": "Span",
+              "help": "Distance between the deck ends along local X, in cm. Fit the ends flush with the banks.",
+              "category": "HangingBridge",
+              "min": 400,
+              "sliderMax": 3000,
+              "when": "!bUseEndPoint"
+            },
+            {
+              "type": "number",
+              "value": 0,
+              "name": "EndHeightOffset",
+              "label": "End Height Offset",
+              "help": "Elevation difference from the start bank to the far bank (cm) when not using EndPoint.",
+              "category": "HangingBridge",
+              "sliderMin": -400,
+              "sliderMax": 400,
+              "when": "!bUseEndPoint"
+            },
+            {
+              "type": "number",
+              "value": 250,
+              "name": "DeckWidth",
+              "label": "Deck Width",
+              "help": "Width of the walking surface, in cm.",
+              "category": "HangingBridge",
+              "min": 160,
+              "sliderMax": 600
+            },
+            {
+              "type": "number",
+              "value": 33.3,
+              "name": "PlankSpacing",
+              "label": "Plank Spacing",
+              "help": "Target center-to-center spacing between planks (cm), keeping plank density uniform on any span.",
+              "category": "HangingBridge",
+              "min": 15,
+              "max": 80
+            },
+            {
+              "type": "number",
+              "value": 90,
+              "name": "RailHeight",
+              "label": "Rail Height",
+              "help": "Height of the rope handrail above the deck (cm).",
+              "category": "HangingBridge",
+              "min": 50,
+              "max": 150
+            },
+            {
+              "type": "number",
+              "value": 23,
+              "name": "RestSag",
+              "label": "Rest Sag",
+              "help": "How far the center hangs below the ends with nobody on it, in cm.",
+              "category": "HangingBridge",
+              "min": 0,
+              "max": 45
+            },
+            {
+              "type": "number",
+              "value": 1,
+              "name": "WobbleIntensity",
+              "label": "Wobble Intensity",
+              "help": "Dip and roll under riders: 0 stays still, 1 matches the ravine, 1.5 gives the strongest response.",
+              "category": "HangingBridge",
+              "min": 0,
+              "max": 1.5
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Plank.SM_Plank",
+              "name": "PlankMesh",
+              "label": "Plank Mesh",
+              "help": "One board, its long side along Y. Any size: it is stretched to fit",
+              "category": "HangingBridge|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Post.SM_Post",
+              "name": "PostMesh",
+              "label": "Post Mesh",
+              "help": "The post at each corner, standing along Z. Empty uses the plank",
+              "category": "HangingBridge|Look"
+            },
+            {
+              "type": "mesh",
+              "value": "/Interactives/Meshes/SM_Rope.SM_Rope",
+              "name": "RopeMesh",
+              "label": "Rope Mesh",
+              "help": "A piece of rope along Z, stretched between the posts",
+              "category": "HangingBridge|Look"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "Timber",
+              "label": "Timber",
+              "help": "Replaces the material of planks and posts; empty keeps theirs",
+              "category": "HangingBridge|Look"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "Rope",
+              "label": "Rope",
+              "help": "Replaces the material of the ropes; empty keeps theirs",
+              "category": "HangingBridge|Look"
+            },
+            {
+              "type": "number",
+              "value": 0.7,
+              "name": "CreakVolume",
+              "label": "Creak Volume",
+              "help": "",
+              "category": "HangingBridge|Sound",
+              "min": 0,
+              "max": 2
+            },
+            {
+              "type": "number",
+              "value": 0.6,
+              "name": "CreakGap",
+              "label": "Creak Gap",
+              "help": "",
+              "category": "HangingBridge|Sound",
+              "min": 0.1
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "Surface",
+              "label": "Surface",
+              "help": "What footsteps on the deck sound like",
+              "category": "HangingBridge|Sound"
+            }
+          ],
+          "slots": []
+        }
+      }
+    },
+    {
+      "path": "/Interactives/BP_HangingStrand.BP_HangingStrand",
+      "name": "BP_HangingStrand",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A chain, rope or vine that hangs and swings when something runs into it. It can be tied at both ends or carry a load, such as a lantern.",
+        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_HangingStrand.BP_HangingStrand",
+          "name": "BP_HangingStrand",
+          "type": "HangingStrand",
+          "settings": [
+            {
+              "type": "presets",
+              "value": "/Interactives/Presets/DA_HangingStrandKit.DA_HangingStrandKit",
+              "presets": {
+                "chain": [
+                  {
+                    "type": "mesh",
+                    "value": "/Interactives/Meshes/SM_ChainLink.SM_ChainLink",
+                    "name": "Piece",
+                    "label": "Piece",
+                    "help": "Drawn once per stretch between two points, its long side along local Z: a chain link, a piece of rope",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "Material",
+                    "label": "Material",
+                    "help": "Replaces the piece's own material; empty keeps it",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "vector",
+                    "value": [1, 1, 1],
+                    "name": "PieceScale",
+                    "label": "Piece Scale",
+                    "help": "Scales the piece mesh",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 10,
+                    "name": "Spacing",
+                    "label": "Spacing",
+                    "help": "Distance between two points of the line (cm): one piece each. A chain link's inner length, so links interlock",
+                    "category": "Look",
+                    "min": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 90,
+                    "name": "Twist",
+                    "label": "Twist",
+                    "help": "How far each piece turns around the line from the one before (degrees): 90 for chain links, 0 for rope",
+                    "category": "Look",
+                    "sliderMin": -180,
+                    "sliderMax": 180
+                  },
+                  {
+                    "type": "number",
+                    "value": 1,
+                    "name": "TipScale",
+                    "label": "Tip Scale",
+                    "help": "Cross-section scale at the far end relative to the anchor (e.g. 0.45 for tapered vines/roots, 1 for uniform)",
+                    "category": "Look",
+                    "min": 0.1,
+                    "max": 2
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "ScaleJitter",
+                    "label": "Scale Jitter",
+                    "help": "Random per-segment cross-section scale variation (0 for uniform, 0.2 for organic vines)",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 0.5
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "RollJitter",
+                    "label": "Roll Jitter",
+                    "help": "Random per-segment roll jitter around the strand axis in degrees",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 180
+                  },
+                  {
+                    "type": "mesh",
+                    "value": "",
+                    "name": "AttachmentMesh",
+                    "label": "Attachment Mesh",
+                    "help": "Optional small attachment mesh (leaves, blossoms, knots) scattered along the strand",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "AttachmentMaterial",
+                    "label": "Attachment Material",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "AttachmentChance",
+                    "label": "Attachment Chance",
+                    "help": "Chance per segment (0 to 1) to place an attachment mesh",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "vector",
+                    "value": [1, 1, 1],
+                    "name": "AttachmentScale",
+                    "label": "Attachment Scale",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.5,
+                    "name": "Push",
+                    "label": "Push",
+                    "help": "Share of a passing body's shove the strand takes on: 1 flies aside, lower swings heavier",
+                    "category": "Swing",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.45,
+                    "name": "Drag",
+                    "label": "Drag",
+                    "help": "How fast a swing dies down: share of its speed lost each second",
+                    "category": "Swing",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 3.5,
+                    "name": "Thickness",
+                    "label": "Thickness",
+                    "help": "How thick the strand is to a body passing through it (cm, from its middle)",
+                    "category": "Swing",
+                    "min": 0
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "AmbientSway",
+                    "label": "Ambient Sway",
+                    "help": "Gentle ambient breeze acceleration (cm/s^2) in play so vines/drapes sway slightly on their own",
+                    "category": "Swing",
+                    "min": 0,
+                    "sliderMax": 200
+                  },
+                  {
+                    "type": "number",
+                    "value": 1.2,
+                    "name": "AmbientSwaySpeed",
+                    "label": "Ambient Sway Speed",
+                    "help": "Frequency of the ambient breeze (rad/s)",
+                    "category": "Swing",
+                    "min": 0.1
+                  },
+                  {
+                    "type": "number",
+                    "value": 1,
+                    "name": "Volume",
+                    "label": "Volume",
+                    "help": "",
+                    "category": "Sound"
+                  },
+                  {
+                    "type": "number",
+                    "value": 300,
+                    "name": "LoudSpeed",
+                    "label": "Loud Speed",
+                    "help": "Speed (cm/s) at which the sound plays at full volume. It starts at a quarter of this, quieter",
+                    "category": "Sound",
+                    "min": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.35,
+                    "name": "SoundGap",
+                    "label": "Sound Gap",
+                    "help": "Least time between two sounds (s)",
+                    "category": "Sound",
+                    "min": 0
+                  }
+                ],
+                "rope": [
+                  {
+                    "type": "mesh",
+                    "value": "/Interactives/Meshes/SM_Rope.SM_Rope",
+                    "name": "Piece",
+                    "label": "Piece",
+                    "help": "Drawn once per stretch between two points, its long side along local Z: a chain link, a piece of rope",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "Material",
+                    "label": "Material",
+                    "help": "Replaces the piece's own material; empty keeps it",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "vector",
+                    "value": [1, 1, 1],
+                    "name": "PieceScale",
+                    "label": "Piece Scale",
+                    "help": "Scales the piece mesh",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 20,
+                    "name": "Spacing",
+                    "label": "Spacing",
+                    "help": "Distance between two points of the line (cm): one piece each. A chain link's inner length, so links interlock",
+                    "category": "Look",
+                    "min": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "Twist",
+                    "label": "Twist",
+                    "help": "How far each piece turns around the line from the one before (degrees): 90 for chain links, 0 for rope",
+                    "category": "Look",
+                    "sliderMin": -180,
+                    "sliderMax": 180
+                  },
+                  {
+                    "type": "number",
+                    "value": 1,
+                    "name": "TipScale",
+                    "label": "Tip Scale",
+                    "help": "Cross-section scale at the far end relative to the anchor (e.g. 0.45 for tapered vines/roots, 1 for uniform)",
+                    "category": "Look",
+                    "min": 0.1,
+                    "max": 2
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "ScaleJitter",
+                    "label": "Scale Jitter",
+                    "help": "Random per-segment cross-section scale variation (0 for uniform, 0.2 for organic vines)",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 0.5
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "RollJitter",
+                    "label": "Roll Jitter",
+                    "help": "Random per-segment roll jitter around the strand axis in degrees",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 180
+                  },
+                  {
+                    "type": "mesh",
+                    "value": "",
+                    "name": "AttachmentMesh",
+                    "label": "Attachment Mesh",
+                    "help": "Optional small attachment mesh (leaves, blossoms, knots) scattered along the strand",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "AttachmentMaterial",
+                    "label": "Attachment Material",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "AttachmentChance",
+                    "label": "Attachment Chance",
+                    "help": "Chance per segment (0 to 1) to place an attachment mesh",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "vector",
+                    "value": [1, 1, 1],
+                    "name": "AttachmentScale",
+                    "label": "Attachment Scale",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.7,
+                    "name": "Push",
+                    "label": "Push",
+                    "help": "Share of a passing body's shove the strand takes on: 1 flies aside, lower swings heavier",
+                    "category": "Swing",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.75,
+                    "name": "Drag",
+                    "label": "Drag",
+                    "help": "How fast a swing dies down: share of its speed lost each second",
+                    "category": "Swing",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 3,
+                    "name": "Thickness",
+                    "label": "Thickness",
+                    "help": "How thick the strand is to a body passing through it (cm, from its middle)",
+                    "category": "Swing",
+                    "min": 0
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "AmbientSway",
+                    "label": "Ambient Sway",
+                    "help": "Gentle ambient breeze acceleration (cm/s^2) in play so vines/drapes sway slightly on their own",
+                    "category": "Swing",
+                    "min": 0,
+                    "sliderMax": 200
+                  },
+                  {
+                    "type": "number",
+                    "value": 1.2,
+                    "name": "AmbientSwaySpeed",
+                    "label": "Ambient Sway Speed",
+                    "help": "Frequency of the ambient breeze (rad/s)",
+                    "category": "Swing",
+                    "min": 0.1
+                  },
+                  {
+                    "type": "number",
+                    "value": 1,
+                    "name": "Volume",
+                    "label": "Volume",
+                    "help": "",
+                    "category": "Sound"
+                  },
+                  {
+                    "type": "number",
+                    "value": 300,
+                    "name": "LoudSpeed",
+                    "label": "Loud Speed",
+                    "help": "Speed (cm/s) at which the sound plays at full volume. It starts at a quarter of this, quieter",
+                    "category": "Sound",
+                    "min": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.35,
+                    "name": "SoundGap",
+                    "label": "Sound Gap",
+                    "help": "Least time between two sounds (s)",
+                    "category": "Sound",
+                    "min": 0
+                  }
+                ],
+                "vine": [
+                  {
+                    "type": "mesh",
+                    "value": "/Interactives/Meshes/SM_VineStem.SM_VineStem",
+                    "name": "Piece",
+                    "label": "Piece",
+                    "help": "Drawn once per stretch between two points, its long side along local Z: a chain link, a piece of rope",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "Material",
+                    "label": "Material",
+                    "help": "Replaces the piece's own material; empty keeps it",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "vector",
+                    "value": [0.3, 0.3, 0.52],
+                    "name": "PieceScale",
+                    "label": "Piece Scale",
+                    "help": "Scales the piece mesh",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 20,
+                    "name": "Spacing",
+                    "label": "Spacing",
+                    "help": "Distance between two points of the line (cm): one piece each. A chain link's inner length, so links interlock",
+                    "category": "Look",
+                    "min": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "Twist",
+                    "label": "Twist",
+                    "help": "How far each piece turns around the line from the one before (degrees): 90 for chain links, 0 for rope",
+                    "category": "Look",
+                    "sliderMin": -180,
+                    "sliderMax": 180
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.45,
+                    "name": "TipScale",
+                    "label": "Tip Scale",
+                    "help": "Cross-section scale at the far end relative to the anchor (e.g. 0.45 for tapered vines/roots, 1 for uniform)",
+                    "category": "Look",
+                    "min": 0.1,
+                    "max": 2
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.2,
+                    "name": "ScaleJitter",
+                    "label": "Scale Jitter",
+                    "help": "Random per-segment cross-section scale variation (0 for uniform, 0.2 for organic vines)",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 0.5
+                  },
+                  {
+                    "type": "number",
+                    "value": 60,
+                    "name": "RollJitter",
+                    "label": "Roll Jitter",
+                    "help": "Random per-segment roll jitter around the strand axis in degrees",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 180
+                  },
+                  {
+                    "type": "mesh",
+                    "value": "/Interactives/Meshes/SM_VineLeaves.SM_VineLeaves",
+                    "name": "AttachmentMesh",
+                    "label": "Attachment Mesh",
+                    "help": "Optional small attachment mesh (leaves, blossoms, knots) scattered along the strand",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "AttachmentMaterial",
+                    "label": "Attachment Material",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.7,
+                    "name": "AttachmentChance",
+                    "label": "Attachment Chance",
+                    "help": "Chance per segment (0 to 1) to place an attachment mesh",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "vector",
+                    "value": [0.8, 0.8, 0.8],
+                    "name": "AttachmentScale",
+                    "label": "Attachment Scale",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.8,
+                    "name": "Push",
+                    "label": "Push",
+                    "help": "Share of a passing body's shove the strand takes on: 1 flies aside, lower swings heavier",
+                    "category": "Swing",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.8,
+                    "name": "Drag",
+                    "label": "Drag",
+                    "help": "How fast a swing dies down: share of its speed lost each second",
+                    "category": "Swing",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 3,
+                    "name": "Thickness",
+                    "label": "Thickness",
+                    "help": "How thick the strand is to a body passing through it (cm, from its middle)",
+                    "category": "Swing",
+                    "min": 0
+                  },
+                  {
+                    "type": "number",
+                    "value": 40,
+                    "name": "AmbientSway",
+                    "label": "Ambient Sway",
+                    "help": "Gentle ambient breeze acceleration (cm/s^2) in play so vines/drapes sway slightly on their own",
+                    "category": "Swing",
+                    "min": 0,
+                    "sliderMax": 200
+                  },
+                  {
+                    "type": "number",
+                    "value": 1.2,
+                    "name": "AmbientSwaySpeed",
+                    "label": "Ambient Sway Speed",
+                    "help": "Frequency of the ambient breeze (rad/s)",
+                    "category": "Swing",
+                    "min": 0.1
+                  },
+                  {
+                    "type": "number",
+                    "value": 1,
+                    "name": "Volume",
+                    "label": "Volume",
+                    "help": "",
+                    "category": "Sound"
+                  },
+                  {
+                    "type": "number",
+                    "value": 300,
+                    "name": "LoudSpeed",
+                    "label": "Loud Speed",
+                    "help": "Speed (cm/s) at which the sound plays at full volume. It starts at a quarter of this, quieter",
+                    "category": "Sound",
+                    "min": 1
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.35,
+                    "name": "SoundGap",
+                    "label": "Sound Gap",
+                    "help": "Least time between two sounds (s)",
+                    "category": "Sound",
+                    "min": 0
+                  }
+                ]
+              },
+              "name": "Kit",
+              "label": "Kit",
+              "help": "",
+              "category": "HangingStrand"
+            },
+            {
+              "type": "name",
+              "value": "chain",
+              "name": "Strand",
+              "label": "Strand",
+              "help": "A preset name in the kit, such as chain",
+              "category": "HangingStrand",
+              "fromPresets": true
+            },
+            {
+              "type": "number",
+              "value": 150,
+              "name": "Length",
+              "label": "Length",
+              "help": "How long the strand is (cm). Tied, it is at least as long as the way to its end",
+              "category": "HangingStrand",
+              "min": 10,
+              "sliderMax": 1000
+            },
+            {
+              "type": "integer",
+              "value": 1,
+              "name": "Seed",
+              "label": "Seed",
+              "help": "Which random variation of pieces and leaves; 0 picks one by where it hangs",
+              "category": "HangingStrand"
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bTied",
+              "label": "Tied",
+              "help": "Ties the far end to End instead of letting it hang free",
+              "category": "HangingStrand"
+            },
+            {
+              "type": "vector",
+              "value": [0, 200, 0],
+              "name": "End",
+              "label": "End",
+              "help": "Where the far end is tied, from the actor's origin; drag its handle in the viewport",
+              "category": "HangingStrand",
+              "when": "bTied",
+              "handle": true
+            },
+            {
+              "type": "mesh",
+              "value": "",
+              "name": "LoadMesh",
+              "label": "Load Mesh",
+              "help": "Hangs from the free end by the top of its bounds, empty for none; its collision is on the Load component",
+              "category": "HangingStrand",
+              "when": "!bTied"
+            },
+            {
+              "type": "vector",
+              "value": [0, 0, 0],
+              "name": "LoadOffset",
+              "label": "Load Offset",
+              "help": "Moves the load from where it hangs (cm): lower Z to hang it lower, X and Y to hang it off center",
+              "category": "HangingStrand",
+              "when": "!bTied"
+            },
+            {
+              "type": "number",
+              "value": 8,
+              "name": "LoadWeight",
+              "label": "Load Weight",
+              "help": "How many pieces the Load weighs: the heavier, the more it pulls the strand straight and the less a bump turns it",
+              "category": "HangingStrand",
+              "min": 1,
+              "when": "!bTied"
+            }
+          ],
+          "slots": []
+        }
+      }
+    },
+    {
+      "path": "/Interactives/BP_SurfaceSpline.BP_SurfaceSpline",
+      "name": "BP_SurfaceSpline",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A vine, root or cable that follows a curve along walls and floors.",
+        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_SurfaceSpline.BP_SurfaceSpline",
+          "name": "BP_SurfaceSpline",
+          "type": "SurfaceSpline",
+          "settings": [
+            {
+              "type": "presets",
+              "value": "/Interactives/Presets/DA_SurfaceSplineKit.DA_SurfaceSplineKit",
+              "presets": {
+                "vine": [
+                  {
+                    "type": "mesh",
+                    "value": "/Interactives/Meshes/SM_VineStem.SM_VineStem",
+                    "name": "SegmentMesh",
+                    "label": "Segment Mesh",
+                    "help": "Repeated along the spline, its long side along local Z. Any size: it is stretched to fit",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "Material",
+                    "label": "Material",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 22,
+                    "name": "SegmentLength",
+                    "label": "Segment Length",
+                    "help": "Target length of each instanced segment along the spline (cm).",
+                    "category": "Look",
+                    "min": 5,
+                    "max": 300
+                  },
+                  {
+                    "type": "number",
+                    "value": 7,
+                    "name": "StartDiameter",
+                    "label": "Start Diameter",
+                    "help": "Cross-section diameter at the start of the spline (cm).",
+                    "category": "Look",
+                    "min": 1,
+                    "max": 200
+                  },
+                  {
+                    "type": "number",
+                    "value": 2.5,
+                    "name": "EndDiameter",
+                    "label": "End Diameter",
+                    "help": "Cross-section diameter at the end of the spline (cm). Smaller than StartDiameter tapers vines/roots.",
+                    "category": "Look",
+                    "min": 1,
+                    "max": 200
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.2,
+                    "name": "ScaleJitter",
+                    "label": "Scale Jitter",
+                    "help": "Random per-segment cross-section jitter (0 for clean pipes/cables, 0.25 for vines).",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 0.6
+                  },
+                  {
+                    "type": "number",
+                    "value": 25,
+                    "name": "RollJitter",
+                    "label": "Roll Jitter",
+                    "help": "Random roll jitter around the spline tangent in degrees.",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 180
+                  },
+                  {
+                    "type": "number",
+                    "value": 3,
+                    "name": "SurfaceOffset",
+                    "label": "Surface Offset",
+                    "help": "Offset off the traced surface when snapping points to walls/floors (cm).",
+                    "category": "Snap",
+                    "min": -20,
+                    "max": 40
+                  },
+                  {
+                    "type": "mesh",
+                    "value": "/Interactives/Meshes/SM_VineLeaves.SM_VineLeaves",
+                    "name": "AttachmentMesh",
+                    "label": "Attachment Mesh",
+                    "help": "Optional attachments scattered along the spline (leaf clusters, blossoms, pipe clamps, brackets).",
+                    "category": "Attachments"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "AttachmentMaterial",
+                    "label": "Attachment Material",
+                    "help": "",
+                    "category": "Attachments"
+                  },
+                  {
+                    "type": "number",
+                    "value": 16,
+                    "name": "AttachmentSpacing",
+                    "label": "Attachment Spacing",
+                    "help": "",
+                    "category": "Attachments",
+                    "min": 10,
+                    "max": 300
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.85,
+                    "name": "AttachmentChance",
+                    "label": "Attachment Chance",
+                    "help": "",
+                    "category": "Attachments",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "vector",
+                    "value": [1, 1, 1],
+                    "name": "AttachmentScale",
+                    "label": "Attachment Scale",
+                    "help": "",
+                    "category": "Attachments"
+                  },
+                  {
+                    "type": "switch",
+                    "value": true,
+                    "name": "bOrientAttachmentsToUp",
+                    "label": "Orient Attachments to Up",
+                    "help": "Keeps attachments oriented mostly upright (good for leaves) vs locked to the spline axis (good for pipe clamps).",
+                    "category": "Attachments"
+                  }
+                ],
+                "root": [
+                  {
+                    "type": "mesh",
+                    "value": "/Interactives/Meshes/SM_VineStem.SM_VineStem",
+                    "name": "SegmentMesh",
+                    "label": "Segment Mesh",
+                    "help": "Repeated along the spline, its long side along local Z. Any size: it is stretched to fit",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "Material",
+                    "label": "Material",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 18,
+                    "name": "SegmentLength",
+                    "label": "Segment Length",
+                    "help": "Target length of each instanced segment along the spline (cm).",
+                    "category": "Look",
+                    "min": 5,
+                    "max": 300
+                  },
+                  {
+                    "type": "number",
+                    "value": 22,
+                    "name": "StartDiameter",
+                    "label": "Start Diameter",
+                    "help": "Cross-section diameter at the start of the spline (cm).",
+                    "category": "Look",
+                    "min": 1,
+                    "max": 200
+                  },
+                  {
+                    "type": "number",
+                    "value": 6,
+                    "name": "EndDiameter",
+                    "label": "End Diameter",
+                    "help": "Cross-section diameter at the end of the spline (cm). Smaller than StartDiameter tapers vines/roots.",
+                    "category": "Look",
+                    "min": 1,
+                    "max": 200
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.3,
+                    "name": "ScaleJitter",
+                    "label": "Scale Jitter",
+                    "help": "Random per-segment cross-section jitter (0 for clean pipes/cables, 0.25 for vines).",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 0.6
+                  },
+                  {
+                    "type": "number",
+                    "value": 25,
+                    "name": "RollJitter",
+                    "label": "Roll Jitter",
+                    "help": "Random roll jitter around the spline tangent in degrees.",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 180
+                  },
+                  {
+                    "type": "number",
+                    "value": 3,
+                    "name": "SurfaceOffset",
+                    "label": "Surface Offset",
+                    "help": "Offset off the traced surface when snapping points to walls/floors (cm).",
+                    "category": "Snap",
+                    "min": -20,
+                    "max": 40
+                  },
+                  {
+                    "type": "mesh",
+                    "value": "",
+                    "name": "AttachmentMesh",
+                    "label": "Attachment Mesh",
+                    "help": "Optional attachments scattered along the spline (leaf clusters, blossoms, pipe clamps, brackets).",
+                    "category": "Attachments"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "AttachmentMaterial",
+                    "label": "Attachment Material",
+                    "help": "",
+                    "category": "Attachments"
+                  },
+                  {
+                    "type": "number",
+                    "value": 45,
+                    "name": "AttachmentSpacing",
+                    "label": "Attachment Spacing",
+                    "help": "",
+                    "category": "Attachments",
+                    "min": 10,
+                    "max": 300
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.6,
+                    "name": "AttachmentChance",
+                    "label": "Attachment Chance",
+                    "help": "",
+                    "category": "Attachments",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "vector",
+                    "value": [0.35, 0.35, 0.35],
+                    "name": "AttachmentScale",
+                    "label": "Attachment Scale",
+                    "help": "",
+                    "category": "Attachments"
+                  },
+                  {
+                    "type": "switch",
+                    "value": true,
+                    "name": "bOrientAttachmentsToUp",
+                    "label": "Orient Attachments to Up",
+                    "help": "Keeps attachments oriented mostly upright (good for leaves) vs locked to the spline axis (good for pipe clamps).",
+                    "category": "Attachments"
+                  }
+                ],
+                "cable": [
+                  {
+                    "type": "mesh",
+                    "value": "/Interactives/Meshes/SM_Rope.SM_Rope",
+                    "name": "SegmentMesh",
+                    "label": "Segment Mesh",
+                    "help": "Repeated along the spline, its long side along local Z. Any size: it is stretched to fit",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "Material",
+                    "label": "Material",
+                    "help": "",
+                    "category": "Look"
+                  },
+                  {
+                    "type": "number",
+                    "value": 20,
+                    "name": "SegmentLength",
+                    "label": "Segment Length",
+                    "help": "Target length of each instanced segment along the spline (cm).",
+                    "category": "Look",
+                    "min": 5,
+                    "max": 300
+                  },
+                  {
+                    "type": "number",
+                    "value": 4,
+                    "name": "StartDiameter",
+                    "label": "Start Diameter",
+                    "help": "Cross-section diameter at the start of the spline (cm).",
+                    "category": "Look",
+                    "min": 1,
+                    "max": 200
+                  },
+                  {
+                    "type": "number",
+                    "value": 4,
+                    "name": "EndDiameter",
+                    "label": "End Diameter",
+                    "help": "Cross-section diameter at the end of the spline (cm). Smaller than StartDiameter tapers vines/roots.",
+                    "category": "Look",
+                    "min": 1,
+                    "max": 200
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "ScaleJitter",
+                    "label": "Scale Jitter",
+                    "help": "Random per-segment cross-section jitter (0 for clean pipes/cables, 0.25 for vines).",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 0.6
+                  },
+                  {
+                    "type": "number",
+                    "value": 0,
+                    "name": "RollJitter",
+                    "label": "Roll Jitter",
+                    "help": "Random roll jitter around the spline tangent in degrees.",
+                    "category": "Look",
+                    "min": 0,
+                    "max": 180
+                  },
+                  {
+                    "type": "number",
+                    "value": 3,
+                    "name": "SurfaceOffset",
+                    "label": "Surface Offset",
+                    "help": "Offset off the traced surface when snapping points to walls/floors (cm).",
+                    "category": "Snap",
+                    "min": -20,
+                    "max": 40
+                  },
+                  {
+                    "type": "mesh",
+                    "value": "",
+                    "name": "AttachmentMesh",
+                    "label": "Attachment Mesh",
+                    "help": "Optional attachments scattered along the spline (leaf clusters, blossoms, pipe clamps, brackets).",
+                    "category": "Attachments"
+                  },
+                  {
+                    "type": "asset",
+                    "value": "",
+                    "name": "AttachmentMaterial",
+                    "label": "Attachment Material",
+                    "help": "",
+                    "category": "Attachments"
+                  },
+                  {
+                    "type": "number",
+                    "value": 45,
+                    "name": "AttachmentSpacing",
+                    "label": "Attachment Spacing",
+                    "help": "",
+                    "category": "Attachments",
+                    "min": 10,
+                    "max": 300
+                  },
+                  {
+                    "type": "number",
+                    "value": 0.6,
+                    "name": "AttachmentChance",
+                    "label": "Attachment Chance",
+                    "help": "",
+                    "category": "Attachments",
+                    "min": 0,
+                    "max": 1
+                  },
+                  {
+                    "type": "vector",
+                    "value": [0.35, 0.35, 0.35],
+                    "name": "AttachmentScale",
+                    "label": "Attachment Scale",
+                    "help": "",
+                    "category": "Attachments"
+                  },
+                  {
+                    "type": "switch",
+                    "value": true,
+                    "name": "bOrientAttachmentsToUp",
+                    "label": "Orient Attachments to Up",
+                    "help": "Keeps attachments oriented mostly upright (good for leaves) vs locked to the spline axis (good for pipe clamps).",
+                    "category": "Attachments"
+                  }
+                ]
+              },
+              "name": "Kit",
+              "label": "Kit",
+              "help": "",
+              "category": "SurfaceSpline"
+            },
+            {
+              "type": "name",
+              "value": "vine",
+              "name": "Kind",
+              "label": "Kind",
+              "help": "",
+              "category": "SurfaceSpline",
+              "fromPresets": true
+            },
+            {
+              "type": "number",
+              "value": 1,
+              "name": "ThicknessScale",
+              "label": "Thickness Scale",
+              "help": "Multiplier on the preset's start and end diameters.",
+              "category": "SurfaceSpline",
+              "min": 0.1,
+              "max": 5
+            },
+            {
+              "type": "number",
+              "value": 180,
+              "name": "SnapSearchRadius",
+              "label": "Snap Search Radius",
+              "help": "Max distance (cm) to search when pressing Snap To Surface.",
+              "category": "SurfaceSpline",
+              "min": 20,
+              "max": 600
+            },
+            {
+              "type": "integer",
+              "value": 101,
+              "name": "Seed",
+              "label": "Seed",
+              "help": "",
+              "category": "SurfaceSpline"
+            },
+            {
+              "type": "switch",
+              "value": true,
+              "name": "bRooted",
+              "label": "Rooted",
+              "help": "Tags the actor \"rooted\", so checks for clipping leave it alone where it hugs a wall",
+              "category": "SurfaceSpline"
+            }
+          ],
+          "slots": [],
+          "points": [
+            [0, 0, 0],
+            [0, 100, 120],
+            [0, 240, 210]
+          ]
+        }
+      }
+    },
+    {
+      "path": "/Interactives/BP_Trapdoor.BP_Trapdoor",
+      "name": "BP_Trapdoor",
+      "kind": "interactive",
+      "metadata": {
+        "plugin": "Interactives",
+        "description": "A hatch in the floor that drops open.",
+        "exportedAt": "2026-12-27T05:35:29+00:00",
+        "interactive": {
+          "path": "/Interactives/BP_Trapdoor.BP_Trapdoor",
+          "name": "BP_Trapdoor",
+          "type": "MovingPart",
+          "settings": [
+            {
+              "type": "group",
+              "settings": [
+                {
+                  "type": "vector",
+                  "value": [0, 0, 0],
+                  "name": "Moves",
+                  "label": "Moves",
+                  "help": "Slide from the resting spot",
+                  "category": "Motion"
+                },
+                {
+                  "type": "rotator",
+                  "value": [0, -92, 0],
+                  "name": "Turns",
+                  "label": "Turns",
+                  "help": "Rotation around Pivot",
+                  "category": "Motion"
+                },
+                {
+                  "type": "vector",
+                  "value": [0, 0, 0],
+                  "name": "Pivot",
+                  "label": "Pivot",
+                  "help": "Hinge offset from the resting mesh origin, in the same axes as Turns",
+                  "category": "Motion"
+                },
+                {
+                  "type": "number",
+                  "value": 0.45,
+                  "name": "MoveSeconds",
+                  "label": "Move Seconds",
+                  "help": "How long the whole move takes",
+                  "category": "Motion",
+                  "sliderMin": 0.1,
+                  "sliderMax": 5
+                },
+                {
+                  "type": "switch",
+                  "value": true,
+                  "name": "bSnapAtEnd",
+                  "label": "Snap at End",
+                  "help": "Ease into the throw, then accelerate into a hard stop. Mounted handles give slightly at impact.",
+                  "category": "Motion"
+                },
+                {
+                  "type": "number",
+                  "value": 0,
+                  "name": "BreakFreeSeconds",
+                  "label": "Break Free Seconds",
+                  "help": "Moving first jerks against being stuck for this long, then gives and moves over MoveSeconds, slowing to a stop.\n0 moves and returns in one smooth move.",
+                  "category": "Motion",
+                  "min": 0,
+                  "sliderMax": 4
+                },
+                {
+                  "type": "integer",
+                  "value": 3,
+                  "name": "BreakFreeShoves",
+                  "label": "Break Free Shoves",
+                  "help": "How many jerks it takes to break free",
+                  "category": "Motion",
+                  "min": 1,
+                  "sliderMax": 8
+                },
+                {
+                  "type": "number",
+                  "value": 0.05,
+                  "name": "BreakFreeShare",
+                  "label": "Break Free Share",
+                  "help": "How much of the way the jerks move it, as a fraction of the whole move",
+                  "category": "Motion",
+                  "min": 0,
+                  "max": 1
+                }
+              ],
+              "name": "Motion",
+              "label": "Motion",
+              "help": "Where the part goes and how, in the actor's axes",
+              "category": "MovingPart"
+            },
+            {
+              "type": "switch",
+              "value": false,
+              "name": "bStartsMoved",
+              "label": "Starts Moved",
+              "help": "Starts in the moved pose, such as an open door",
+              "category": "MovingPart"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "MoveSound",
+              "label": "Move Sound",
+              "help": "",
+              "category": "MovingPart|Sound"
+            },
+            {
+              "type": "asset",
+              "value": "",
+              "name": "ReturnSound",
+              "label": "Return Sound",
+              "help": "",
+              "category": "MovingPart|Sound"
+            }
+          ],
+          "slots": [
+            {
+              "name": "Frame",
+              "label": "Frame",
+              "help": "The fixed mesh: a door's frame, a chest's body. Leave it empty for a part on its own",
+              "mesh": "/Interactives/Meshes/SM_TrapdoorFrame.SM_TrapdoorFrame",
+              "at": [0, 0, 0, 0, 0, 0, 1, 1, 1, 1]
+            },
+            {
+              "name": "Part",
+              "label": "Part",
+              "help": "The mesh that moves. Its place in the Blueprint is where it rests; it turns around its own origin, moved by Pivot",
+              "mesh": "/Interactives/Meshes/SM_Trapdoor.SM_Trapdoor",
+              "at": [-50, 0, 0, 0, 0, 0, 1, 1, 1, 1]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_ChainLink.SM_ChainLink",
+      "name": "SM_ChainLink",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_ChainLink.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [2.19997, 7.29912, 14.4979]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_ChestBody.SM_ChestBody",
+      "name": "SM_ChestBody",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_ChestBody.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [56.2, 90.0, 38.0]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_ChestLid.SM_ChestLid",
+      "name": "SM_ChestLid",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_ChestLid.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [57.35, 90.0, 25.19]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_Door.SM_Door",
+      "name": "SM_Door",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_Door.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [10.4, 101.2, 208.5]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_DoorFrame.SM_DoorFrame",
+      "name": "SM_DoorFrame",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_DoorFrame.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [20, 136, 227.0]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_Plank.SM_Plank",
+      "name": "SM_Plank",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_Plank.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [28, 250, 8.00004]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_Post.SM_Post",
+      "name": "SM_Post",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_Post.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [25, 25, 110]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_Rope.SM_Rope",
+      "name": "SM_Rope",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_Rope.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [5.69824, 5.67375, 21.862]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_Trapdoor.SM_Trapdoor",
+      "name": "SM_Trapdoor",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_Trapdoor.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [98.1781, 98.4, 7.50002]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_TrapdoorFrame.SM_TrapdoorFrame",
+      "name": "SM_TrapdoorFrame",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_TrapdoorFrame.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [120, 120, 10.0]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_VineLeaves.SM_VineLeaves",
+      "name": "SM_VineLeaves",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_VineLeaves.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [14.0913, 18.0671, 20.3979]
+      }
+    },
+    {
+      "path": "/Interactives/Meshes/SM_VineStem.SM_VineStem",
+      "name": "SM_VineStem",
+      "kind": "static-mesh",
+      "media": [
+        {
+          "role": "model",
+          "file": "meshes/SM_VineStem.glb"
+        }
+      ],
+      "metadata": {
+        "plugin": "Interactives",
+        "embeddedMaterials": true,
+        "sizeCm": [13.7682, 13.4672, 41.484]
+      }
+    }
+  ]
+}

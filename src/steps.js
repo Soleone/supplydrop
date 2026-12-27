@@ -14,7 +14,8 @@ const audio = `(SELECT m.value ->> '$.file' FROM json_each(a.media) m WHERE m.va
 
 export const steps = {
   // Materials have no file of their own and render from their textures, so only a new version renders them again.
-  render: { version: 'render-v1', input: `CASE WHEN a.kind = 'material' THEN a.path ELSE (SELECT group_concat(m.value ->> '$.file', ':')
+  // An interactive is built from its settings.
+  render: { version: 'render-v1', input: `CASE a.kind WHEN 'material' THEN a.path WHEN 'interactive' THEN digest(a.source) ELSE (SELECT group_concat(m.value ->> '$.file', ':')
     FROM json_each(a.media) m WHERE m.value ->> '$.role' IN ('model', 'animation')) END` },
   // Any lane's label counts, so switching lanes doesn't label everything again.
   label: { input: "nullif(a.previewKey, '')" },
@@ -68,7 +69,7 @@ function stateFor(input, version, recorded) {
 // correlated subqueries, json_each, or SQLite-to-JS UDF crossings.
 export function scanStepStates(db, embedder, onAsset) {
   const assetIt = db.prepare(`SELECT id, pack, kind, path, name, caption, tags, previewKey, media, analyzer,
-    source ->> '$.generated.prompt' AS prompt FROM assets ORDER BY id`).iterate();
+    source ->> '$.generated.prompt' AS prompt, CASE WHEN kind = 'interactive' THEN digest(source) END AS built FROM assets ORDER BY id`).iterate();
   const stepIt = db.prepare('SELECT asset, step, input, producer, error FROM asset_steps ORDER BY asset').iterate();
   const recorded = { render: null, label: null, embed: null, similar: null, listen: null };
   let stepNext = stepIt.next();
@@ -81,14 +82,14 @@ export function scanStepStates(db, embedder, onAsset) {
         stepNext = stepIt.next();
       }
       const media = row.media === '[]' ? [] : JSON.parse(row.media);
-      let renderInput = row.kind === 'material' ? row.path : null;
+      let renderInput = row.kind === 'material' ? row.path : row.built;
       let audioInput = null;
       let mediaBytes = 0;
       if (media.length) {
         let renderFiles;
         for (const entry of media) {
           if (entry.bytes != null) mediaBytes += Number(entry.bytes) || 0;
-          if (row.kind !== 'material' && (entry.role === 'model' || entry.role === 'animation') && entry.file != null) {
+          if (!['material', 'interactive'].includes(row.kind) && (entry.role === 'model' || entry.role === 'animation') && entry.file != null) {
             (renderFiles ??= []).push(entry.file);
           }
           if (audioInput === null && entry.role === 'audio' && entry.file != null) audioInput = entry.file;

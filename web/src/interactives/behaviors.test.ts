@@ -1,0 +1,86 @@
+import { Box3, Vector3 } from "three";
+import { expect, test } from "vite-plus/test";
+import { behaviors } from "@/interactives/behaviors";
+import catalog from "@/interactives/fixtures/catalog.json";
+import recorded from "@/interactives/fixtures/recordings.json";
+import {
+  changedValues,
+  defaultValues,
+  type Interactive,
+  inUse,
+  placedSettings,
+  type Value,
+} from "@/interactives/settings";
+import { CUBE } from "@/interactives/unreal";
+
+const things = catalog.assets.flatMap(({ metadata }) =>
+  "interactive" in metadata ? [metadata.interactive as unknown as Interactive] : [],
+);
+const named = (name: string) => things.find((thing) => thing.name === name)!;
+
+// Unreal's components by the setting that fills them. A kit's setting has the preset's name in it.
+const slotOf: Record<string, string> = {
+  TimberMesh: "PlankMesh",
+  Pieces: "Piece",
+  Attachments: "AttachmentMesh",
+  Segments: "SegmentMesh",
+};
+
+// The recording says end_height_offset and tied where the class says EndHeightOffset and bTied.
+const plain = (name: string) => name.replaceAll("_", "").toLowerCase();
+
+test.each(recorded.recordings.map((recording) => [recording.name, recording] as const))(
+  "preview.interactive-moves: %s, as Unreal does",
+  (_name, recording) => {
+    const thing = named(recording.blueprint);
+    const values = defaultValues(thing);
+    for (const [name, value] of Object.entries(recording.settings)) {
+      const path = Object.keys(values).find((own) =>
+        [plain(name), `b${plain(name)}`].includes(own.toLowerCase()),
+      );
+      expect(path, name).toBeDefined();
+      values[path!] = value as Value;
+    }
+    const bounds = (slot: string) => {
+      const mesh = String(values[slot]);
+      const box = (recorded.bounds as Record<string, number[]>)[mesh.split(".").at(-1)!];
+      return box ? new Box3(new Vector3(...box), new Vector3(...box.slice(3))) : CUBE;
+    };
+    const behavior = behaviors[thing.type].make(thing, values, bounds);
+    if (recording.frames.length > 1) behavior.act(new Vector3(180, 60, 0));
+
+    recording.frames.forEach((frame, index) => {
+      if (index) for (let i = 0; i < recording.every; i++) behavior.step(recording.seconds, null);
+      const parts = behavior.parts();
+      for (const [component, expected] of Object.entries(frame) as [string, number[][]][]) {
+        const slot = slotOf[component] ?? component;
+        const [, places] = Object.entries(parts).find(
+          ([name]) => name === slot || name.endsWith(`.${slot}`),
+        )!;
+        expect(places.length, component).toBe(expected.length);
+        expected.forEach(([x, y, z, qx, qy, qz, qw, ...scale], i) => {
+          const where = `${component} ${i} in frame ${index}`;
+          const { at, turn, scale: size } = places[i];
+          expect(at.distanceTo(new Vector3(x, y, z)), where).toBeLessThan(0.2);
+          // A quaternion and its negative are the same turn.
+          expect(
+            Math.abs(turn.x * qx + turn.y * qy + turn.z * qz + turn.w * qw),
+            where,
+          ).toBeGreaterThan(0.9999);
+          expect(size.distanceTo(new Vector3(...scale)), where).toBeLessThan(0.01);
+        });
+      }
+    });
+  },
+);
+
+test("preview.interactive-settings: a setting that depends on a switch is in use only then", () => {
+  const strand = named("BP_HangingStrand");
+  const end = placedSettings(strand.settings).find(({ path }) => path === "End")!;
+  const load = placedSettings(strand.settings).find(({ path }) => path === "LoadMesh")!;
+  const values = defaultValues(strand);
+  expect([inUse(end, values), inUse(load, values)]).toEqual([false, true]);
+  values.bTied = true;
+  expect([inUse(end, values), inUse(load, values)]).toEqual([true, false]);
+  expect(changedValues(strand, values)).toEqual({ bTied: true });
+});

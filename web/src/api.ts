@@ -1,5 +1,7 @@
 export const SHOWCASE = import.meta.env.MODE === "showcase";
 
+import type { Interactive, Values } from "@/interactives/settings";
+
 export type Asset = {
   pack: string;
   path: string;
@@ -47,6 +49,8 @@ export type Scene = {
   /** For an animation: the skeletal mesh it plays on. */
   mesh: MeshRef | null;
   materials: Record<string, Record<string, string>>;
+  /** What an interactive is made of. */
+  interactive?: Interactive;
 };
 
 export type Catalog = {
@@ -655,10 +659,12 @@ export type MeshSnapshot = {
 };
 
 // Generated meshes, motions and sounds are folder files Unreal can import.
+/** What an Unreal plugin has comes with the plugin, so it can't be copied by itself. */
 export const canAddToProject = (asset: Pick<Asset, "kind" | "metadata">) =>
-  typeof asset.metadata.file !== "string" ||
-  masterLimits(asset) !== null ||
-  (["animation", "sound"].includes(asset.kind) && Boolean(asset.metadata.generated));
+  !asset.metadata.plugin &&
+  (typeof asset.metadata.file !== "string" ||
+    masterLimits(asset) !== null ||
+    (["animation", "sound"].includes(asset.kind) && Boolean(asset.metadata.generated)));
 
 export function masterLimits(asset: Pick<Asset, "kind" | "metadata">) {
   const meta = asset.metadata.generated as { kind?: string } | undefined;
@@ -767,6 +773,22 @@ export const removeKeptCopy = (pack: string) =>
   api<{ pack: string; freedBytes: number; pinned: boolean }>("/api/packs/remove", { pack });
 export const openPackFolder = (pack: string, kind: "download" | "retained" | "extracted") =>
   api<{ opened: true }>("/api/packs/open-folder", { pack, kind });
+
+/** What someone wants changed on an interactive, with the settings they had changed when they wrote it. */
+export type Note = {
+  id: string;
+  pack: string;
+  path: string;
+  text: string;
+  settings: Values;
+  createdAt: string;
+};
+export const loadNotes = () => api<{ notes: Note[] }>("/api/notes").then(({ notes }) => notes);
+export const addNote = (
+  note: Pick<Note, "pack" | "path" | "text" | "settings"> & { picture?: string },
+) => api<{ notes: Note[] }>("/api/notes", note).then(({ notes }) => notes);
+export const finishNote = (id: string) =>
+  api<{ notes: Note[] }>("/api/notes", { done: id }).then(({ notes }) => notes);
 
 export const publishSelection = (assets: { pack: string; path: string }[]) =>
   api("/api/selection", { assets: assets.map(({ pack, path }) => ({ pack, path })) });

@@ -12,7 +12,10 @@ import {
   Vector3,
 } from "three";
 import { type Scene, loadScene } from "@/api";
+import { behaviors } from "@/interactives/behaviors";
+import { defaultValues } from "@/interactives/settings";
 import { fitClip } from "@/viewers/fit-clip";
+import { InteractiveModel } from "@/viewers/InteractiveModel";
 import {
   type Materials,
   Studio,
@@ -65,7 +68,10 @@ export function Render({ pack, path }: Target) {
       (found) => {
         if (!current) return;
         const sphere = !found.model && !found.animation;
-        if (sphere && plain(found)) window.rendered = { skipped: "a material without textures" };
+        if (found.interactive && !behaviors[found.interactive.type])
+          window.rendered = { skipped: "no preview for this type of interactive" };
+        else if (sphere && !found.interactive && plain(found))
+          window.rendered = { skipped: "a material without textures" };
         else setScene({ key, data: found });
       },
       (error: Error) => {
@@ -88,6 +94,7 @@ export function Render({ pack, path }: Target) {
                 <Shoot
                   key={scene.key}
                   scene={scene.data}
+                  pack={target.pack}
                   materials={materials}
                   studioReady={studioReady}
                   onStudioReady={() => setStudioReady(true)}
@@ -104,16 +111,28 @@ export function Render({ pack, path }: Target) {
 
 function Shoot({
   scene,
+  pack,
   materials,
   studioReady,
   onStudioReady,
 }: {
   scene: Scene;
+  pack: string;
   materials: Materials;
   studioReady: boolean;
   onStudioReady: () => void;
 }) {
   const url = scene.model ?? scene.animation;
+  if (scene.interactive)
+    return (
+      <Still studioReady={studioReady} onStudioReady={onStudioReady}>
+        <InteractiveModel
+          thing={scene.interactive}
+          pack={pack}
+          values={defaultValues(scene.interactive)}
+        />
+      </Still>
+    );
   return url ? (
     <Posed
       url={url}
