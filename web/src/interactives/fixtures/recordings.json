@@ -1966,7 +1966,7 @@
       ]
     },
     {
-      "name": "break_free_share",
+      "name": "stuck chest breaks free",
       "blueprint": "BP_Chest",
       "settings": {
         "motion.turns": [0, 80, 0],

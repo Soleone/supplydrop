@@ -41,6 +41,24 @@ const slotOf: Record<string, string> = {
 // The recording says end_height_offset and tied where the class says EndHeightOffset and bTied.
 const plain = (name: string) => name.replaceAll("_", "").toLowerCase();
 
+test("preview.interactive-moves: each supported Blueprint has a named, nonempty Unreal recording", () => {
+  // The snare has its own sampled joints in snare.csv.
+  const names = new Set<string>();
+  for (const recording of recorded.recordings) {
+    expect(recording.name.trim()).not.toBe("");
+    expect(names.has(recording.name), recording.name).toBe(false);
+    names.add(recording.name);
+    expect(recording.frames.length, recording.name).toBeGreaterThan(0);
+  }
+  for (const thing of things) {
+    if (!behaviors[thing.type] || thing.type === "TentacleSnare") continue;
+    expect(
+      recorded.recordings.some((r) => r.blueprint === thing.name),
+      thing.name,
+    ).toBe(true);
+  }
+});
+
 test.each(recorded.recordings.map((recording) => [recording.name, recording] as const))(
   "preview.interactive-moves: %s, as Unreal does",
   (_name, recording) => {
