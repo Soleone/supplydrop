@@ -21,6 +21,7 @@ const wrap: Trial = {
   radius: 0.8,
   weight: 0.7,
   headWeight: 0.75,
+  curiosity: 0,
   bulbousTip: false,
 };
 const chase: Trial = { ...wrap, mode: "Chase" };
@@ -247,7 +248,9 @@ test("generate.target-room: an ordinary tip turns first, then the suspended body
   const settled = solve(trial, path, 60).centers;
   const tip = turning.at(-1)!;
   expect(tip.z - before.at(-1)!.z).toBeGreaterThan(0.6);
-  expect(turning[72].z).toBeLessThan(before[72].z);
+  expect(turning[48].distanceTo(before[48])).toBeLessThan(0.05);
+  expect(turning[72].z - before[72].z).toBeGreaterThan(0);
+  expect(turning[72].z - before[72].z).toBeLessThan(0.15);
   expect(settled[72].z).toBeGreaterThan(before[72].z + 0.2);
   expect(tip.z).toBeLessThan(solve({ ...trial, headWeight: 0 }, path, 17).centers.at(-1)!.z);
   expect(solve({ ...trial, bulbousTip: true }, path, 17).centers).toEqual(turning);
@@ -258,4 +261,26 @@ test("generate.target-room: an ordinary tip turns first, then the suspended body
     expect(aim.length()).toBeGreaterThan(trial.radius);
     expect(pose.at(-1)!.clone().sub(pose.at(-2)!).angleTo(aim)).toBeLessThan(0.1);
   }
+});
+
+test("generate.target-room: a still target invites a tentative reach and a closer second look", () => {
+  const trial: Trial = { ...wrap, mode: "Track", curiosity: 1 };
+  const path = demo("Track");
+  const pose = (f: number) => solve(trial, path, f).centers;
+  const gap = (f: number) => pose(f).at(-1)!.distanceTo(path[f]) - trial.radius;
+  const start = pose(0);
+  const peek = pose(30);
+  expect(peek[24].distanceTo(start[24])).toBeLessThan(0.02);
+  expect(peek.at(-1)!.distanceTo(start.at(-1)!)).toBeGreaterThan(0.8);
+  expect(gap(46)).toBeGreaterThan(gap(30) + 0.6);
+  expect(gap(86)).toBeLessThan(gap(30) - 0.1);
+  expect(pose(86).at(-1)!.y).toBeGreaterThan(peek.at(-1)!.y + 0.8);
+  expect(solve({ ...trial, curiosity: 0 }, path, 86).centers).toEqual(start);
+  steer(trial, path, 86, new Vector3(-0.2, 1.65, -1.1));
+  expect(pose(30)).toEqual(peek);
+  for (let f = 86; f < 120; f++) {
+    const tip = pose(f).at(-1)!;
+    expect(Math.hypot(tip.x - path[f].x, tip.z - path[f].z)).toBeGreaterThan(trial.radius + 0.1);
+  }
+  expect(gap(100)).toBeGreaterThan(gap(85) + 0.35);
 });

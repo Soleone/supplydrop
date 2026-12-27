@@ -15,6 +15,7 @@ export default function TargetRoom() {
     turns: 2,
     weight: 0.7,
     headWeight: 0.75,
+    curiosity: 1,
     bulbousTip: false,
   });
   const [path, setPath] = useState(() => demo("Wrap"));
@@ -225,6 +226,21 @@ export default function TargetRoom() {
             onValueChange={(v) => setTrial({ ...trial, weight: [v].flat()[0] })}
           />
         </div>
+        {trial.mode === "Track" && (
+          <div className="w-36">
+            <span className="flex justify-between font-medium">
+              Curiosity <span className="tabular-nums">{Math.round(trial.curiosity * 100)}%</span>
+            </span>
+            <Slider
+              aria-label="Curiosity"
+              min={0}
+              max={1}
+              step={0.05}
+              value={[trial.curiosity]}
+              onValueChange={(v) => setTrial({ ...trial, curiosity: [v].flat()[0] })}
+            />
+          </div>
+        )}
         {(trial.mode === "Strike" || trial.mode === "Track") && (
           <div className="w-36">
             <Segments
@@ -241,14 +257,16 @@ export default function TargetRoom() {
         <p className="min-w-48 flex-1 text-xs text-muted-foreground">
           Drag to steer. Shift-drag to change height. Right-drag to orbit. Scroll to zoom.
         </p>
-        <Button variant="outline" onClick={() => restart(trial.mode)}>
-          <RotateCcw />
-          Reset demo
-        </Button>
-        <Button onClick={() => void download()} disabled={saving}>
-          <Download />
-          {saving ? "Baking…" : "Download GLB"}
-        </Button>
+        <div className="ml-auto flex gap-2">
+          <Button variant="outline" onClick={() => restart(trial.mode)}>
+            <RotateCcw />
+            Reset demo
+          </Button>
+          <Button onClick={() => void download()} disabled={saving}>
+            <Download />
+            {saving ? "Baking…" : "Download GLB"}
+          </Button>
+        </div>
       </div>
       {error && <p role="alert">{error}</p>}
     </div>
