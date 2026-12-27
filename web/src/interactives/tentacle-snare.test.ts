@@ -4,12 +4,17 @@ import { behaviors } from "@/interactives/behaviors";
 import catalog from "@/interactives/fixtures/catalog.json";
 import samples from "@/interactives/fixtures/snare.csv?raw";
 import { defaultValues, type Interactive } from "@/interactives/settings";
+import example from "@/interactives/snare.json";
 import { makeSnare } from "@/interactives/tentacle-snare";
 import { CUBE } from "@/interactives/unreal";
 
 const thing = catalog.assets.find((asset) => asset.name === "BP_TentacleSnare")!.metadata
   .interactive as unknown as Interactive;
 const settings = defaultValues(thing);
+
+test("preview.snare: the built-in example uses the exported Blueprint settings without a scan", () => {
+  expect(example).toEqual(thing);
+});
 
 // Supplydrop.Tentacles.Interactive with -RecordSnare, sampled at 60 Hz every 12 frames.
 // The recording disables the world-time wave and probing to make each cue repeatable.

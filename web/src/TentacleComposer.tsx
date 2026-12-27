@@ -18,6 +18,9 @@ import { JobProgress } from "@/JobProgress";
 import { PackField, usePackTarget } from "@/PackTarget";
 import { Segments } from "@/Segments";
 
+const SnareExample = lazy(() =>
+  import("@/InteractiveDetail").then((m) => ({ default: m.SnareExample })),
+);
 const TargetRoom = lazy(() => import("@/viewers/TargetRoom"));
 const TakeView = lazy(() => import("@/viewers/TakeView"));
 
@@ -189,6 +192,7 @@ export function TentacleJobs({
 }) {
   const [error, setError] = useState("");
   const [roomOpen, setRoomOpen] = useState(false);
+  const [snareOpen, setSnareOpen] = useState(false);
   const jobs = state.jobs.filter((job) => job.action === "tentacles");
   const { pack, path } =
     jobs.find((job) => job.recipe?.form === form.value && job.results.length)?.results[0] ?? {};
@@ -220,22 +224,15 @@ export function TentacleJobs({
           {form.label} · {model ? "Latest result" : "Example"}
         </h3>
         <div className="flex gap-2">
-          <Button
-            variant="outline"
-            onClick={() => {
-              setError("");
-              void loadAsset(
-                "Interactives",
-                "/Interactives/BP_TentacleSnare.BP_TentacleSnare",
-              ).then(onOpen, (problem: Error) =>
-                setError(
-                  `Scan a project with the Interactives plugin to open the live snare. ${problem.message}`,
-                ),
-              );
-            }}
-          >
-            Live snare
-          </Button>
+          <Dialog open={snareOpen} onOpenChange={setSnareOpen}>
+            <DialogTrigger render={<Button variant="outline" />}>Live snare</DialogTrigger>
+            <AnchoredDialogContent className="sm:max-w-5xl">
+              <DialogTitle>Live snare</DialogTitle>
+              <Suspense fallback={<p>Loading the snare…</p>}>
+                <SnareExample />
+              </Suspense>
+            </AnchoredDialogContent>
+          </Dialog>
           <Dialog open={roomOpen} onOpenChange={setRoomOpen}>
             <DialogTrigger render={<Button variant="outline" />}>Target room</DialogTrigger>
             <AnchoredDialogContent className="sm:max-w-5xl">
@@ -252,7 +249,7 @@ export function TentacleJobs({
           {error}
         </p>
       )}
-      {visible && !roomOpen && !model && (
+      {visible && !roomOpen && !snareOpen && !model && (
         <>
           <BuildPreview build={form.value} />
           <p className="text-sm text-muted-foreground">
@@ -261,7 +258,7 @@ export function TentacleJobs({
           </p>
         </>
       )}
-      {visible && !roomOpen && preview && model && (
+      {visible && !roomOpen && !snareOpen && preview && model && (
         <div className="aspect-video overflow-hidden rounded-xl bg-muted">
           <Suspense>
             <TakeView

@@ -6,6 +6,7 @@ import type { WebGLRenderer } from "three";
 import type { Asset } from "@/api";
 import { InteractiveNotes } from "@/InteractiveNotes";
 import { InteractiveSettings } from "@/InteractiveSettings";
+import snareExample from "@/interactives/snare.json";
 import { behaviors } from "@/interactives/behaviors";
 import {
   changedValues,
@@ -29,7 +30,19 @@ export default function InteractiveDetail({ asset, about }: { asset: Asset; abou
   return thing ? <Playing asset={asset} thing={thing} about={about} /> : about;
 }
 
-function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; about: ReactNode }) {
+export function SnareExample() {
+  return <Playing thing={snareExample as Interactive} />;
+}
+
+function Playing({
+  asset,
+  thing,
+  about,
+}: {
+  asset?: Asset;
+  thing: Interactive;
+  about?: ReactNode;
+}) {
   const [values, setValues] = useState(() => defaultValues(thing));
   const snare = thing.type === "TentacleSnare";
   const [phase, setPhase] = useState("Tracking");
@@ -60,7 +73,7 @@ function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; ab
               <Suspense
                 fallback={
                   <div className="overflow-hidden rounded-lg">
-                    <Thumb asset={asset} />
+                    {asset && <Thumb asset={asset} />}
                   </div>
                 }
               >
@@ -84,7 +97,7 @@ function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; ab
                     >
                       <InteractiveModel
                         thing={thing}
-                        pack={asset.pack}
+                        pack={asset?.pack ?? "Interactives"}
                         values={values}
                         walker={walker}
                         controls={controls}
@@ -98,9 +111,7 @@ function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; ab
               </Suspense>
             </ViewerErrorBoundary>
           ) : (
-            <div className="overflow-hidden rounded-lg">
-              <Thumb asset={asset} />
-            </div>
+            <div className="overflow-hidden rounded-lg">{asset && <Thumb asset={asset} />}</div>
           )}
           {known && (
             <div className="absolute right-2 bottom-2 rounded-lg bg-background/80 p-0.5 backdrop-blur">
@@ -160,7 +171,7 @@ function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; ab
                 onClick={() => setValues(defaultValues(thing))}
               >
                 <RotateCcw />
-                Back to the game's settings
+                {asset ? "Back to the game's settings" : "Reset example"}
               </Button>
             )}
           </div>
@@ -169,22 +180,30 @@ function Playing({ asset, thing, about }: { asset: Asset; thing: Interactive; ab
             There is no preview for this type yet. Its settings are listed as the game has them.
           </p>
         )}
-        <p className="text-sm">{asset.metadata.description as string}</p>
+        <p className="text-sm">
+          {asset
+            ? (asset.metadata.description as string)
+            : "Set Delay to zero for manual attacks. This example resets when closed. For project settings, scan Interactives and open BP_TentacleSnare."}
+        </p>
       </div>
       <aside className="flex min-w-0 flex-col gap-4 text-sm">
         <InteractiveSettings thing={thing} values={values} changed={changed} onChange={setValues} />
-        <InteractiveNotes
-          asset={asset}
-          changed={changed}
-          picture={() => renderer.current?.domElement.toDataURL("image/png")}
-          onShow={(settings: Values) => setValues({ ...defaultValues(thing), ...settings })}
-        />
-        <details>
-          <summary className="cursor-pointer text-muted-foreground">
-            Tags, description and details
-          </summary>
-          <div className="mt-3 flex flex-col gap-4">{about}</div>
-        </details>
+        {asset && (
+          <>
+            <InteractiveNotes
+              asset={asset}
+              changed={changed}
+              picture={() => renderer.current?.domElement.toDataURL("image/png")}
+              onShow={(settings: Values) => setValues({ ...defaultValues(thing), ...settings })}
+            />
+            <details>
+              <summary className="cursor-pointer text-muted-foreground">
+                Tags, description and details
+              </summary>
+              <div className="mt-3 flex flex-col gap-4">{about}</div>
+            </details>
+          </>
+        )}
       </aside>
     </div>
   );
