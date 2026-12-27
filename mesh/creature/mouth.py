@@ -7,17 +7,28 @@ from mathutils.bvhtree import BVHTree
 from mathutils.geometry import delaunay_2d_cdt
 sys.path.insert(0, str(Path(__file__).parent))
 from fit import fit, pieces, surface_points
+from shut import jaws
 from weights import step
 out, kind = sys.argv[sys.argv.index('--') + 1:]
 bpy.ops.wm.open_mainfile(filepath=out + '/shape.blend')
 m = np.load(out + '/shape.npz')
 v, f = (m['v'].astype(float), m['f'])
-upright = swims = False
+upright = False
 if (Path(out) / 'spine.npz').exists():
     # a snake or lizard, measured by straighten.py, or the head of a minotaur or werewolf, by waist.py
     spine = np.load(out + '/spine.npz')
     head = spine['head']
-    upright, swims = 'tall' in spine, 'root' in spine
+    upright = 'tall' in spine
+    # a swimmer is drawn with its mouth open, so it has real lips and teeth and needs no cut
+    mouth = 'root' in spine and jaws(v, f, head)
+    if mouth:
+        v = mouth['shut']
+        me = bpy.data.objects['Creature'].data
+        me.vertices.foreach_set('co', v.ravel())
+        me.update()
+        np.savez(out + '/mouth.npz', v=v, f=f, closed_v=v, closed_f=f, jaw=mouth['jaw'], hinge=mouth['hinge'])
+        bpy.ops.wm.save_as_mainfile(filepath=out + '/mouth.blend')
+        sys.exit()
     H = float(spine['tall']) if upright else 2.5 * np.ptp(v[v[:, 1] < head[1], 2])
     below = kind in ('beak', 'snout')
 else:
@@ -40,27 +51,6 @@ up = np.array([0, 0, 1.0])
 q = p - nose
 d, x = (q @ back, q @ side)
 slab = lambda k: q[(abs(d - k * L) < 0.03 * L) & (abs(x) < 0.12 * L)][:, 2]
-def lips():
-    """Height above the nose, slope and depth of the mouth the mesh has: the skin faces down above it and up below it. None if it has none."""
-    t = v[f[l == main]]
-    c = t.mean(1) - nose
-    way = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0]) / 2
-    on = (c @ back < 0.7 * L) & (abs(c @ side) < L) & (abs(c[:, 2]) < 0.8 * L)
-    # the front counts most, folds behind the corner don't
-    y, z, way = c[on] @ back, c[on, 2], way[on] * (1 - np.clip(c[on] @ back / (0.7 * L), 0, 1))[:, None]
-    # both have to be there at each spot along the mouth
-    spot = np.clip(y / (0.05 * L), 0, 14).astype(int)
-    best = (0.07 * L,)
-    for slope in np.arange(-0.4, 0.61, 0.1):
-        n = (up - back * slope) / np.hypot(1, slope)
-        for at in np.linspace(-0.5, 0.05, 56) * L:
-            d = (z - at - slope * y) / (0.05 * L)
-            fold = -np.sign(d) * (way @ n) * np.maximum(1 - abs(d), 0)
-            both = np.minimum(*(np.bincount(spot[k], fold[k], 15) for k in (d > 0, d < 0))).clip(0)
-            # long faint lips rather than one deep fold
-            if np.sqrt(both).sum() > best[0]:
-                best = (np.sqrt(both).sum(), at, slope, 0.05 * L * (1 + np.searchsorted(np.cumsum(both), 0.95 * both.sum())))
-    return best[1:] or None
 # nose tip to underside of the chin
 chin = min((np.percentile(slab(k), 4) for k in (0.1, 0.15, 0.2, 0.25) if len(slab(k)) > 20))
 h = -chin
@@ -72,20 +62,12 @@ if below:
     rise = float(np.clip((line[1] - line[0]) / (0.17 * L), -0.4, 0.75))
     h = (top - low)[0]
     nose = nose + up * (line[0] - 0.15 * L * rise + 0.54 * h)
-drop, reach = 0.54 * h, 0.5 * L
-seen = swims and lips()
-if seen:
-    drop, rise = -seen[0], seen[1]
-    # one that is open already is cut on from its corner
-    reach = float(np.clip(seen[2] + 0.2 * L, reach, 0.85 * L))
-    # a beak is thin at its tip
-    h = max([h, *(rise * k * L - drop - np.percentile(slab(k), 4) for k in (0.15, 0.3, 0.45) if len(slab(k)) > 20)])
-    print('mouth seen', round(drop / L, 3), 'below the nose, its corner', round(seen[2] / L, 2), 'behind it')
 u = back + up * rise
 u /= np.linalg.norm(u)
 n = np.cross(side, u)
 n *= np.sign(n[2])
-a = nose - up * drop
+a = nose - up * 0.54 * h
+reach = 0.5 * L
 hinge = a + u * 0.9 * L
 print('nose to skull', round(L, 3), 'nose to chin', round(h, 3), 'mouth slope deg',
     round(float(np.degrees(np.arctan(rise))), 1), 'head turned deg', round(float(np.degrees(np.arctan2(back[0],
@@ -124,9 +106,6 @@ def parts():
                 todo.append(j)
         yield g
 g = max(parts(), key=lambda g: np.ptp(np.array(list(g)), 0).sum())
-if seen:
-    # an open mouth leaves one strip at each cheek, and around each tooth
-    g = set().union(*(q for q in parts() if ((np.array(list(q)) - a) @ u).max() > 0.9 * reach))
 pts = np.array(list(g))
 s = (pts - a) @ u
 x = (pts - a) @ side
@@ -152,20 +131,8 @@ if min(len(right), len(left)) < 3:
     sys.exit()
 rim = np.array(right[::-1] + left)
 bmesh.ops.split_edges(bm, edges=E)
-head_skin = BVHTree.FromPolygons([tuple(q) for q in v], [tuple(t) for t in f[l == main].tolist()])
-
-def inside(q):
-    w = Vector(a + side * q[0] + u * q[1] + n * q[2])
-    c, way, _, _ = head_skin.find_nearest(w)
-    return (w - c).dot(way) < 0
 # Lining: a sheet over the rim, hollowed away from it so an open mouth has depth.
 seg = np.stack([rim, np.roll(rim, -1, 0)], 1)
-# an open mouth has no lip in front that the lining could hang on, so it arches there, and shows its own teeth
-gap = [(right[0][0] * k + left[0][0] * (1 - k), max(right[0][1], left[0][1]) + 0.05 * L, 0) for k in (0.35, 0.5, 0.65)]
-agape = bool(seen) and not all(inside(q) for q in gap)
-if agape:
-    seg = np.delete(seg, len(right) - 1, 0)
-print('open already', agape)
 
 def off(q):
     d = seg[:, 1] - seg[:, 0]
@@ -177,22 +144,15 @@ inner = [q for q in np.c_[gx.ravel(), gs.ravel()] if off(q) > 0.02 * L]
 co, _, tris, _, _, _ = delaunay_2d_cdt([Vector(q) for q in [*rim, *inner]], [], [list(range(len(rim)))], 1, 1e-06)
 co = np.array([tuple(q) for q in co])
 d = np.array([off(q) for q in co])
-deep = np.minimum(0.9 * d, 0.15 * L if agape else 0.3 * h)
+deep = np.minimum(0.9 * d, 0.3 * h)
+head_skin = BVHTree.FromPolygons([tuple(q) for q in v], [tuple(t) for t in f[l == main].tolist()])
 
 def hollow(q, up, e):
     """How deep it can be there without coming out through a lip that does not reach as far as the other."""
-    if agape and not inside((*q, 0)):
-        # behind the roof or floor the mouth has already
-        for t in np.arange(0.0125, 0.4, 0.0125) * L:
-            if inside((*q, up * t)):
-                return t + 0.0125 * L
-    if agape:
-        # from the air into a jaw, but not out at its other side
-        been = [inside((*q, up * e * t)) for t in np.linspace(0, 1, 17)]
-        far = next((i for i in range(1, 17) if been[i - 1] and not been[i]), 17)
-        return e * max(far - 2, 0) / 16 if far < 17 else e
     for less in (*0.7 ** np.arange(6), 0):
-        if inside((*q, up * e * less)):
+        w = Vector(a + side * q[0] + u * q[1] + n * (up * e * less))
+        c, way, _, _ = head_skin.find_nearest(w)
+        if (w - c).dot(way) < 0:
             break
     return e * less
 uv = bm.loops.layers.uv.active
@@ -250,7 +210,7 @@ def hidden(rings):
             return False
     return True
 fangs = kind in ('fangs', 'snout')
-if kind != 'beak' and not agape:
+if kind != 'beak':
     ivory = paint('Teeth', (0.62, 0.55, 0.4, 1), 0.35)
     pink = paint('Tongue', (0.3, 0.07, 0.07, 1), 0.5)
     mid = np.array([0, rim[:, 1].mean()])

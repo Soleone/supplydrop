@@ -204,6 +204,10 @@ its fins. `swim.py` gives them the spine of `reptile.py` with fewer joints, one 
 side. A wave runs down the body, small at the head and wide at the tail, and `BEATS` says how far each beat brings them. The
 wave goes from side to side, or up and down for those with a flat tail fin (`FLUKES`).
 
+Their pose pictures have the mouth wide open, so that the picture and the mesh get real lips, teeth, a tongue and a throat. `shut.py` finds
+the air between the jaws from the side, gives everything below it to the jaw bone and turns that shut, which is how the creature rests.
+Nothing is cut: a mesh whose mouth came out closed gets the cut of `mouth.py` like the other animals.
+
 Griffins, pegasi and dragons take the four-legged way with two steps more. `pluck.py` cuts the wings off before `prep.py`
 looks for the legs and presses what is left of them onto the back. `graft.py` hangs new ones from the spine joint between the
 shoulders, folds them in the clips on the ground and adds the clips in the air. A mesh with a wing on its rump is refused. In their pose

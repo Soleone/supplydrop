@@ -1,7 +1,17 @@
 """Is this mesh worth rigging?"""
 import numpy as np
 from collections import defaultdict
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 from fit import fit
+
+def gaping(p, t, ring):
+    """The share of these points on a rim that lie in the open. Those of an inner wall, just under the skin, see little of the sky."""
+    skin = BVHTree.FromPolygons(p.tolist(), t.tolist())
+    ways = np.array([w for w in np.ndindex(3, 3, 3) if w != (1, 1, 1)]) - 1
+    near = 0.002 * np.ptp(p, 0).max()
+    sky = [np.mean([skin.ray_cast(Vector(p[i] + near * w), Vector(w))[0] is None for w in ways]) for i in ring]
+    return np.mean(np.array(sky) > 0.25)
 
 def torn(v, f):
     # Holes: the longest open rim, as a share of body length. Ragged fur has many short ones; a missing patch of skin has one long one.
@@ -34,8 +44,10 @@ def torn(v, f):
                     seen.add(b)
                     todo.append(b)
                     ring.append(b)
-        worst = max(worst, min(l, 2 * np.sort(np.ptp(p[ring], 0))[1:].sum()))
-    worst /= np.ptp(v, 0).max()
+        l = min(l, 2 * np.sort(np.ptp(p[ring], 0))[1:].sum()) / np.ptp(v, 0).max()
+        if l > 1:
+            l *= gaping(p, t, ring)
+        worst = max(worst, l)
     if worst > 1:
         return 'The skin of this mesh has a large hole'
 
