@@ -1,5 +1,5 @@
-import { expect, test } from "vite-plus/test";
-import { startTuning, tune } from "./tuning";
+import { expect, test, vi } from "vite-plus/test";
+import { draftKey, keepDraft, startTuning, tune } from "./tuning";
 import { type Interactive } from "./settings";
 import catalog from "./fixtures/catalog.json";
 
@@ -28,4 +28,30 @@ test("preview.interactive-undo: only an actual edit replaces redo", () => {
   expect(tune(unchanged, "redo").current).toEqual(first);
   const next = tune(back, { apply: { ...original.current, Span: 1800 } });
   expect(tune(next, "redo").current.Span).toBe(1800);
+});
+
+test("preview.interactive-draft: a tab keeps only changed settings for this project and export until reset", () => {
+  const store = new Map<string, string>();
+  vi.stubGlobal("sessionStorage", {
+    getItem: (key: string) => store.get(key),
+    setItem: (key: string, value: string) => store.set(key, value),
+    removeItem: (key: string) => store.delete(key),
+  });
+  try {
+    const asset = { pack: "Interactives", path: bridge.path, metadata: { exportedAt: "first" } };
+    const key = draftKey(asset, "World");
+    const original = startTuning(bridge).current;
+    keepDraft(key, bridge, { ...original, Span: 1780 });
+    expect(startTuning(bridge, key).current.Span).toBe(1780);
+    expect(startTuning(bridge, draftKey(asset, "Other")).current).toEqual(original);
+    expect(
+      startTuning(bridge, draftKey({ ...asset, metadata: { exportedAt: "later" } }, "World"))
+        .current,
+    ).toEqual(original);
+    keepDraft(key, bridge, original);
+    expect(startTuning(bridge, key).current).toEqual(original);
+    expect(store.size).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

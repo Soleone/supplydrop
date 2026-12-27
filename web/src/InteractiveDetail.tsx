@@ -1,7 +1,7 @@
 import { CircleDot, Maximize, PersonStanding, Redo2, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
-import { type ReactNode, Suspense, useMemo, useReducer, useRef, useState } from "react";
+import { type ReactNode, Suspense, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { WebGLRenderer } from "three";
 import { type Asset, SHOWCASE } from "@/api";
 import { InteractiveSave, type GameTargets } from "@/InteractiveSave";
@@ -17,7 +17,7 @@ import {
   meshSlots,
   type Values,
 } from "@/interactives/settings";
-import { startTuning, tune } from "@/interactives/tuning";
+import { draftKey, keepDraft, startTuning, tune } from "@/interactives/tuning";
 import { Thumb } from "@/Thumb";
 import { IconButton } from "@/Tip";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,19 @@ export default function InteractiveDetail({
   targets: GameTargets;
 }) {
   const thing = interactiveOf(asset);
-  return thing ? <Playing asset={asset} thing={thing} about={about} targets={targets} /> : about;
+  const draft = SHOWCASE ? undefined : draftKey(asset, targets.active);
+  return thing ? (
+    <Playing
+      key={draft}
+      draft={draft}
+      asset={asset}
+      thing={thing}
+      about={about}
+      targets={targets}
+    />
+  ) : (
+    about
+  );
 }
 
 export function SnareExample() {
@@ -45,18 +57,24 @@ export function SnareExample() {
 }
 
 function Playing({
+  draft,
   asset,
   thing,
   about,
   targets,
 }: {
+  draft?: string;
   targets?: GameTargets;
   asset?: Asset;
   thing: Interactive;
   about?: ReactNode;
 }) {
-  const [history, edit] = useReducer(tune, thing, startTuning);
-  const values = history.preview ?? history.current;
+  const [history, edit] = useReducer(tune, thing, (initial) => startTuning(initial, draft));
+  const { current, preview } = history;
+  useEffect(() => {
+    if (draft) keepDraft(draft, thing, current);
+  }, [draft, thing, current]);
+  const values = preview ?? current;
   const setValues = (apply: Values) => edit({ apply });
   const snare = thing.type === "TentacleSnare";
   const [phase, setPhase] = useState("Tracking");
@@ -202,7 +220,7 @@ function Playing({
       <aside className="flex min-w-0 flex-col gap-4 text-sm">
         <div className="sticky top-0 z-10 flex items-center gap-1 bg-background py-1">
           <span className="mr-auto text-xs text-muted-foreground">
-            {changeCount ? `${changeCount} changed` : "Original settings"}
+            {changeCount ? `${draft ? "Draft · " : ""}${changeCount} changed` : "Original settings"}
           </span>
           <IconButton
             label="Undo change"

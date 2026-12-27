@@ -1,4 +1,5 @@
-import { defaultValues, type Interactive, type Values } from "./settings";
+import { assetKey, type Asset } from "@/api";
+import { changedValues, defaultValues, type Interactive, type Values } from "./settings";
 
 type Tuning = {
   past: Values[];
@@ -7,11 +8,37 @@ type Tuning = {
   preview?: Values;
 };
 
-export const startTuning = (thing: Interactive): Tuning => ({
-  past: [],
-  current: defaultValues(thing),
-  future: [],
-});
+/** A plugin Blueprint can be tried in several games. Game-owned assets already carry their project in the pack. */
+export function draftKey(asset: Pick<Asset, "pack" | "path" | "metadata">, active: string) {
+  const project = asset.pack === "Interactives" ? active : asset.pack;
+  const revision = asset.metadata.exportedAt;
+  return `interactive:\n${assetKey(asset)}\n${project}\n${typeof revision === "string" ? revision : ""}`;
+}
+
+export function startTuning(thing: Interactive, key?: string): Tuning {
+  const current = defaultValues(thing);
+  if (key) {
+    try {
+      const draft = JSON.parse(sessionStorage.getItem(key) ?? "{}");
+      for (const path of Object.keys(current)) {
+        if (Object.hasOwn(draft, path)) current[path] = draft[path];
+      }
+    } catch {
+      // A blocked or damaged session store must not prevent opening the preview.
+    }
+  }
+  return { past: [], current, future: [] };
+}
+
+export function keepDraft(key: string, thing: Interactive, current: Values) {
+  const changes = changedValues(thing, current);
+  try {
+    if (Object.keys(changes).length) sessionStorage.setItem(key, JSON.stringify(changes));
+    else sessionStorage.removeItem(key);
+  } catch {
+    // The preview and undo still work when the tab has no storage space.
+  }
+}
 
 /** A slider previews every movement, but only the release adds an undo step. */
 export function tune(
