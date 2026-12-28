@@ -150,8 +150,10 @@ export const hangingStrand: MakeBehavior = (_thing, values, bounds) => {
       const jitter = preset<number>("ScaleJitter");
       const rolls = preset<number>("RollJitter");
       const pieces: Place[] = [];
+      const wavePhase = random.range(0, 2 * Math.PI);
       for (let i = 0; i < count; i++) {
-        const thick = taper(i) * (jitter > 0 ? random.range(1 - jitter, 1 + jitter) : 1);
+        const thick =
+          taper(i) * (jitter > 0 ? 1 + jitter * 0.6 * Math.sin(i * 0.85 + wavePhase) : 1);
         const roll = rolls > 0 ? random.range(-rolls, rolls) : 0;
         pieces.push({
           at: middle(i),
