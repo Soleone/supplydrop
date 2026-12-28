@@ -22,6 +22,7 @@ function inspector(name: string, edits: Values = {}) {
         changed={changedValues(thing, values)}
         onChange={vi.fn()}
         onPreview={vi.fn()}
+        onMotion={vi.fn()}
         onAlign={vi.fn()}
         snap={vi.fn()}
       />
@@ -54,4 +55,13 @@ test("preview.interactive-align: an openable exposes only the moving component's
   expect(chest).toContain('aria-label="Relative Rotation Yaw"');
   expect(chest).toContain('aria-label="Relative Scale 3D Z"');
   expect(inspector("BP_HangingStrand")).not.toContain("Align Part");
+});
+
+test("preview.interactive-presets: shortcuts sit beside editable Unreal fields and recognize manual combinations", () => {
+  const door = inspector("BP_Door");
+  expect(door).toContain('aria-label="Motion preset"');
+  expect(door).toContain('aria-label="Moves Y"');
+  expect(door).toContain('aria-label="Turns Yaw"');
+  expect(inspector("BP_Door", { "Motion.Moves": [1, 2, 3] })).toContain("Custom motion");
+  expect(inspector("BP_Elevator")).not.toContain("Motion preset");
 });

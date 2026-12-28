@@ -11,7 +11,7 @@ import {
   vector,
 } from "@/interactives/unreal";
 
-function partTransform(values: Values): Place {
+export function partTransform(values: Values): Place {
   return {
     at: vector(values["Part.RelativeLocation"] as number[]),
     turn: rotator(values["Part.RelativeRotation"] as number[]),
@@ -19,12 +19,14 @@ function partTransform(values: Values): Place {
   };
 }
 
+export function partBounds(values: Values, part: Box3) {
+  const { turn, scale } = partTransform(values);
+  return part.clone().applyMatrix4(new Matrix4().makeRotationFromQuaternion(turn).scale(scale));
+}
+
 /** Work in Frame space. Pivot is an offset from the part origin, in the frame's axes. */
 export function snapPart(values: Values, frame: Box3, part: Box3, onTop: boolean): Values {
-  const { turn, scale } = partTransform(values);
-  const box = part
-    .clone()
-    .applyMatrix4(new Matrix4().makeRotationFromQuaternion(turn).scale(scale));
+  const box = partBounds(values, part);
   const center = box.getCenter(new Vector3());
   const location = frame.getCenter(new Vector3()).sub(center);
   if (onTop) location.z = frame.max.z - box.min.z;

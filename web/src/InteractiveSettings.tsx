@@ -2,6 +2,7 @@ import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Color } from "three";
 import { FilterSelect } from "@/FilterSelect";
+import { motionKind, type MotionPreset } from "@/interactives/motion";
 import { unseen } from "@/interactives/behaviors";
 import {
   defaultValues,
@@ -29,6 +30,7 @@ export function InteractiveSettings({
   values,
   changed,
   onAlign,
+  onMotion,
   snap,
   onChange,
   onPreview,
@@ -36,11 +38,13 @@ export function InteractiveSettings({
   thing: Interactive;
   values: Values;
   changed: Values;
+  onMotion: (kind: MotionPreset | "Clear frame") => boolean;
   onAlign: (open: boolean) => void;
   snap: (onTop: boolean) => Values | undefined;
   onChange: (values: Values) => void;
   onPreview: (values: Values) => void;
 }) {
+  const [motionFailed, setMotionFailed] = useState(false);
   const [snapFailed, setSnapFailed] = useState(false);
   const own = defaultValues(thing);
   const picker = presetSetting(thing);
@@ -79,6 +83,8 @@ export function InteractiveSettings({
     setSnapFailed(!next);
     if (next) onChange(next);
   };
+  const motion =
+    thing.type === "MovingPart" && "Part.RelativeLocation" in values ? motionKind(values) : null;
   const ofPreset = shown.filter(({ preset }) => preset && preset === using);
   const groups = (fields: Placed[]) =>
     Object.entries(Object.groupBy(fields, ({ setting }) => setting.category)).map(
@@ -87,6 +93,43 @@ export function InteractiveSettings({
           <h3 className="text-xs font-medium text-muted-foreground">
             {category.split("|").at(-1)}
           </h3>
+          {motion && category === "Motion" && (
+            <>
+              <div role="group" aria-label="Motion preset" className="flex flex-wrap gap-1">
+                {(["Swing", "Slide", "Lift"] as const).map((kind) => (
+                  <Button
+                    key={kind}
+                    size="sm"
+                    variant={motion === kind ? "default" : "outline"}
+                    aria-pressed={motion === kind}
+                    onClick={() => setMotionFailed(!onMotion(kind))}
+                  >
+                    {kind}
+                  </Button>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">
+                {motion === "Custom" && "Custom motion. "}Presets replace Moves and Turns.
+              </p>
+              {(motion === "Slide" || motion === "Lift") && values.Frame && (
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setMotionFailed(!onMotion("Clear frame"))}
+                  >
+                    Clear frame
+                  </Button>
+                  <span className="text-xs text-muted-foreground">
+                    Offset the closed part to avoid the frame.
+                  </span>
+                </div>
+              )}
+              {motionFailed && (
+                <p role="status">Wait for the required meshes to load or choose another mesh.</p>
+              )}
+            </>
+          )}
           {items?.map(field)}
         </section>
       ),

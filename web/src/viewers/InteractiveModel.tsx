@@ -28,6 +28,8 @@ import {
 import { type Scene, loadScene } from "@/api";
 import type { Behavior, Person } from "@/interactives/behavior";
 import { behaviors } from "@/interactives/behaviors";
+import { motionGuide } from "@/interactives/motion";
+import { InteractiveStage, travelBounds } from "./InteractiveStage";
 import { dropOf, snapPart } from "@/interactives/moving-part";
 import { coverOf, type Interactive, meshSlots, type Values } from "@/interactives/settings";
 import {
@@ -60,6 +62,9 @@ const bowlMaterial = new MeshStandardMaterial({
 const CLEARANCE = 60;
 
 export type InteractiveControls = {
+  frameBounds?: Box3;
+  partBounds?: Box3;
+  travelBounds?: Box3;
   snap?: (onTop: boolean) => Values;
   act: () => void;
   dropBall: () => void;
@@ -178,6 +183,7 @@ export function InteractiveModel({
   controls,
   onPhase,
   aligning,
+  guides,
 }: {
   thing: Interactive;
   /** Where its own meshes are. */
@@ -187,6 +193,7 @@ export function InteractiveModel({
   walker?: boolean;
   controls?: Ref<InteractiveControls>;
   aligning?: boolean;
+  guides?: boolean;
   onPhase?: (phase: string) => void;
 }) {
   const slots = meshSlots(thing, values)
@@ -222,6 +229,7 @@ export function InteractiveModel({
       walker={walker}
       controls={controls}
       aligning={aligning}
+      guides={guides}
       onPhase={onPhase}
     />
   );
@@ -235,6 +243,7 @@ function Working({
   controls,
   onPhase,
   aligning,
+  guides,
 }: {
   thing: Interactive;
   values: Values;
@@ -242,6 +251,7 @@ function Working({
   walker: boolean;
   controls?: Ref<InteractiveControls>;
   aligning?: boolean;
+  guides?: boolean;
   onPhase?: (phase: string) => void;
 }) {
   const invalidate = useThree((state) => state.invalidate);
@@ -268,7 +278,10 @@ function Working({
 
   const behavior = useMemo(() => {
     const before = running.current;
-    const same = before?.values.bStartsMoved === values.bStartsMoved;
+    const same =
+      before?.values.bStartsMoved === values.bStartsMoved &&
+      before?.values.bStartOpen === values.bStartOpen &&
+      before?.values.bStartAtTop === values.bStartAtTop;
     const made = behaviors[thing.type].make(
       thing,
       { ...values, ...(same && before?.behavior.resume?.()) },
@@ -330,7 +343,17 @@ function Working({
       ),
     );
 
+  const guide = useMemo(
+    () =>
+      controls && loaded.Part && thing.type === "MovingPart" && values["Part.RelativeLocation"]
+        ? motionGuide(values, bounds("Part"))
+        : undefined,
+    [controls, loaded.Part, thing.type, values, bounds],
+  );
   useImperativeHandle(controls, () => ({
+    frameBounds: loaded.Frame ? bounds("Frame") : undefined,
+    partBounds: loaded.Part ? bounds("Part") : undefined,
+    travelBounds: travelBounds(thing.type, values, guide?.travel),
     snap:
       loaded.Frame && loaded.Part
         ? (onTop: boolean) => snapPart(values, bounds("Frame"), bounds("Part"), onTop)
@@ -416,7 +439,34 @@ function Working({
 
   return (
     <>
-      {aligning && loaded.Part && <Hinge values={values} bounds={bounds("Part")} />}
+      {(guides || aligning) && guide && (
+        <>
+          {(aligning || (values["Motion.Turns"] as number[]).some(Boolean)) && (
+            <Hinge values={values} bounds={bounds("Part")} />
+          )}
+          {guides && guide.path.length > 1 && (
+            <Line
+              points={guide.path.map(pointToViewer)}
+              color={hingeColor}
+              dashed
+              dashSize={0.04}
+              gapSize={0.025}
+              lineWidth={2}
+              depthTest={false}
+              renderOrder={10}
+            />
+          )}
+          {guides && guide.path.length > 1 && (
+            <mesh position={pointToViewer(guide.path.at(-1)!)} renderOrder={11}>
+              <sphereGeometry args={[0.024]} />
+              <meshBasicMaterial color={hingeColor} depthTest={false} />
+            </mesh>
+          )}
+        </>
+      )}
+      {guides && (thing.type === "CounterweightGate" || thing.type === "CrumbleFloor") && (
+        <InteractiveStage type={thing.type} values={values} />
+      )}
       <group onClick={click}>
         {arm && <primitive object={arm} />}
         {Object.entries(loaded).map(([slot, each]) => (

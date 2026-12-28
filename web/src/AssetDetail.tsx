@@ -119,6 +119,7 @@ export function AssetDetail({
               key={assetKey(asset)}
               asset={asset}
               about={about}
+              onOpen={handlers.onOpen}
               targets={{ games, active: handlers.project }}
             />
           </Suspense>

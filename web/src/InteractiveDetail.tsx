@@ -3,11 +3,13 @@ import { OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
 import { type ReactNode, Suspense, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { WebGLRenderer } from "three";
-import { type Asset, SHOWCASE } from "@/api";
+import { DEFAULT_IN } from "@/SearchIn";
+import { type Asset, searchAssets, SHOWCASE } from "@/api";
 import { InteractiveSave, type GameTargets } from "@/InteractiveSave";
 import { InteractiveNotes } from "@/InteractiveNotes";
 import { InteractiveSettings } from "@/InteractiveSettings";
 import snareExample from "@/interactives/snare.json";
+import { applyMotion, clearFrame } from "@/interactives/motion";
 import { behaviors } from "@/interactives/behaviors";
 import {
   changedValues,
@@ -31,7 +33,9 @@ export default function InteractiveDetail({
   asset,
   about,
   targets,
+  onOpen,
 }: {
+  onOpen: (asset: Asset, within: Asset[]) => void;
   asset: Asset;
   about: ReactNode;
   targets: GameTargets;
@@ -45,6 +49,7 @@ export default function InteractiveDetail({
       asset={asset}
       thing={thing}
       about={about}
+      related={<Related asset={asset} type={thing.type} onOpen={onOpen} />}
       targets={targets}
     />
   ) : (
@@ -56,13 +61,81 @@ export function SnareExample() {
   return <Playing thing={snareExample as Interactive} />;
 }
 
+function Related({
+  asset,
+  type,
+  onOpen,
+}: {
+  asset: Asset;
+  type: string;
+  onOpen: (asset: Asset, within: Asset[]) => void;
+}) {
+  const [siblings, setSiblings] = useState<Asset[]>([]);
+  useEffect(() => {
+    if (type !== "MovingPart" && type !== "CounterweightGate") return;
+    const request = new AbortController();
+    void searchAssets(
+      {
+        q: "",
+        kind: "interactive",
+        pack: "Interactives",
+        skeleton: "",
+        composites: "",
+        in: DEFAULT_IN,
+        tag: "",
+        ids: "",
+        labeled: "",
+        withAnimation: "",
+        minAnimations: "",
+        offset: 0,
+      },
+      request.signal,
+    ).then(
+      ({ results }) => {
+        if (!request.signal.aborted)
+          setSiblings(
+            results.filter(
+              (other) =>
+                interactiveOf(other)?.type === type &&
+                (other.pack !== asset.pack || other.path !== asset.path),
+            ),
+          );
+      },
+      () => {
+        /* The catalog may be unavailable while the current preview remains open. */
+      },
+    );
+    return () => request.abort();
+  }, [asset, type]);
+  if (!siblings.length) return null;
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <span className="mr-1 text-xs text-muted-foreground">
+        {type === "MovingPart" ? "Other openables" : "Other gates"} · A{type}
+      </span>
+      {siblings.map((other) => (
+        <Button
+          key={other.path}
+          size="sm"
+          variant="outline"
+          onClick={() => onOpen(other, [asset, ...siblings])}
+        >
+          {other.name}
+        </Button>
+      ))}
+    </div>
+  );
+}
+
 function Playing({
+  related,
   draft,
   asset,
   thing,
   about,
   targets,
 }: {
+  related?: ReactNode;
   draft?: string;
   targets?: GameTargets;
   asset?: Asset;
@@ -79,11 +152,38 @@ function Playing({
   const snare = thing.type === "TentacleSnare";
   const [phase, setPhase] = useState("Tracking");
   const [walker, setWalker] = useState(false);
+  const moving = thing.type === "MovingPart" && "Part.RelativeLocation" in values;
+  const supports = thing.type === "CounterweightGate" || thing.type === "CrumbleFloor";
+  const [guides, setGuides] = useState(true);
   const [aligning, setAligning] = useState(false);
   const [framed, setFramed] = useState(0);
   const controls = useRef<InteractiveControls>(null);
   // From the side and a little above, to see it open and what falls through.
   const direction = useRef<ViewDirection | null>(snare ? [0.32, 0.38, 1] : [0.75, 0.6, 1]);
+  const refit = JSON.stringify([
+    framed,
+    ...Object.entries(current).filter(
+      ([key]) =>
+        key.startsWith("Part.") ||
+        [
+          "Frame",
+          "Part",
+          "Motion.Moves",
+          "Motion.Turns",
+          "Motion.Pivot",
+          "Width",
+          "Height",
+          "Thickness",
+          "Length",
+          "Mode",
+          "TopOffset",
+          "PlatformWidth",
+          "PlatformDepth",
+          "CageHeight",
+          "bCagePosts",
+        ].includes(key),
+    ),
+  ]);
   const renderer = useRef<WebGLRenderer>(null);
   const kind = behaviors[thing.type];
   const known = Boolean(kind);
@@ -134,7 +234,8 @@ function Playing({
                   <WebGLContextGuard onLost={() => {}} />
                   <Suspense fallback={null}>
                     <Fit
-                      refit={framed}
+                      refit={refit}
+                      travelBounds={() => controls.current?.travelBounds}
                       direction={direction}
                       reach={snare ? [6.1, 3.4, 0] : undefined}
                     >
@@ -143,6 +244,7 @@ function Playing({
                         pack={asset?.pack ?? "Interactives"}
                         values={values}
                         aligning={aligning}
+                        guides={guides}
                         walker={walker}
                         controls={controls}
                         onPhase={setPhase}
@@ -180,6 +282,16 @@ function Playing({
                 {kind.verb}
               </Button>
             )}
+            {(moving || supports) && (
+              <Button
+                size="sm"
+                variant={guides ? "secondary" : "outline"}
+                aria-pressed={guides}
+                onClick={() => setGuides(!guides)}
+              >
+                {moving ? "Motion guide" : "Preview supports"}
+              </Button>
+            )}
             {kind.walk && (
               <Button
                 size="sm"
@@ -215,9 +327,12 @@ function Playing({
         )}
         <p className="text-sm">
           {asset
-            ? (asset.metadata.description as string)
+            ? moving && guides && ("Motion.Moves" in changed || "Motion.Turns" in changed)
+              ? "The dotted line traces the moving edge. The dot marks where it stops."
+              : (asset.metadata.description as string)
             : "Set Delay to zero for manual attacks. This example resets when closed. For project settings, scan Interactives and open BP_TentacleSnare."}
         </p>
+        {related}
       </div>
       <aside className="flex min-w-0 flex-col gap-4 text-sm">
         <div className="sticky top-0 z-10 flex items-center gap-1 bg-background py-1">
@@ -257,6 +372,17 @@ function Playing({
           values={values}
           changed={changed}
           onAlign={setAligning}
+          onMotion={(kind) => {
+            const bounds = controls.current?.partBounds;
+            if (!bounds) return false;
+            if (kind === "Clear frame") {
+              const frame = controls.current?.frameBounds;
+              if (!frame) return false;
+              setValues(clearFrame(values, frame, bounds));
+            } else setValues(applyMotion(values, defaultValues(thing), kind, bounds));
+            setGuides(true);
+            return true;
+          }}
           snap={(onTop) => controls.current?.snap?.(onTop)}
           onChange={setValues}
           onPreview={(preview) => edit({ preview })}

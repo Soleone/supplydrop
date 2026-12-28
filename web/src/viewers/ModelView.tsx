@@ -412,6 +412,7 @@ export function Fit({
   reset = 0,
   direction,
   reach,
+  travelBounds,
   mount,
   still = false,
   children,
@@ -423,6 +424,7 @@ export function Fit({
   direction?: RefObject<ViewDirection | null>;
   /** Furthest extent of an action that starts outside the initial pose. */
   reach?: [number, number, number];
+  travelBounds?: () => Box3 | undefined;
   mount?: string;
   still?: boolean;
   children: ReactNode;
@@ -476,6 +478,8 @@ export function Fit({
       if ((object as Bone).isBone) box.expandByPoint(object.getWorldPosition(new Vector3()));
     });
     if (box.isEmpty()) return;
+    const travel = travelBounds?.();
+    if (travel) box.union(travel);
     if (reach) box.expandByPoint(new Vector3(...reach));
     if (side) {
       const height = box.max.y - box.min.y;
