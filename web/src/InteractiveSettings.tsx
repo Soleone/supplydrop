@@ -17,6 +17,7 @@ import {
 } from "@/interactives/settings";
 import { MeshChoice } from "@/MeshChoice";
 import { IconButton, Tip } from "@/Tip";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -37,6 +38,8 @@ export function InteractiveSettings({
 }) {
   const own = defaultValues(thing);
   const picker = presetSetting(thing);
+  const pickerLabel = thing.settings.find(({ name }) => name === picker)?.label;
+  const presets = presetNames(thing);
   const using = picker ? String(values[picker]) : undefined;
   const all = placedSettings(thing.settings).filter(
     ({ path, setting }) => setting.type !== "mesh" && path !== picker,
@@ -65,22 +68,46 @@ export function InteractiveSettings({
     ({ setting, preset }) => unseen(thing.type, setting) && (!preset || preset === using),
   );
   const ofPreset = shown.filter(({ preset }) => preset && preset === using);
+  const groups = (fields: Placed[]) =>
+    Object.entries(Object.groupBy(fields, ({ setting }) => setting.category)).map(
+      ([category, items]) => (
+        <section key={category} className="flex flex-col gap-3 rounded-lg border p-3">
+          <h3 className="text-xs font-medium text-muted-foreground">
+            {category.split("|").at(-1)}
+          </h3>
+          {items?.map(field)}
+        </section>
+      ),
+    );
   return (
     <>
-      <section className="flex flex-col gap-3 rounded-lg border p-3">
-        {picker && (
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-medium">Kind</span>
+      {picker && pickerLabel && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium">{pickerLabel}</span>
+          {presets.length <= 4 ? (
+            <div role="group" aria-label={pickerLabel} className="flex flex-wrap gap-1">
+              {presets.map((name) => (
+                <Button
+                  key={name}
+                  size="sm"
+                  variant={name === using ? "default" : "outline"}
+                  aria-pressed={name === using}
+                  onClick={() => set(picker, name)}
+                >
+                  {name}
+                </Button>
+              ))}
+            </div>
+          ) : (
             <FilterSelect
-              label="Kind"
-              items={presetNames(thing).map((name) => ({ value: name, label: name }))}
+              label={pickerLabel}
+              items={presets.map((name) => ({ value: name, label: name }))}
               value={using!}
               onChange={(name) => set(picker, name)}
             />
-          </div>
-        )}
-        {shown.filter(({ preset }) => !preset).map(field)}
-      </section>
+          )}
+        </div>
+      )}
       {slots.length > 0 && (
         <section className="flex flex-col gap-3 rounded-lg border p-3">
           <h3 className="text-xs font-medium text-muted-foreground">Meshes</h3>
@@ -96,13 +123,14 @@ export function InteractiveSettings({
           ))}
         </section>
       )}
+      {groups(shown.filter(({ preset }) => !preset))}
       {ofPreset.length > 0 && (
         <details className="rounded-lg border p-3">
-          <summary className="cursor-pointer font-medium">What makes it a {using}</summary>
+          <summary className="cursor-pointer font-medium">Kit · {using}</summary>
           <p className="mt-2 text-xs text-muted-foreground">
             Try changes here. Saving to an existing game kit affects every {using} that uses it.
           </p>
-          <div className="mt-3 flex flex-col gap-3">{ofPreset.map(field)}</div>
+          <div className="mt-3 flex flex-col gap-3">{groups(ofPreset)}</div>
         </details>
       )}
       {hidden.length > 0 && (

@@ -247,6 +247,9 @@ function Playing({
             <RotateCcw />
           </IconButton>
         </div>
+        {asset && !SHOWCASE && targets && (
+          <InteractiveSave targets={targets} asset={asset} thing={thing} changed={changed} />
+        )}
         <InteractiveSettings
           thing={thing}
           values={values}
@@ -256,9 +259,6 @@ function Playing({
         />
         {asset && (
           <>
-            {!SHOWCASE && targets && (
-              <InteractiveSave targets={targets} asset={asset} thing={thing} changed={changed} />
-            )}
             <InteractiveNotes
               asset={asset}
               thing={thing}

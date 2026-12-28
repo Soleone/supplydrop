@@ -66,7 +66,7 @@ export function InteractiveSave({
   return (
     <details className="rounded-lg border p-3">
       <summary className="cursor-pointer font-medium">
-        {plugins ? "Use it in a game" : `Save it in ${asset.pack}`}
+        {plugins ? "Save Blueprint to project" : `Save Blueprint in ${asset.pack}`}
       </summary>
       <div className="mt-3 flex flex-col gap-3">
         {plugins && games.length === 0 ? (
@@ -103,7 +103,7 @@ export function InteractiveSave({
             )}
             {!itself && (
               <label className="flex flex-col gap-1.5">
-                Name in the game
+                Blueprint path
                 <Input
                   value={to}
                   onChange={({ target }) => setTo(target.value)}
