@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { type Asset, type MeshKind, SHOWCASE } from "@/api";
+import { type Asset, type DraftKind, SHOWCASE } from "@/api";
 import { AgentDialog } from "@/AgentDialog";
 import { AssetComposer } from "@/AssetComposer";
 import { AssetGrid } from "@/AssetGrid";
@@ -26,7 +26,7 @@ export function GenerateMesh({
   onOpen,
   onAddToProject,
 }: {
-  kind: MeshKind;
+  kind: DraftKind;
   visible: boolean;
   asset?: string;
   onAsset: (id?: string) => void;
@@ -42,13 +42,18 @@ export function GenerateMesh({
   const [chosenMethod, setMethod] = useState(lastMethod);
   const [choosing, setChoosing] = useState(false);
   if (!state) return offline && <p role="alert">{offline}</p>;
-  const drawn = state.models.mesh.some(({ installed }) => installed);
+  const isImage = kind === "image";
+  const drawn = isImage
+    ? state.models.image.some(({ on }) => on)
+    : state.models.mesh.some(({ installed }) => installed);
   const written =
-    kind !== "character" && Boolean(state.models.llm?.some(({ installed }) => installed));
+    !isImage &&
+    kind !== "character" &&
+    Boolean(state.models.llm?.some(({ installed }) => installed));
   const tentacles = !SHOWCASE && kind === "creature" && state.hasBlender;
   const fromModels = drawn || written;
   const amount = !fromModels ? "tentacles" : choice === "tentacles" && !tentacles ? "one" : choice;
-  if (state.setup || !(fromModels || tentacles))
+  if ((!isImage && state.setup) || !(fromModels || tentacles))
     return <SetUpModels state={state} refresh={refresh} />;
   const methods = { drawn, written };
   const other = chosenMethod === "drawn" ? "written" : "drawn";
@@ -76,7 +81,7 @@ export function GenerateMesh({
       <div
         className={draft ? "hidden" : "grid items-start gap-8 lg:grid-cols-[24rem_minmax(0,1fr)]"}
       >
-        {SHOWCASE ? (
+        {SHOWCASE && !isImage ? (
           <ReplayComposer
             kind={kind}
             state={state}
@@ -84,16 +89,18 @@ export function GenerateMesh({
           />
         ) : (
           <div className="flex flex-col gap-4">
-            <Segments
-              label="Make"
-              items={[
-                { value: "one", label: "One", disabled: !fromModels },
-                { value: "set", label: "A set", disabled: !fromModels },
-                ...(tentacles ? [{ value: "tentacles" as const, label: "Tentacles" }] : []),
-              ]}
-              value={amount}
-              onChange={setChoice}
-            />
+            {!isImage && (
+              <Segments
+                label="Make"
+                items={[
+                  { value: "one", label: "One", disabled: !fromModels },
+                  { value: "set", label: "A set", disabled: !fromModels },
+                  ...(tentacles ? [{ value: "tentacles" as const, label: "Tentacles" }] : []),
+                ]}
+                value={amount}
+                onChange={setChoice}
+              />
+            )}
             {amount === "tentacles" && (
               <TentacleComposer form={form} onForm={setForm} refresh={refresh} />
             )}
@@ -111,19 +118,21 @@ export function GenerateMesh({
                 onChooseAgent={() => setChoosing(true)}
               />
             </div>
-            <div hidden={amount !== "set"}>
-              <SetComposer
-                key={kind}
-                kind={kind}
-                methods={methods}
-                method={method}
-                onMethod={setMethod}
-                library={library}
-                state={state}
-                onCreated={() => void refresh()}
-                onChooseAgent={() => setChoosing(true)}
-              />
-            </div>
+            {!isImage && (
+              <div hidden={amount !== "set"}>
+                <SetComposer
+                  key={kind}
+                  kind={kind}
+                  methods={methods}
+                  method={method}
+                  onMethod={setMethod}
+                  library={library}
+                  state={state}
+                  onCreated={() => void refresh()}
+                  onChooseAgent={() => setChoosing(true)}
+                />
+              </div>
+            )}
           </div>
         )}
         <section aria-label="Assets" className="flex min-w-0 flex-col gap-4">

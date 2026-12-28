@@ -358,6 +358,22 @@ def import_sound(item):
     return {"to": item["to"], "assets": imported, "warnings": []}
 
 
+def import_texture(item):
+    task = unreal.AssetImportTask()
+    task.filename = item["texture"]
+    task.destination_path = item["to"]
+    task.destination_name = item["to"].rsplit("/", 1)[-1]
+    task.automated = True
+    task.save = False
+    unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])
+    imported = [str(path) for path in task.imported_object_paths]
+    if len(imported) != 1 or not isinstance(unreal.load_asset(imported[0]), unreal.Texture2D):
+        raise RuntimeError(f"Expected one texture from {item['texture']}, got {imported or 'nothing'}; see the Output Log")
+    if not unreal.EditorAssetLibrary.save_directory(item["to"]):
+        raise RuntimeError(f"Could not save {item['to']}")
+    return {"to": item["to"], "assets": imported, "warnings": []}
+
+
 def name_clips(item, mesh):
     """Names every sequence that came in after its mesh and clip, or fails when one is missing."""
     library = unreal.EditorAssetLibrary
@@ -570,6 +586,12 @@ def import_one(item):
     if item["kind"] == "sound":
         try:
             return import_sound(item)
+        except Exception:
+            unreal.EditorAssetLibrary.delete_directory(item["to"])
+            raise
+    if item["kind"] == "texture":
+        try:
+            return import_texture(item)
         except Exception:
             unreal.EditorAssetLibrary.delete_directory(item["to"])
             raise

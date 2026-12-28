@@ -11,6 +11,7 @@ import {
   assetCopyPath,
   assetKey,
   canAddToProject,
+  generatedImage,
   generatedMesh,
   generatedMotion,
   generatedSound,
@@ -172,7 +173,7 @@ export function AssetAbout({
   const made = generatedMesh(asset);
   const limits = SHOWCASE || made?.llm || made?.animatedBy ? null : masterLimits(asset);
   const generated = generatedSound(asset);
-  const recipe = generated ?? generatedMotion(asset);
+  const recipe = generated ?? generatedMotion(asset) ?? generatedImage(asset);
   const fab = asset.facts.find(([label]) => label === "Fab page")?.[1];
   return (
     <>
@@ -219,7 +220,9 @@ export function AssetAbout({
         <section className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
           <h3 className="text-xs font-medium text-muted-foreground">Generation prompt</h3>
           <p className="wrap-anywhere whitespace-pre-wrap">{recipe.prompt}</p>
-          <p className="text-xs text-muted-foreground tabular-nums">Seed {recipe.seed}</p>
+          {recipe.seed !== undefined && (
+            <p className="text-xs text-muted-foreground tabular-nums">Seed {recipe.seed}</p>
+          )}
           {!SHOWCASE && generated && (
             <div>
               <Button variant="outline" size="sm" onClick={() => onGenerate(asset)}>

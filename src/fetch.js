@@ -118,6 +118,10 @@ function planGenerated(db, chosen, project, content, nanite, keepExisting) {
       if (!existsSync(nativePath(file))) blockers.push(`${path}: its file is missing at ${file}`);
       return { pack, path, kind, sound: file, to };
     }
+    if (kind === 'texture') {
+      if (!existsSync(nativePath(file))) blockers.push(`${path}: its file is missing at ${file}`);
+      return { pack, path, kind, texture: file, to };
+    }
     const fbx = file.replace(/\.glb$/i, '.fbx');
     if (!existsSync(nativePath(fbx))) blockers.push(`${path}: its FBX is missing at ${fbx}`);
     let extra = {};
@@ -147,7 +151,7 @@ function planGenerated(db, chosen, project, content, nanite, keepExisting) {
   });
   if (!['inherit', 'on', 'off'].includes(nanite)) throw new Error('Choose Nanite inherit, on or off');
   if (nanite !== 'inherit' && !items.some(item => item.kind === 'static-mesh')) throw new Error('Nanite overrides need a generated static mesh');
-  if (items.some(item => !['static-mesh', 'sound'].includes(item.kind) && !item.clips && item.assembly !== 'metahuman-garment' && !item.skeleton)) {
+  if (items.some(item => !['static-mesh', 'sound', 'texture'].includes(item.kind) && !item.clips && item.assembly !== 'metahuman-garment' && !item.skeleton)) {
     blockers.push(`Set characterSkeleton (and characterPostProcess) under In this game in the page's project list, or in ${settingsFile(project)}, to import generated characters and motions`);
   }
   return { items, blockers, conflicts };
@@ -551,8 +555,8 @@ async function importGenerated(plan, { onPhase, ...options }) {
 }
 
 async function runImport(editor, generated) {
-  const items = generated.map(({ fbx, sound, material, to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, assembly, handsFbx, textures, metahuman, poses, clips, opens, chest }) => ({
-    ...(fbx && { fbx: windowsPath(nativePath(fbx)) }), ...(sound && { sound: windowsPath(nativePath(sound)) }), to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, material,
+  const items = generated.map(({ fbx, sound, texture, material, to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, assembly, handsFbx, textures, metahuman, poses, clips, opens, chest }) => ({
+    ...(fbx && { fbx: windowsPath(nativePath(fbx)) }), ...(sound && { sound: windowsPath(nativePath(sound)) }), ...(texture && { texture: windowsPath(nativePath(texture)) }), to, kind, skeleton, postProcess, nanite, sha256, masterId, glow, glass, material,
     ...(assembly && { assembly }),
     ...(handsFbx && { handsFbx: windowsPath(nativePath(handsFbx)) }),
     ...(textures && { textures: Object.fromEntries(Object.entries(textures).map(([k, v]) => [k, windowsPath(nativePath(v))])) }),

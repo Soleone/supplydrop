@@ -7,11 +7,11 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { assetAt } from './catalog.js';
 import { useUnrealBones } from './mesh-preview.js';
-import { addMissingSizes, indexFolderGlb } from './folders.js';
+import { addMissingSizes, indexFolderGlb, indexFolderTexture } from './folders.js';
 import { uploadedCutout, uploadedPicture } from './mesh-reference.js';
 import { modelHost } from './model-host.js';
 import { nativePath } from './windows.js';
-import { creatureParts, drawWithOpenAI, pictureBrief } from './openai-images.js';
+import { creatureParts, drawWithOpenAI, imageSizes, pictureBrief } from './openai-images.js';
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
 import { judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
@@ -86,6 +86,30 @@ async function publish(directory, built, metadata, index) {
       for (const file of written.reverse()) rmSync(file, { force: true });
       for (const dir of dirs.reverse()) rmSync(dir, { recursive: true, force: true });
       if (error.code !== 'EEXIST' || written.includes(`${base}.glb`)) throw error;
+    }
+  }
+}
+
+// Publish the PNG last so a scanner never sees it without its metadata.
+async function publishImage(directory, source, metadata, index) {
+  const slug = slugOf(metadata.prompt.split(':')[0], 5) || 'image';
+  for (let copy = 1; ; copy++) {
+    const file = join(directory, `${slug}_${copy}.png`);
+    const sidecar = `${file}.json`;
+    let fd;
+    try { fd = openSync(sidecar, 'wx'); }
+    catch (error) { if (error.code === 'EEXIST') continue; throw error; }
+    const written = [sidecar];
+    try {
+      try { writeFileSync(fd, JSON.stringify(metadata, null, 2) + '\n'); }
+      finally { closeSync(fd); }
+      linkOrCopy(source, file);
+      written.push(file);
+      await index(file);
+      return file;
+    } catch (error) {
+      for (const path of written.reverse()) rmSync(path, { force: true });
+      if (error.code !== 'EEXIST' || written.includes(file)) throw error;
     }
   }
 }
@@ -302,9 +326,11 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // Gives each picture to onPicture as soon as it is drawn.
   async function drawLocally(job, directory, { model: painter, takes, seed = 0, ...asked }, onPicture) {
-    const { kind, over, marked, original, build, parts = [], examples = [] } = asked;
+    const { kind, aspect, over, marked, original, build, parts = [], examples = [] } = asked;
+    const [width, height] = aspect && aspect !== 'square' ? imageSizes[aspect] : [];
     let drawn = 0;
     await make(job, ['images', kind, directory, pictureBrief({ ...asked, closeUp: Boolean(marked), body: creatureBuilds[build] }), '--model', painter, '--takes', takes, '--seed', seed,
+      ...(width ? ['--width', width, '--height', height] : []),
       ...(build ? ['--build', build] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(over ? ['--over', over, ...(marked ? ['--marked', marked] : [])] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
       ({ image }) => onPicture({ bytes: readFileSync(nativePath(image)), seed: seed + drawn++ }));
   }
@@ -366,17 +392,29 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     };
     if (job.step !== 'save') {
       const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
-      if (job.check && (job.clipsOnly || drafts.get(job.draft).settings.llm)) await writeChecked(job, tools);
-      else if (job.check && job.auto) await buildChecked(job, tools);
+      const current = drafts.get(job.draft);
+      if (job.check && current.kind !== 'image' && (job.clipsOnly || current.settings.llm)) await writeChecked(job, tools);
+      else if (job.check && current.kind !== 'image' && job.auto) await buildChecked(job, tools);
       else {
         await drafts.run(job.draft, job.step, job.auto, tools);
-        if (job.check && ['image', 'finish'].includes(job.step)) void hint({ ...job });
+        if (job.check && current.kind !== 'image' && ['image', 'finish'].includes(job.step)) void hint({ ...job });
       }
       if (!job.pack) return;
       job.step = 'save';
     }
     const draft = drafts.get(job.draft);
     const dir = drafts.folder(draft.id);
+    if (draft.kind === 'image') {
+      const image = drafts.picked(draft, 'image');
+      if (!image) throw new Error('Draw a picture before saving it');
+      const local = image.model !== 'openai' && image.model !== 'supplied';
+      job.results = await saveImageToPack(job, join(dir, image.picture), {
+        prompt: draft.prompt, style: draft.style, aspect: draft.settings.aspect ?? 'square', pack: job.pack,
+        imageOrigin: local ? 'local' : image.model, imageModel: local ? imageModels[image.model].label : null, imageSeed: image.seed,
+      });
+      drafts.note(draft.id, { saved: [...draft.saved, { pack: job.results[0].pack, path: job.results[0].path, take: image.id }] });
+      return;
+    }
     const [image, mesh, finish] = ['image', 'mesh', 'finish'].map(step => drafts.picked(draft, step));
     if (!finish) throw new Error('Finish the asset before saving it');
     const files = Object.fromEntries(Object.entries(finish.files).map(([key, file]) => [key, join(dir, file)]));
@@ -565,9 +603,21 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // What characters and creatures are painted over.
   function posePicture(kind, build) {
-    if (kind === 'prop') return;
+    if (kind === 'prop' || kind === 'image') return;
     if (kind === 'creature') return readFileSync(script(`creature/pose-${creatureBuilds[build]}.png`));
     return host.read('mannequin/pose-open.png');
+  }
+
+  async function saveImageToPack(job, source, asset) {
+    begin(job);
+    const { directory, pack } = packs.target(asset.pack);
+    const metadata = { kind: 'image', prompt: asset.prompt, style: asset.style, aspect: asset.aspect,
+      imageOrigin: asset.imageOrigin, imageModel: asset.imageModel, imageSeed: asset.imageSeed, createdAt: new Date().toISOString() };
+    saving.add(job);
+    job.progress = 'Saving to pack';
+    const png = await timed(job, saveStep('image'), () => publishImage(directory, source, metadata, file => indexFolderTexture(db, previews, pack, file)));
+    const path = basename(png);
+    return [{ pack, path, file: png, kind: assetAt(db, pack, path, previews).kind }];
   }
 
   async function riggedPreview(job, work, fbx) {
@@ -758,11 +808,12 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   }
 
   function startDraft(id, { step, auto, pack, change, clipsOnly, llm, marks, touch, head }) {
-    const missing = setup();
-    if (missing) throw new Error(missing);
     const { prompt, kind, skinOf, settings, pick } = drafts.get(id);
+    const needsLocal = !(kind === 'image' && (step === 'save' || settings.imageModel === 'openai'));
+    const missing = needsLocal && setup();
+    if (missing) throw new Error(missing);
     // A skin is painted over a shape that is known to be right.
-    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, clipsOnly, llm, marks, touch, head, check: settings.check && !skinOf, prompt, kind });
+    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, clipsOnly, llm, marks, touch, head, check: settings.check && !skinOf && kind !== 'image', prompt, kind });
   }
 
   // Everything but the look comes from the mesh. A skin of a skin belongs to the same original.
@@ -810,7 +861,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const direction = input.direction ?? briefs.direct(medium[input.kind], input.prompt, { project, persona });
       const painter = input.imageModel ?? usualPainter();
       if (!painter && !supplied && !input.llm) throw new Error('Choose an image model. None is installed on this machine, and OpenAI only draws when you ask for it');
-      const created = drafts.create({ ...(!painter && { back: false }), ...input, style: input.style ?? (project ? (style ?? '') : undefined), direction, examples, id, imageModel: painter, meshModel: input.meshModel ?? models.first('mesh') }, { supplied, reference });
+      const created = drafts.create({ ...(input.kind !== 'image' && !painter && { back: false }), ...input, style: input.style ?? (project ? (style ?? '') : undefined), direction, examples, id, imageModel: painter, ...(input.kind !== 'image' && { meshModel: input.meshModel ?? models.first('mesh') }) }, { supplied, reference });
       startDraft(created.id, { auto, pack });
       return created;
     }
@@ -880,8 +931,9 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       return drafts.get(id);
     }
     if (action === 'run') {
-      const own = stepsFor(drafts.get(id));
-      if (step && !own.includes(step)) throw new Error('A language model builds this asset in one step');
+      const current = drafts.get(id);
+      const own = stepsFor(current);
+      if (step && !own.includes(step)) throw new Error(current.kind === 'image' ? 'An image only has a picture step' : 'A language model builds this asset in one step');
       const before = own.slice(0, step ? own.indexOf(step) : 0).find(earlier => !drafts.get(id).pick[earlier]);
       if (before) throw new Error(`The ${before} step comes first`);
       startDraft(id, { step, auto, pack });
@@ -917,7 +969,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // The designs of a set, for someone to read before any is made.
   async function plan({ kind, brief, count, project, written }) {
-    if (!Object.hasOwn(medium, kind)) throw new Error(`Choose a kind: ${Object.keys(medium).join(', ')}`);
+    if (!['prop', 'character', 'creature'].includes(kind)) throw new Error('Choose a kind: prop, character, creature');
     if (typeof brief !== 'string' || !brief.trim() || brief.length > 16000) throw new Error('Describe the set in 1 to 16000 characters');
     if (count !== undefined && (!Number.isInteger(count) || count < 1 || count > mostQueued)) throw new Error(`Choose 1 to ${mostQueued} assets`);
     return planAssets(askFirst(llms.smart, closing.signal), { brief, kind, count, written, usualStyle: drafts.lastStyle(), world: project && worldOf(briefs.projectBrief(project), kind) });

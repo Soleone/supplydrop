@@ -41,7 +41,7 @@ def flux2(folder):
         weights.sum()
     pipe.vae.to("cuda")
 
-    def prepare(prompts, pose, examples):
+    def prepare(prompts, pose, examples, width, height):
         # The text encoder and transformer (~16 GB) don't fit together beside the Windows desktop, so they take turns:
         # every prompt is encoded first, then the transformer stays on the GPU until the last picture.
         pipe.text_encoder.to("cuda")
@@ -52,7 +52,7 @@ def flux2(folder):
         pipe.transformer.to("cuda")
         image = pictures(pose, examples)
         # A repainted picture keeps the size of the one it was painted over.
-        size = {} if pose else {"height": 1024, "width": 1024}
+        size = {} if pose else {"height": height, "width": width}
         return lambda prompt, seed: pipe(
             image=image, prompt_embeds=embeds[prompt], **size, guidance_scale=1.0, num_inference_steps=4,
             generator=torch.Generator("cuda").manual_seed(seed)).images[0]
@@ -73,9 +73,9 @@ def flux3(folder):
     # which reads free memory past our cap and kept the text encoder beside the transformer.
     manager.set_offload_strategy(lambda hooks, **_: hooks)
 
-    def prepare(prompts, pose, examples):
+    def prepare(prompts, pose, examples, width, height):
         references = {"image": pictures(pose, examples)} if pose or examples else {}
-        return lambda prompt, seed: pipe(prompt=prompt, height=1024, width=1024, output="images",
+        return lambda prompt, seed: pipe(prompt=prompt, height=height, width=width, output="images",
                                          generator=torch.Generator().manual_seed(seed), **references)[0]
     return prepare
 
@@ -99,11 +99,11 @@ def hidream(folder):
     model = qwen.Qwen3VLForConditionalGeneration.from_pretrained(
         folder, torch_dtype=torch.bfloat16, device_map="cuda").eval()
     add_special_tokens(get_tokenizer(processor))
-    # It only draws well at 2048; the mesh models read 1024.
-    return lambda prompts, pose, examples: lambda prompt, seed: generate_image(
+    # It only draws well at 2x; output is resized to the requested size.
+    return lambda prompts, pose, examples, width, height: lambda prompt, seed: generate_image(
         model=model, processor=processor, prompt=prompt, ref_image_paths=[str(path) for path in [pose, *examples] if path],
-        height=2048, width=2048, num_inference_steps=50, guidance_scale=5.0, shift=3.0, timesteps_list=None,
-        scheduler_name="default", seed=seed, keep_original_aspect=bool(pose)).resize((1024, 1024), Image.LANCZOS)
+        height=height * 2, width=width * 2, num_inference_steps=50, guidance_scale=5.0, shift=3.0, timesteps_list=None,
+        scheduler_name="default", seed=seed, keep_original_aspect=bool(pose)).resize((width, height), Image.LANCZOS)
 
 
 MODELS = {
@@ -151,7 +151,7 @@ for line in sys.stdin:
         crop, box = close_up(whole, Image.open(request["marked"]).convert("RGB"))
         pose = out / "close-up.png"
         crop.save(pose)
-    draw = prepare(list(prompts.values()), pose, request.get("examples", []))
+    draw = prepare(list(prompts.values()), pose, request.get("examples", []), request.get("width", 1024), request.get("height", 1024))
     for number, (name, prompt, seed) in enumerate(drawings, 1):
         if number > 1:
             begin(number, len(drawings))

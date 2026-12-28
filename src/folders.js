@@ -132,6 +132,13 @@ async function convert(previewDir, kind, file, stamp) {
     } catch (error) {
       if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
     }
+  } else if (kind === 'texture' && extname(file).toLowerCase() === '.png') {
+    try {
+      const meta = JSON.parse(readFileSync(`${file}.json`, 'utf8'));
+      if (meta?.kind === 'image' && typeof meta.prompt === 'string') generated = meta;
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+    }
   }
   return { kind, source: JSON.stringify({ file, stamp, ...await probe(kind, file), generated }), previews: JSON.stringify(previews),
     previewKey: previews.join(':'), media: [{ role, file: stored, bytes: bytes.length }] };
@@ -161,6 +168,13 @@ export async function indexFolderSound(db, previewDir, pack, file) {
   const path = basename(file);
   saveAssets(db, pack, [{ path, name: basename(path, extname(path)),
     ...await convert(previewDir, 'sound', file, `${size}:${Math.round(mtimeMs)}`) }], { prune: false });
+}
+
+export async function indexFolderTexture(db, previewDir, pack, file) {
+  const { size, mtimeMs } = statSync(file);
+  const path = basename(file);
+  saveAssets(db, pack, [{ path, name: basename(path, extname(path)),
+    ...await convert(previewDir, 'texture', file, `${size}:${Math.round(mtimeMs)}`) }], { prune: false });
 }
 
 // Brings each listed folder's sounds and pictures into the catalog. A file whose size and time are unchanged keeps

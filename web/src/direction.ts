@@ -1,6 +1,6 @@
 import { type Projects, loadPersonas, savePersonas } from "@/api";
 
-export type Medium = "Prop" | "Character" | "Creature" | "Sound" | "Motion";
+export type Medium = "Prop" | "Character" | "Creature" | "Image" | "Sound" | "Motion";
 export type Layer = "Project" | "Persona";
 export type Brief = {
   id: string;
@@ -35,7 +35,7 @@ export type ApprovedDirection = {
 };
 
 const STORAGE_KEY = "supplydrop.direction";
-export const MEDIA: Medium[] = ["Prop", "Character", "Creature", "Sound", "Motion"];
+export const MEDIA: Medium[] = ["Prop", "Character", "Creature", "Image", "Sound", "Motion"];
 export const LAYERS: Layer[] = ["Project", "Persona"];
 
 /** Tells the model which lines describe the world the asset is for and which the character behind it. */
@@ -164,6 +164,7 @@ export function directorPrompt({ medium, raw, layers }: Snapshot) {
     Character: "visible appearance, clothing and wear",
     Creature: "visible fur, skin, build and wear of the animal",
     Prop: "materials, shape and wear of the object, not a portrait of the owner",
+    Image: "visible subject, composition, colors, texture and wear of the 2D artwork or surface",
     Sound: "audible sources, timbre, space and timing, not visual details",
     Motion: "visible body movement, posture, weight and timing, no dialogue, no periods",
   };

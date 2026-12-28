@@ -112,7 +112,8 @@ export type DraftState = "working" | "waiting" | "saved";
 /** Whose turn it is. An asset saved once and changed since waits again. */
 export function draftState(draft: Draft, jobs: MeshJob[]): DraftState {
   if (jobs.some((job) => job.draft === draft.id && !job.endedAt)) return "working";
-  return draft.saved.some(({ take }) => take === draft.pick.finish) ? "saved" : "waiting";
+  const last = draft.kind === "image" ? "image" : "finish";
+  return draft.saved.some(({ take }) => take === draft.pick[last]) ? "saved" : "waiting";
 }
 
 const failedCheck = (draft: Draft) => pickedTake(draft, "finish")?.review?.ok === false;

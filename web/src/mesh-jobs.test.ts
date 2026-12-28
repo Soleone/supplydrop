@@ -60,6 +60,29 @@ test("generate.llm: an asset of a language model has one step", () => {
   expect(draftStatus(built, "waiting")).toBe("Ready to save");
 });
 
+test("generate.image: an image draft only has a picture step and tracks saved state on its picked picture", () => {
+  const open = draft({
+    kind: "image",
+    settings: { ...draft().settings, aspect: "portrait" },
+    pick: { image: null, cutout: null, mesh: null, finish: null },
+  });
+  expect([reachedStep(open), nextStep(open)]).toEqual(["image", "image"]);
+  expect(draftStatus(open, "waiting")).toBe("Not drawn yet");
+  const drawn = draft({
+    kind: "image",
+    pick: { image: "1", cutout: null, mesh: null, finish: null },
+  });
+  expect([reachedStep(drawn), nextStep(drawn)]).toEqual(["image", undefined]);
+  expect(draftState(drawn, [])).toBe("waiting");
+  expect(draftStatus(drawn, "waiting")).toBe("Ready to save");
+  const saved = draft({
+    ...drawn,
+    saved: [{ pack: "Images", path: "poster_1.png", take: "1" }],
+  });
+  expect(draftState(saved, [])).toBe("saved");
+  expect(draftState({ ...saved, pick: { ...saved.pick, image: "2" } }, [])).toBe("waiting");
+});
+
 test("generate.spot: a changed mesh is compared with the one before, and a game mesh with the newest made from that", () => {
   const cut = { id: "c", from: "1" };
   const mesh = [

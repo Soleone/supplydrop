@@ -742,3 +742,43 @@ test('generate.tentacles: validate the body and save playable clips directly to 
   assert.deepEqual([metadata.delivery.arms, metadata.delivery.reach, metadata.master], [8, 1.45, undefined]);
   assert.deepEqual(fitting(db, saved.pack, saved.path, previews).fits.map(clip => [clip.name, clip.seconds]), [['Idle', 4], ['Reach', 2.5]]);
 });
+
+test('generate.image: an image draft draws in its aspect ratio, edits, saves as a texture, and plans Unreal import', async t => {
+  const { db, meshes, pack, directory } = fixture(t);
+  const { planFetch } = await import('../src/fetch.js');
+  const created = await meshes.draft({ action: 'new', kind: 'image', prompt: 'Tavern wanted poster', aspect: 'portrait', imageModel: 'flux2', takes: 2 });
+  await meshes.wait();
+  const [drawn] = meshes.drafts().drafts;
+  assert.equal(drawn.id, created.id);
+  assert.equal(drawn.error, undefined);
+  assert.equal(drawn.settings.aspect, 'portrait');
+  assert.equal(drawn.takes.image.length, 2);
+  await assert.rejects(meshes.draft({ action: 'run', id: created.id, step: 'mesh' }), /only has a picture step/);
+
+  await meshes.draft({ action: 'change', id: created.id, change: 'Make the ink darker' });
+  await meshes.wait();
+  const edited = meshes.drafts().drafts.find(draft => draft.id === created.id);
+  assert.equal(edited.takes.image.length, 3);
+
+  await meshes.draft({ action: 'save', id: created.id, pack: pack.title });
+  await meshes.wait();
+  const saved = meshes.drafts().drafts.find(draft => draft.id === created.id);
+  assert.equal(saved.saved.length, 1);
+  assert.equal(saved.saved[0].take, saved.pick.image);
+  const [{ path }] = saved.saved;
+  assert.match(path, /\.png$/);
+  const row = db.prepare('SELECT kind, source FROM assets WHERE pack = ? AND path = ?').get(pack.pack, path);
+  assert.equal(row.kind, 'texture');
+  const source = JSON.parse(row.source);
+  assert.equal(source.generated.kind, 'image');
+  assert.equal(source.generated.aspect, 'portrait');
+  assert.equal(source.generated.prompt, 'Tavern wanted poster');
+
+  const project = join(directory, 'Game.uproject');
+  writeFileSync(project, JSON.stringify({ EngineAssociation: '5.5' }));
+  const plan = planFetch(db, [{ pack: pack.pack, path }], project);
+  assert.deepEqual(plan.blockers, []);
+  assert.equal(plan.generated.length, 1);
+  assert.equal(plan.generated[0].kind, 'texture');
+  assert.equal(plan.generated[0].texture, source.file);
+});

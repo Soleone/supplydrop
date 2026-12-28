@@ -1,8 +1,8 @@
-import { Box, LoaderCircle, PawPrint, PersonStanding } from "lucide-react";
+import { Box, Image as ImageIcon, LoaderCircle, PawPrint, PersonStanding } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import {
   type Draft,
-  type MeshKind,
+  type DraftKind,
   type MeshSnapshot,
   SHOWCASE,
   retryDraft,
@@ -34,7 +34,9 @@ const filters = [
 export function AssetPicture({ draft }: { draft: Draft }) {
   const take =
     pickedTake(draft, "cutout") ?? pickedTake(draft, "image") ?? pickedTake(draft, "finish");
-  const Icon = { prop: Box, character: PersonStanding, creature: PawPrint }[draft.kind];
+  const Icon = { prop: Box, character: PersonStanding, creature: PawPrint, image: ImageIcon }[
+    draft.kind
+  ];
   return take ? (
     <img
       src={takeUrl(draft.id, take.id, "picture")}
@@ -61,7 +63,7 @@ export function AssetGrid({
   refresh,
   children,
 }: {
-  kind: MeshKind;
+  kind: DraftKind;
   /** Sits beside the filters. */
   children: ReactNode;
   state: MeshSnapshot;
