@@ -1,6 +1,6 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AnimationMixer,
   Box3,
@@ -211,7 +211,8 @@ function Posed({
   );
   const helper = useMemo(() => bareSkeleton(scene), [scene]);
   const mixer = useMemo(() => new AnimationMixer(scene), [scene]);
-  useEffect(() => {
+  // After the studio warms up the first frame is the thumbnail. Apply materials before it can run.
+  useLayoutEffect(() => {
     dress(scene, materials);
     if (clip) mixer.clipAction(clip).play();
   }, [scene, materials, mixer, clip]);
@@ -260,7 +261,7 @@ function useShots(
   const { gl, scene, camera, invalidate } = useThree();
   const frames = useRef(0);
   const needed = studioReady ? 1 : 4;
-  useEffect(() => {
+  useLayoutEffect(() => {
     frames.current = 0;
     invalidate();
   }, [invalidate]);

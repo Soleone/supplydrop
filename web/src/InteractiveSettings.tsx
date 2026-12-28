@@ -6,6 +6,7 @@ import {
   defaultValues,
   type Interactive,
   inUse,
+  inputNumber,
   meshSlots,
   type Placed,
   placedSettings,
@@ -26,11 +27,13 @@ export function InteractiveSettings({
   values,
   changed,
   onChange,
+  onPreview,
 }: {
   thing: Interactive;
   values: Values;
   changed: Values;
   onChange: (values: Values) => void;
+  onPreview: (values: Values) => void;
 }) {
   const own = defaultValues(thing);
   const picker = presetSetting(thing);
@@ -53,6 +56,7 @@ export function InteractiveSettings({
             (placed.path === "SpikeFlare" && values.Attack !== "Spike")))
       }
       onChange={(value) => set(placed.path, value)}
+      onPreview={(value) => onPreview({ ...values, [placed.path]: value })}
     />
   );
   const slots = meshSlots(thing, values);
@@ -96,7 +100,7 @@ export function InteractiveSettings({
         <details className="rounded-lg border p-3">
           <summary className="cursor-pointer font-medium">What makes it a {using}</summary>
           <p className="mt-2 text-xs text-muted-foreground">
-            In the game, these change every {using} at once.
+            Try changes here. Saving to an existing game kit affects every {using} that uses it.
           </p>
           <div className="mt-3 flex flex-col gap-3">{ofPreset.map(field)}</div>
         </details>
@@ -133,6 +137,7 @@ function SettingField({
   changed,
   disabled,
   onChange,
+  onPreview,
 }: {
   placed: Placed;
   value: Value;
@@ -140,6 +145,7 @@ function SettingField({
   changed: boolean;
   disabled: boolean;
   onChange: (value: Value) => void;
+  onPreview: (value: number) => void;
 }) {
   const { label, help } = setting;
   // Unreal makes up a tooltip from the name when the class has none.
@@ -242,8 +248,7 @@ function SettingField({
             value={number}
             disabled={disabled}
             step={step}
-            min={setting.min}
-            max={setting.max}
+            setting={setting}
             onChange={onChange}
           />
         </span>
@@ -255,7 +260,8 @@ function SettingField({
         step={step}
         disabled={disabled}
         value={[number]}
-        onValueChange={(next) => onChange([next].flat()[0])}
+        onValueChange={(next) => onPreview([next].flat()[0])}
+        onValueCommitted={(next) => onChange([next].flat()[0])}
       />
     </div>
   );
@@ -265,31 +271,32 @@ function NumberInput({
   label,
   value,
   onChange,
-  min,
-  max,
+  setting,
   ...props
 }: {
   label: string;
   value: number;
   disabled: boolean;
   step: number;
-  min?: number;
-  max?: number;
+  setting?: Placed["setting"];
   onChange: (value: number) => void;
 }) {
+  const displayed = Math.round(value * 1000) / 1000;
   return (
     <Input
       aria-label={label}
       type="number"
       // Typing goes through values that make no sense yet, so it counts once it is left or Enter is pressed.
       key={value}
-      defaultValue={Math.round(value * 1000) / 1000}
-      min={min}
-      max={max}
+      defaultValue={displayed}
+      min={setting?.min}
+      max={setting?.max}
       onBlur={({ target }) => {
-        const next = target.valueAsNumber;
-        if (Number.isNaN(next)) target.value = String(value);
-        else onChange(Math.min(max ?? Infinity, Math.max(min ?? -Infinity, next)));
+        const typed = target.valueAsNumber;
+        if (typed === displayed) return;
+        const next = Number.isFinite(typed) ? inputNumber(typed, setting) : value;
+        target.value = String(next === value ? displayed : next);
+        if (next !== value) onChange(next);
       }}
       onKeyDown={(event) => {
         // The arrows of the field, not those that step to another asset.

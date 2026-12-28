@@ -8,7 +8,11 @@ import {
   defaultValues,
   type Interactive,
   inUse,
+  incompatibleSettings,
+  inputNumber,
   placedSettings,
+  presetEdits,
+  saveDestination,
   type Value,
 } from "@/interactives/settings";
 import { CUBE } from "@/interactives/unreal";
@@ -39,6 +43,24 @@ const slotOf: Record<string, string> = {
 
 // The recording says end_height_offset and tied where the class says EndHeightOffset and bTied.
 const plain = (name: string) => name.replaceAll("_", "").toLowerCase();
+
+test("preview.interactive-moves: each supported Blueprint has a named, nonempty Unreal recording", () => {
+  // The snare has its own sampled joints in snare.csv.
+  const names = new Set<string>();
+  for (const recording of recorded.recordings) {
+    expect(recording.name.trim()).not.toBe("");
+    expect(names.has(recording.name), recording.name).toBe(false);
+    names.add(recording.name);
+    expect(recording.frames.length, recording.name).toBeGreaterThan(0);
+  }
+  for (const thing of things) {
+    if (!behaviors[thing.type] || thing.type === "TentacleSnare") continue;
+    expect(
+      recorded.recordings.some((r) => r.blueprint === thing.name),
+      thing.name,
+    ).toBe(true);
+  }
+});
 
 test.each(recorded.recordings.map((recording) => [recording.name, recording] as const))(
   "preview.interactive-moves: %s, as Unreal does",
@@ -99,4 +121,55 @@ test("preview.interactive-settings: a setting that depends on a switch is in use
   values.bTied = true;
   expect([inUse(end, values), inUse(load, values)]).toEqual([true, false]);
   expect(changedValues(strand, values)).toEqual({ bTied: true });
+});
+
+test("preview.interactive-save: preset changes disclose which game kit is affected", () => {
+  const strand = named("BP_HangingStrand");
+  const changed = { "Kit.chain.Spacing": 35, "Kit.chain.Twist": 10 };
+  const copy = [{ name: "Kit", presets: ["chain"], sharedKit: null }];
+  expect(presetEdits(strand, changed, true)).toEqual(copy);
+  const game = {
+    ...strand,
+    settings: strand.settings.map((setting) =>
+      setting.type === "presets" ? { ...setting, value: "/Game/DA_Ropes.DA_Ropes" } : setting,
+    ),
+  };
+  expect(presetEdits(game, changed, true)).toEqual([
+    { name: "Kit", presets: ["chain"], sharedKit: "DA_Ropes" },
+  ]);
+  expect(presetEdits(game, changed, false)).toEqual(copy);
+  expect(presetEdits(game, { Seed: 7 }, true)).toEqual([]);
+});
+
+test("preview.interactive-target: choose a game deliberately when the active project cannot receive the variant", () => {
+  const games = ["Demo", "World"];
+  expect(saveDestination(games, "World", "")).toBe("World");
+  expect(saveDestination(games, "World", "Demo")).toBe("Demo");
+  expect(saveDestination(games, "", "")).toBe("");
+  expect(saveDestination(["Demo"], "World", "")).toBe("");
+  expect(saveDestination(["Demo"], "Demo", "World")).toBe("");
+  expect(saveDestination(["World"], "", "")).toBe("World");
+});
+
+test("preview.interactive-settings: typed counts are whole and hard limits apply independently of sliders", () => {
+  const count = named("BP_CrumbleFloor").settings.find((s) => s.name === "PlankCount")!;
+  expect(inputNumber(4.6, count)).toBe(5);
+  expect(inputNumber(0, count)).toBe(1);
+  expect(inputNumber(30, count)).toBe(12);
+  const span = named("BP_HangingBridge").settings.find((s) => s.name === "Span")!;
+  expect(inputNumber(1100.5, span)).toBe(1100.5);
+  expect(inputNumber(-2.5)).toBe(-2.5);
+});
+
+test("preview.interactive-note: old settings must still fit before replay replaces the draft", () => {
+  const bridge = named("BP_HangingBridge");
+  expect(incompatibleSettings(bridge, { Span: 1500 })).toEqual([]);
+  expect(incompatibleSettings(bridge, { Span: "1500", Retired: 1 })).toEqual(["Span", "Retired"]);
+  expect(incompatibleSettings(bridge, { Span: -1 })).toEqual(["Span"]);
+  expect(incompatibleSettings(named("BP_CrumbleFloor"), { PlankCount: 3.25 })).toEqual([
+    "PlankCount",
+  ]);
+  for (const thing of things) {
+    expect(incompatibleSettings(thing, defaultValues(thing)), thing.name).toEqual([]);
+  }
 });

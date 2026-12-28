@@ -1,43 +1,47 @@
-import { useEffect, useState } from "react";
-import { type Asset, type FetchTarget, loadProjects, planFetch, startFetch } from "@/api";
+import { useState } from "react";
+import { type Asset, type FetchTarget, planFetch, startFetch } from "@/api";
 import { fetchSummary } from "@/FetchActivity";
 import { FilterSelect } from "@/FilterSelect";
-import { type Interactive, placedSettings, type Values } from "@/interactives/settings";
+import {
+  type Interactive,
+  presetEdits,
+  saveDestination,
+  type Values,
+} from "@/interactives/settings";
 import { useFetchJobs } from "@/server-events";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+
+export type GameTargets = { games: string[]; active: string };
 
 /** Puts what was tried into a game: as a new Blueprint, or into the game's own. */
 export function InteractiveSave({
   asset,
   thing,
   changed,
+  targets: { games, active },
 }: {
+  targets: GameTargets;
   asset: Asset;
   thing: Interactive;
   changed: Values;
 }) {
   const plugins = asset.pack === "Interactives";
   const own = thing.path.split(".")[0];
-  const [games, setGames] = useState<string[]>();
   const [game, setGame] = useState("");
   const [itself, setItself] = useState(!plugins);
   const [to, setTo] = useState(plugins ? `/Game/Interactives/${thing.name}` : `${own}_2`);
   const [problem, setProblem] = useState("");
+  const [starting, setStarting] = useState(false);
   const [started, setStarted] = useState<string>();
   const job = useFetchJobs().find(({ id }) => id === started);
-  useEffect(() => {
-    if (!plugins) return;
-    void loadProjects().then(
-      ({ projects }) => setGames(projects.filter((p) => p.interactives).map(({ name }) => name)),
-      (error: Error) => setProblem(error.message),
-    );
-  }, [plugins]);
-  const project = plugins ? game || games?.[0] : asset.pack;
+  const project = plugins ? saveDestination(games, active, game) : asset.pack;
+  const busy = starting || Boolean(job && !job.endedAt);
   const save = async () => {
+    setStarting(true);
     setProblem("");
     const target: FetchTarget = {
-      project: project!,
+      project,
       interactives: {
         save: {
           pack: asset.pack,
@@ -53,30 +57,35 @@ export function InteractiveSave({
       setStarted((await startFetch(target)).job.id);
     } catch (error) {
       setProblem((error as Error).message);
+    } finally {
+      setStarting(false);
     }
   };
   const count = Object.keys(changed).length;
-  const kit = placedSettings(thing.settings).find(({ path, preset }) => preset && path in changed);
+
   return (
     <details className="rounded-lg border p-3">
       <summary className="cursor-pointer font-medium">
         {plugins ? "Use it in a game" : `Save it in ${asset.pack}`}
       </summary>
       <div className="mt-3 flex flex-col gap-3">
-        {plugins && games?.length === 0 ? (
+        {plugins && games.length === 0 ? (
           <p className="text-muted-foreground">
             No game uses the Interactives plugin yet. Choose Manage projects in the list of projects
             and turn it on for one.
           </p>
         ) : (
           <>
-            {plugins && games && (
+            {plugins && (
               <div className="flex items-center justify-between gap-2">
                 Game
                 <FilterSelect
                   label="Game"
-                  items={games.map((name) => ({ value: name, label: name }))}
-                  value={project ?? ""}
+                  items={[
+                    ...(!project ? [{ value: "", label: "Choose a game" }] : []),
+                    ...games.map((name) => ({ value: name, label: name })),
+                  ]}
+                  value={project}
                   onChange={setGame}
                 />
               </div>
@@ -102,11 +111,13 @@ export function InteractiveSave({
                 />
               </label>
             )}
-            {itself && kit && (
-              <p className="text-xs text-muted-foreground">
-                What makes it a {kit.preset} changes for every {kit.preset} in the game.
+            {presetEdits(thing, changed, itself).map(({ name, presets, sharedKit }) => (
+              <p key={name} className="text-xs text-muted-foreground">
+                {sharedKit
+                  ? `Changes ${presets.join(", ")} for all Blueprints using ${sharedKit}. Save as a new Blueprint to keep this variant separate.`
+                  : `Creates a private copy of the kit for this Blueprint. Only its copy of ${presets.join(", ")} will change.`}
               </p>
-            )}
+            ))}
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs text-muted-foreground">
                 {count > 0
@@ -117,10 +128,10 @@ export function InteractiveSave({
               </span>
               <Button
                 size="sm"
-                disabled={!project || (itself && !count) || Boolean(job && !job.endedAt)}
+                disabled={!project || (itself ? !count : !to.trim()) || busy}
                 onClick={() => void save()}
               >
-                Save
+                {starting ? "Checking…" : "Save"}
               </Button>
             </div>
           </>
@@ -132,6 +143,9 @@ export function InteractiveSave({
           >
             {problem || (job && fetchSummary(job))}
             {!problem && job?.error && `: ${job.error}`}
+            {!problem && job?.result?.warning && (
+              <span className="block">{job.result.warning}</span>
+            )}
           </p>
         )}
       </div>

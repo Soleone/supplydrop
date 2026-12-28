@@ -1,35 +1,63 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, globSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { ingest } from './catalog.js';
+import { basename, dirname, join, resolve } from 'node:path';
+import { ingestCatalog } from './catalog.js';
 import { nativePath } from './windows.js';
 
 export const plugin = 'Interactives';
 
 // Where Unreal looks for a project's plugins. A game names the plugin's own folder instead of having a copy of it.
-function pluginFolders(project) {
+function pluginFolders(project, game) {
   const root = dirname(project);
-  const elsewhere = existsSync(project) ? JSON.parse(readFileSync(project, 'utf8')).AdditionalPluginDirectories ?? [] : [];
-  return [join(root, 'Plugins'), ...elsewhere.map(folder => resolve(root, nativePath(folder)))];
+  const elsewhere = game.AdditionalPluginDirectories ?? [];
+  return [join(root, 'Plugins'), ...elsewhere.map(folder => resolve(root, nativePath(folder.replaceAll('\\', '/'))))];
 }
 
-export const pluginFolder = project => pluginFolders(project).find(folder => existsSync(join(folder, plugin, `${plugin}.uplugin`)));
+const descriptor = project => existsSync(project) ? JSON.parse(readFileSync(project, 'utf8')) : {};
+const disabled = game => game.Plugins?.some(entry => entry.Name === plugin && entry.Enabled === false);
+
+export function pluginFolder(project, game = descriptor(project)) {
+  if (disabled(game)) return;
+  return pluginFolders(project, game).find(folder => existsSync(join(folder, plugin, `${plugin}.uplugin`)));
+}
 
 // Where Supplydrop has Unreal write down a game's own interactives (game-interactives.js).
 export const gameExport = project => join(dirname(project), 'Saved', 'Supplydrop', plugin, 'catalog.json');
 
 // A plugin writes down its interactives, with their settings and meshes, each time one changes (Tools/export_preview.py in
 // its repo).
-export const interactiveCatalogs = project => [...pluginFolders(project).flatMap(folder =>
-  globSync('*/Preview/catalog.json', { cwd: folder }).map(file => join(folder, file))), gameExport(project)].filter(file => existsSync(file));
+function interactiveCatalogs(project) {
+  const game = descriptor(project);
+  if (disabled(game)) return [];
+  const catalogs = pluginFolders(project, game).flatMap(folder =>
+    globSync('*/Preview/catalog.json', { cwd: folder }).map(file => join(folder, file)));
+  return [...catalogs, gameExport(project)].filter(file => existsSync(file));
+}
+
+// Ingest replaces a whole pack, including its package graph. A project name can also be a library pack name.
+export function checkInteractivePack(db, pack) {
+  const conflict = db.prepare(`SELECT 1 FROM assets WHERE pack = ? AND kind != 'interactive' AND source ->> '$.plugin' IS NOT ?
+    UNION ALL SELECT 1 FROM packages WHERE pack = ?
+    UNION ALL SELECT 1 FROM rigs WHERE pack = ? LIMIT 1`).get(pack, plugin, pack, pack);
+  if (conflict) throw new Error(`${pack} is already a library pack. Reading interactives would replace its assets`);
+}
 
 // Takes in what a project and its plugins have to show. Two games can have different versions of a plugin: the newest stays.
 export async function takeInteractives(db, previewDir, project) {
   for (const file of interactiveCatalogs(project)) {
-    const { pack, assets } = JSON.parse(readFileSync(file, 'utf8'));
+    const catalog = JSON.parse(readFileSync(file, 'utf8'));
+    const { pack, assets } = catalog;
+    const game = file === gameExport(project);
+    const name = basename(project, '.uproject');
+    if (game && (pack !== name || pack === plugin)) {
+      throw new Error(`Cannot use the ${pack} export for ${name}. Read the game's interactives from Unreal again`);
+    }
+    checkInteractivePack(db, pack);
     const newest = assets.map(({ metadata }) => metadata?.exportedAt ?? '').sort().at(-1);
     const { known } = db.prepare("SELECT max(source ->> '$.exportedAt') AS known FROM assets WHERE pack = ? AND kind = 'interactive'").get(pack);
-    if (!known || newest > known) await ingest(db, file, previewDir);
+    // A game has one authoritative export. Removing its last Blueprint leaves no timestamp.
+    const changed = game && !assets.length ? known !== null : !known || newest > known;
+    if (changed) await ingestCatalog(db, file, previewDir, catalog);
   }
 }
 
@@ -62,11 +90,13 @@ export function noteStore(db) {
     list: ({ pack, path } = {}) => globSync('*.json', { cwd: root }).map(read)
       .filter(note => !note.doneAt && (!pack || note.pack === pack) && (!path || note.path === path))
       .sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(shown),
-    add({ pack, path, text: words, settings = {}, picture }) {
-      const asset = db.prepare('SELECT name FROM assets WHERE pack = ? AND path = ?').get(pack ?? null, path ?? null);
+    add({ pack, path, text: words, settings = {}, before, picture }) {
+      const asset = db.prepare("SELECT name, source FROM assets WHERE pack = ? AND path = ? AND kind = 'interactive'").get(pack ?? null, path ?? null);
       if (!asset) throw new Error('No such asset to leave a note on');
       if (!text(words)) throw new Error('Write what the note should say');
       if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Expected the settings as an object');
+      if (before !== undefined && (!before || typeof before !== 'object' || Array.isArray(before))) throw new Error('Expected the original values by setting');
+      const { interactive, exportedAt } = JSON.parse(asset.source);
       const png = picture === undefined ? null : /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(picture)?.[1];
       if (png === undefined) throw new Error('Expected the picture as a PNG');
       const id = randomUUID().slice(0, 8);
@@ -74,7 +104,8 @@ export function noteStore(db) {
         mkdirSync(root, { recursive: true });
         writeFileSync(join(root, `${id}.png`), Buffer.from(png, 'base64'));
       }
-      return write({ id, pack, path, name: asset.name, text: words.trim(), settings, createdAt: new Date().toISOString() });
+      return write({ id, pack, path, name: asset.name, type: interactive?.type, exportedAt, text: words.trim(),
+        before, settings, createdAt: new Date().toISOString() });
     },
     done(id) {
       if (!/^[0-9a-f]{8}$/.test(id) || !existsSync(join(root, `${id}.json`))) throw new Error(`No note ${id}`);

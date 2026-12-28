@@ -1,7 +1,12 @@
 import { Check, Eye } from "lucide-react";
 import { useEffect, useState } from "react";
 import { addNote, type Asset, finishNote, loadNotes, type Note } from "@/api";
-import type { Values } from "@/interactives/settings";
+import {
+  defaultValues,
+  incompatibleSettings,
+  type Interactive,
+  type Values,
+} from "@/interactives/settings";
 import { IconButton } from "@/Tip";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -9,11 +14,13 @@ import { Textarea } from "@/components/ui/textarea";
 /** What you want changed, kept with a picture and the settings you had, for an agent or yourself later. */
 export function InteractiveNotes({
   asset,
+  thing,
   changed,
   picture,
   onShow,
 }: {
   asset: Asset;
+  thing: Interactive;
   changed: Values;
   picture: () => string | undefined;
   onShow: (settings: Values) => void;
@@ -22,7 +29,7 @@ export function InteractiveNotes({
   const [text, setText] = useState("");
   const [problem, setProblem] = useState("");
   useEffect(() => {
-    void loadNotes().then(setNotes, () => {});
+    void loadNotes().then(setNotes, (error: Error) => setProblem(error.message));
   }, []);
   const save = (change: Promise<Note[]>) =>
     change.then(
@@ -36,6 +43,17 @@ export function InteractiveNotes({
         return false;
       },
     );
+  const show = (settings: Values) => {
+    const stale = incompatibleSettings(thing, settings);
+    if (stale.length) {
+      setProblem(
+        `This note no longer fits the Blueprint. Check ${stale.join(", ")}. Your draft is unchanged.`,
+      );
+      return;
+    }
+    setProblem("");
+    onShow(settings);
+  };
   const count = Object.keys(changed).length;
   const here = notes.filter(({ pack, path }) => pack === asset.pack && path === asset.path);
   return (
@@ -49,7 +67,7 @@ export function InteractiveNotes({
               <IconButton
                 label="Show it with the settings of this note"
                 size="icon-sm"
-                onClick={() => onShow(note.settings)}
+                onClick={() => show(note.settings)}
               >
                 <Eye />
               </IconButton>
@@ -71,8 +89,8 @@ export function InteractiveNotes({
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
           {count > 0
-            ? `Kept with a picture and ${count} changed setting${count > 1 ? "s" : ""}`
-            : "Kept with a picture"}
+            ? `Includes ${count} changed setting${count > 1 ? "s" : ""}`
+            : "Includes a picture when available"}
         </span>
         <Button
           size="sm"
@@ -84,6 +102,11 @@ export function InteractiveNotes({
                 path: asset.path,
                 text,
                 settings: changed,
+                before: Object.fromEntries(
+                  Object.entries(defaultValues(thing)).filter(([path]) =>
+                    Object.hasOwn(changed, path),
+                  ),
+                ),
                 picture: picture(),
               }),
             ).then((saved) => saved && setText(""))

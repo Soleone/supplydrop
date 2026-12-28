@@ -25,9 +25,16 @@ export function fetchJobs(db, previewDir, fetching) {
     get: id => id ? recent.get(id) : current,
     enqueue(target, makePlan) {
       if (shuttingDown) throw new Error('The server is shutting down');
-      if (!fetching) throw new Error('Start serve with --stage-worker, --scratch and --cache to apply fetches');
+      const needsWorker = 'Start serve with --stage-worker, --scratch and --cache to apply fetches';
+      if (!fetching && !target.interactives) throw new Error(needsWorker);
+      // A local Blueprint edit or scan only needs Unreal. A mesh from another pack can require staging.
+      const prepare = () => {
+        const plan = makePlan();
+        if (!fetching && plan.fetch) throw new Error(needsWorker);
+        return plan;
+      };
       if ([...recent.values()].filter(job => !job.endedAt).length >= 16) return null;
-      const plan = makePlan();
+      const plan = prepare();
       const { interactives } = plan;
       const picked = plan.download ? [] : interactives ? [interactives.save ? basename(interactives.save.to ?? interactives.save.path).split('.')[0] : 'Interactives'] : [...plan.packs.flatMap(pack => pack.picked.map(path => path.split('.').at(-1))),
         ...(plan.generated ?? []).map(item => item.path)];
@@ -57,7 +64,7 @@ export function fetchJobs(db, previewDir, fetching) {
           Object.assign(job, { state: 'running', startedAt: Date.now() });
           publish(job);
           // An earlier job may have copied some of the same packages while this one waited.
-          const result = await (interactives ? applyInteractives : applyFetch)(previous ? makePlan() : plan, { ...fetching, db, previewDir, signal: stop.signal,
+          const result = await (interactives ? applyInteractives : applyFetch)(previous ? prepare() : plan, { ...fetching, db, previewDir, signal: stop.signal,
             onPhase: phase, onProgress: line => { job.progress.push(line); publish(job); } });
           job.phases.push({ name: 'done', startedAt: Date.now() });
           Object.assign(job, { state: 'done', result });
