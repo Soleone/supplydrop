@@ -129,15 +129,16 @@ function Models({ state, refresh }: { state: MeshSnapshot; refresh: () => Promis
       <ul aria-label="Other models" className="flex flex-col gap-2 border-t pt-3">
         {localModels(state)
           .filter(({ id }) => id !== model?.id)
-          .map(({ id, label: name, makes }) => {
+          .map(({ id, label: name, makes, vram }) => {
             const time = usualLoad(loaded, id);
             return (
               <li key={id} className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p>{name}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {makes}
-                    {time && `, loads in ${time}`}
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {[makes, vram !== undefined && `~${vram} GB`, time && `loads in ${time}`]
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
                 </div>
                 <Button

@@ -8,13 +8,16 @@ type Snapshot = Pick<MeshSnapshot, "models" | "loaded">;
 /** Every model that runs on this machine, with what it makes. */
 export function localModels({ models, loaded }: Snapshot) {
   const kinds = { image: "Pictures", mesh: "Meshes", motion: "Motion" } as const;
+  const soundVram = models.sound?.find(({ id }) => id === "stable-audio")?.vram ?? 9;
   return [
     ...(["image", "mesh", "motion"] as const).flatMap((type) =>
       models[type]
         .filter(({ id, on }) => (on && id !== "openai") || id === loaded.model?.id)
-        .map(({ id, label }) => ({ id, label, makes: kinds[type] })),
+        .map(({ id, label, vram }) => ({ id, label, makes: kinds[type], vram })),
     ),
-    ...(loaded.sound ? [{ id: SOUND_MODEL, label: "Stable Audio 3", makes: "Sounds" }] : []),
+    ...(loaded.sound
+      ? [{ id: SOUND_MODEL, label: "Stable Audio 3", makes: "Sounds", vram: soundVram }]
+      : []),
   ];
 }
 

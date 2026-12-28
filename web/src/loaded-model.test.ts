@@ -9,8 +9,8 @@ const state = (loaded: Partial<LoadedState>) =>
         { id: "openai", label: "OpenAI", on: true },
         { id: "flux2", label: "FLUX.2 klein", on: false },
       ],
-      mesh: [{ id: "trellis2", label: "TRELLIS.2", on: true }],
-      motion: [{ id: "kimodo", label: "Kimodo", on: true }],
+      mesh: [{ id: "trellis2", label: "TRELLIS.2", on: true, vram: 18 }],
+      motion: [{ id: "kimodo", label: "Kimodo", on: true, vram: 6 }],
     },
     loaded: {
       working: false,
@@ -23,8 +23,12 @@ const state = (loaded: Partial<LoadedState>) =>
   }) as unknown as MeshSnapshot;
 const kimodo = { id: "kimodo", state: "ready" } as const;
 
-test("generate.loaded: only models that run here and are on can be loaded", () => {
-  expect(localModels(state({})).map(({ id }) => id)).toEqual(["trellis2", "kimodo", "audio"]);
+test("generate.loaded: only models that run here and are on can be loaded, with approximate video memory", () => {
+  expect(localModels(state({})).map(({ id, vram }) => [id, vram])).toEqual([
+    ["trellis2", 18],
+    ["kimodo", 6],
+    ["audio", 9],
+  ]);
 });
 
 test("generate.loaded-note: a form says what its job waits for", () => {

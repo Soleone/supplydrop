@@ -470,6 +470,8 @@ export type GenerationModel = {
   installed: boolean;
   /** Size on disk of one the app can install itself. */
   gigabytes?: number;
+  /** Approximate video memory in GB when running. */
+  vram?: number;
   license?: string;
   url?: string;
   /** The Hugging Face page where a license has to be accepted before it downloads. */

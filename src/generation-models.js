@@ -5,24 +5,24 @@ import { modelHost } from './model-host.js';
 import { nativePath } from './windows.js';
 
 // What can draw a reference image and build a mesh. folder is where mesh/make.py looks for it under meshModels; takes is
-// how many pictures one run draws unless asked otherwise. rough says a mesh model has a fast mode with less detail, back that it can be shown a second picture from behind. gigabytes is its size on disk with its Python environment, gated the page where Hugging Face wants a license accepted first.
+// how many pictures one run draws unless asked otherwise. rough says a mesh model has a fast mode with less detail, back that it can be shown a second picture from behind. gigabytes is its size on disk with its Python environment, vram its approximate video memory in GB when running, gated the page where Hugging Face wants a license accepted first.
 // mesh/install.py installs those, the ones marked native only on Windows itself: elsewhere see mesh/README.md and motion/README.md. On Windows what every mesh needs comes with TRELLIS.2.
 export const imageModels = {
   openai: { label: 'OpenAI', takes: 2, most: 4, note: 'Follows the description best. Sent to OpenAI, on your ChatGPT plan.' },
-  flux3: { label: 'FLUX 3 Klein', folder: 'flux3', takes: 2, most: 4, gigabytes: 26, license: 'FLUX Kommunity License', url: 'https://huggingface.co/black-forest-labs/flux-3-image-klein', gated: 'https://huggingface.co/black-forest-labs/flux-3-image-klein',
+  flux3: { label: 'FLUX 3 Klein', folder: 'flux3', takes: 2, most: 4, gigabytes: 26, vram: 20, license: 'FLUX Kommunity License', url: 'https://huggingface.co/black-forest-labs/flux-3-image-klein', gated: 'https://huggingface.co/black-forest-labs/flux-3-image-klein',
     note: 'Clean and detailed. On this machine, with about 20 GB of free video memory.' },
-  hidream: { label: 'HiDream-O1', folder: 'hidream', takes: 1, most: 2, gigabytes: 41, license: 'MIT', url: 'https://huggingface.co/HiDream-ai/HiDream-O1-Image',
+  hidream: { label: 'HiDream-O1', folder: 'hidream', takes: 1, most: 2, gigabytes: 41, vram: 20, license: 'MIT', url: 'https://huggingface.co/HiDream-ai/HiDream-O1-Image',
     note: 'Dramatic, but follows instructions loosely, and takes minutes. On this machine, with about 20 GB of free video memory.' },
-  flux2: { label: 'FLUX.2 klein', folder: 'image', takes: 4, most: 8, gigabytes: 20, license: 'Apache 2.0', url: 'https://huggingface.co/black-forest-labs/FLUX.2-klein-4B',
+  flux2: { label: 'FLUX.2 klein', folder: 'image', takes: 4, most: 8, gigabytes: 20, vram: 10, license: 'Apache 2.0', url: 'https://huggingface.co/black-forest-labs/FLUX.2-klein-4B',
     note: 'Simple results in seconds. On this machine.' },
 };
 export const meshModels = {
-  trellis2: { label: 'TRELLIS.2', folder: 'trellis2', gigabytes: 27, native: true, rough: true, back: true, license: 'MIT', url: 'https://huggingface.co/microsoft/TRELLIS.2-4B', note: 'The best all-rounder.' },
-  pixal3d: { label: 'Pixal3D', folder: 'pixal3d', gigabytes: 27, license: 'MIT', url: 'https://huggingface.co/TencentARC/Pixal3D',
+  trellis2: { label: 'TRELLIS.2', folder: 'trellis2', gigabytes: 27, vram: 18, native: true, rough: true, back: true, license: 'MIT', url: 'https://huggingface.co/microsoft/TRELLIS.2-4B', note: 'The best all-rounder.' },
+  pixal3d: { label: 'Pixal3D', folder: 'pixal3d', gigabytes: 27, vram: 18, license: 'MIT', url: 'https://huggingface.co/TencentARC/Pixal3D',
     note: 'Follows the image more closely. Better on flat and intricate shapes, worse on open frames.' },
 };
 const motionModels = {
-  kimodo: { label: 'Kimodo', folder: 'kimodo', gigabytes: 22, native: true, license: 'NVIDIA Open Model License', url: 'https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2', gated: 'https://huggingface.co/meta-llama/Meta-Llama-3-8B-Instruct', gatedName: 'Meta Llama 3', note: 'Makes people move, from a description.' },
+  kimodo: { label: 'Kimodo', folder: 'kimodo', gigabytes: 22, vram: 6, native: true, license: 'NVIDIA Open Model License', url: 'https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.2', gated: 'https://huggingface.co/meta-llama/Meta-Llama-3-8B-Instruct', gatedName: 'Meta Llama 3', note: 'Makes people move, from a description.' },
 };
 // What a language model builds with. TRELLIS.2 installs it too, but this way takes no graphics card.
 const llmTools = {
@@ -30,7 +30,7 @@ const llmTools = {
 };
 // Elsewhere sounds have their own folder and Python, see audio/README.md.
 const soundModels = {
-  'stable-audio': { label: 'Stable Audio 3', folder: 'stable-audio', gigabytes: 17, native: true, license: 'Stability AI Community License', url: 'https://huggingface.co/stabilityai/stable-audio-3-medium', gated: 'https://huggingface.co/stabilityai/stable-audio-3-medium', note: 'Makes sound effects, from a description.' },
+  'stable-audio': { label: 'Stable Audio 3', folder: 'stable-audio', gigabytes: 17, vram: 9, native: true, license: 'Stability AI Community License', url: 'https://huggingface.co/stabilityai/stable-audio-3-medium', gated: 'https://huggingface.co/stabilityai/stable-audio-3-medium', note: 'Makes sound effects, from a description.' },
 };
 
 // Which models there are, which of them are offered, installing more, and where their files are. python(name, args) is
