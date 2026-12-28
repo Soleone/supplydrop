@@ -1,4 +1,4 @@
-import { useGLTF } from "@react-three/drei";
+import { Line, useGLTF } from "@react-three/drei";
 import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import {
   type Ref,
@@ -28,7 +28,7 @@ import {
 import { type Scene, loadScene } from "@/api";
 import type { Behavior, Person } from "@/interactives/behavior";
 import { behaviors } from "@/interactives/behaviors";
-import { dropOf } from "@/interactives/moving-part";
+import { dropOf, snapPart } from "@/interactives/moving-part";
 import { coverOf, type Interactive, meshSlots, type Values } from "@/interactives/settings";
 import {
   boundsFromViewer,
@@ -36,6 +36,8 @@ import {
   fromViewer,
   type Place,
   pointToViewer,
+  vector,
+  rotator,
   toViewer,
 } from "@/interactives/unreal";
 import { bowlShape } from "@/viewers/bowl";
@@ -58,6 +60,7 @@ const bowlMaterial = new MeshStandardMaterial({
 const CLEARANCE = 60;
 
 export type InteractiveControls = {
+  snap?: (onTop: boolean) => Values;
   act: () => void;
   dropBall: () => void;
   clearBalls: () => void;
@@ -174,6 +177,7 @@ export function InteractiveModel({
   walker = false,
   controls,
   onPhase,
+  aligning,
 }: {
   thing: Interactive;
   /** Where its own meshes are. */
@@ -182,6 +186,7 @@ export function InteractiveModel({
   /** Someone walks to and fro through it. */
   walker?: boolean;
   controls?: Ref<InteractiveControls>;
+  aligning?: boolean;
   onPhase?: (phase: string) => void;
 }) {
   const slots = meshSlots(thing, values)
@@ -216,6 +221,7 @@ export function InteractiveModel({
       loaded={loaded}
       walker={walker}
       controls={controls}
+      aligning={aligning}
       onPhase={onPhase}
     />
   );
@@ -228,12 +234,14 @@ function Working({
   walker,
   controls,
   onPhase,
+  aligning,
 }: {
   thing: Interactive;
   values: Values;
   loaded: Record<string, Loaded>;
   walker: boolean;
   controls?: Ref<InteractiveControls>;
+  aligning?: boolean;
   onPhase?: (phase: string) => void;
 }) {
   const invalidate = useThree((state) => state.invalidate);
@@ -292,9 +300,9 @@ function Working({
       { ...values, bStartsMoved: false },
       bounds,
     ).parts().Part;
-    const box = bounds("Part").clone();
-    box.min.add(rest.at);
-    box.max.add(rest.at);
+    const box = bounds("Part")
+      .clone()
+      .applyMatrix4(new Matrix4().compose(rest.at, rest.turn, rest.scale));
     return { box, floor: box.min.z - drop - CLEARANCE };
   }, [thing, values, bounds]);
 
@@ -323,6 +331,10 @@ function Working({
     );
 
   useImperativeHandle(controls, () => ({
+    snap:
+      loaded.Frame && loaded.Part
+        ? (onTop: boolean) => snapPart(values, bounds("Frame"), bounds("Part"), onTop)
+        : undefined,
     act: () => {
       behavior.act(
         fromViewer(camera.getWorldDirection(new Vector3()).setY(0).normalize()).multiplyScalar(2.2),
@@ -404,6 +416,7 @@ function Working({
 
   return (
     <>
+      {aligning && loaded.Part && <Hinge values={values} bounds={bounds("Part")} />}
       <group onClick={click}>
         {arm && <primitive object={arm} />}
         {Object.entries(loaded).map(([slot, each]) => (
@@ -475,5 +488,36 @@ function Bowl({ box, floor }: { box: Box3; floor: number }) {
         <cylinderGeometry args={[2.2, 2.2, 0.02, 64]} />
       </mesh>
     </>
+  );
+}
+
+const hingeColor = new Color("orange");
+
+function Hinge({ values, bounds }: { values: Values; bounds: Box3 }) {
+  const origin = vector(values["Part.RelativeLocation"] as number[]);
+  const pivot = pointToViewer(origin.add(vector(values["Motion.Pivot"] as number[])));
+  const { x, y, z } = rotator(values["Motion.Turns"] as number[]);
+  const size =
+    bounds
+      .getSize(new Vector3())
+      .multiply(vector(values["Part.RelativeScale3D"] as number[]))
+      .length() / 100;
+  const axis = new Vector3(x, z, y).normalize().multiplyScalar(size * 0.55);
+  return (
+    <group position={pivot}>
+      {axis.lengthSq() > 0 && (
+        <Line
+          points={[axis, axis.clone().negate()]}
+          color={hingeColor}
+          lineWidth={2}
+          depthTest={false}
+          renderOrder={10}
+        />
+      )}
+      <mesh renderOrder={11}>
+        <sphereGeometry args={[size * 0.018]} />
+        <meshBasicMaterial color={hingeColor} depthTest={false} />
+      </mesh>
+    </group>
   );
 }

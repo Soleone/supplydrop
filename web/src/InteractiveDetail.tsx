@@ -79,6 +79,7 @@ function Playing({
   const snare = thing.type === "TentacleSnare";
   const [phase, setPhase] = useState("Tracking");
   const [walker, setWalker] = useState(false);
+  const [aligning, setAligning] = useState(false);
   const [framed, setFramed] = useState(0);
   const controls = useRef<InteractiveControls>(null);
   // From the side and a little above, to see it open and what falls through.
@@ -141,6 +142,7 @@ function Playing({
                         thing={thing}
                         pack={asset?.pack ?? "Interactives"}
                         values={values}
+                        aligning={aligning}
                         walker={walker}
                         controls={controls}
                         onPhase={setPhase}
@@ -254,6 +256,8 @@ function Playing({
           thing={thing}
           values={values}
           changed={changed}
+          onAlign={setAligning}
+          snap={(onTop) => controls.current?.snap?.(onTop)}
           onChange={setValues}
           onPreview={(preview) => edit({ preview })}
         />

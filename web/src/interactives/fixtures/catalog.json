@@ -8,7 +8,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A chest whose lid opens. What is inside is up to the game.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_Chest.BP_Chest",
           "name": "BP_Chest",
@@ -118,6 +118,39 @@
               "label": "Return Sound",
               "help": "",
               "category": "MovingPart|Sound"
+            },
+            {
+              "name": "Part",
+              "type": "group",
+              "label": "Part",
+              "category": "Transform",
+              "help": "Resting transform relative to the parent component",
+              "settings": [
+                {
+                  "type": "vector",
+                  "value": [-27, 0, 38],
+                  "name": "RelativeLocation",
+                  "label": "Relative Location",
+                  "help": "Location of the component relative to its parent",
+                  "category": "Transform"
+                },
+                {
+                  "type": "rotator",
+                  "value": [0, 0, 0],
+                  "name": "RelativeRotation",
+                  "label": "Relative Rotation",
+                  "help": "Rotation of the component relative to its parent",
+                  "category": "Transform"
+                },
+                {
+                  "type": "vector",
+                  "value": [1, 1, 1],
+                  "name": "RelativeScale3D",
+                  "label": "Relative Scale 3D",
+                  "help": "Non-uniform scaling of the component relative to its parent.\nNote that scaling is always applied in local space (no shearing etc)",
+                  "category": "Transform"
+                }
+              ]
             }
           ],
           "slots": [
@@ -148,7 +181,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "Rotten planks that shake and give way shortly after someone steps on them.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_CrumbleFloor.BP_CrumbleFloor",
           "name": "BP_CrumbleFloor",
@@ -257,7 +290,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A door that swings on its hinge.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_Door.BP_Door",
           "name": "BP_Door",
@@ -367,6 +400,39 @@
               "label": "Return Sound",
               "help": "",
               "category": "MovingPart|Sound"
+            },
+            {
+              "name": "Part",
+              "type": "group",
+              "label": "Part",
+              "category": "Transform",
+              "help": "Resting transform relative to the parent component",
+              "settings": [
+                {
+                  "type": "vector",
+                  "value": [0, -50, 0],
+                  "name": "RelativeLocation",
+                  "label": "Relative Location",
+                  "help": "Location of the component relative to its parent",
+                  "category": "Transform"
+                },
+                {
+                  "type": "rotator",
+                  "value": [0, 0, 0],
+                  "name": "RelativeRotation",
+                  "label": "Relative Rotation",
+                  "help": "Rotation of the component relative to its parent",
+                  "category": "Transform"
+                },
+                {
+                  "type": "vector",
+                  "value": [1, 1, 1],
+                  "name": "RelativeScale3D",
+                  "label": "Relative Scale 3D",
+                  "help": "Non-uniform scaling of the component relative to its parent.\nNote that scaling is always applied in local space (no shearing etc)",
+                  "category": "Transform"
+                }
+              ]
             }
           ],
           "slots": [
@@ -397,7 +463,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A bridge on chains that a lever lets down.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_Drawbridge.BP_Drawbridge",
           "name": "BP_Drawbridge",
@@ -606,7 +672,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A cage on chains that rides between two stops, from its plate or a lever at each stop.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_Elevator.BP_Elevator",
           "name": "BP_Elevator",
@@ -883,7 +949,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A rope bridge of any length that sags, and dips and rolls under whoever crosses it.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_HangingBridge.BP_HangingBridge",
           "name": "BP_HangingBridge",
@@ -1059,7 +1125,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A banner, curtain or rag that sways in the wind and can be torn down.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_HangingCloth.BP_HangingCloth",
           "name": "BP_HangingCloth",
@@ -1428,7 +1494,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A chain, rope or vine that hangs and swings when something runs into it. It can be tied at both ends or carry a load, such as a lantern.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_HangingStrand.BP_HangingStrand",
           "name": "BP_HangingStrand",
@@ -2083,7 +2149,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A grate on chains that a lever pulls up.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_Portcullis.BP_Portcullis",
           "name": "BP_Portcullis",
@@ -2292,7 +2358,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A vine, root or cable that follows a curve along walls and floors.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_SurfaceSpline.BP_SurfaceSpline",
           "name": "BP_SurfaceSpline",
@@ -2766,7 +2832,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "A hatch in the floor that drops open.",
-        "exportedAt": "2026-12-27T06:50:18+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_Trapdoor.BP_Trapdoor",
           "name": "BP_Trapdoor",
@@ -2876,6 +2942,39 @@
               "label": "Return Sound",
               "help": "",
               "category": "MovingPart|Sound"
+            },
+            {
+              "name": "Part",
+              "type": "group",
+              "label": "Part",
+              "category": "Transform",
+              "help": "Resting transform relative to the parent component",
+              "settings": [
+                {
+                  "type": "vector",
+                  "value": [-50, 0, 0],
+                  "name": "RelativeLocation",
+                  "label": "Relative Location",
+                  "help": "Location of the component relative to its parent",
+                  "category": "Transform"
+                },
+                {
+                  "type": "rotator",
+                  "value": [0, 0, 0],
+                  "name": "RelativeRotation",
+                  "label": "Relative Rotation",
+                  "help": "Rotation of the component relative to its parent",
+                  "category": "Transform"
+                },
+                {
+                  "type": "vector",
+                  "value": [1, 1, 1],
+                  "name": "RelativeScale3D",
+                  "label": "Relative Scale 3D",
+                  "help": "Non-uniform scaling of the component relative to its parent.\nNote that scaling is always applied in local space (no shearing etc)",
+                  "category": "Transform"
+                }
+              ]
             }
           ],
           "slots": [
@@ -2944,7 +3043,7 @@
       "metadata": {
         "plugin": "Interactives",
         "embeddedMaterials": true,
-        "sizeCm": [56.2, 90.0, 38.0]
+        "sizeCm": [56.2, 90, 38]
       }
     },
     {
@@ -2960,7 +3059,7 @@
       "metadata": {
         "plugin": "Interactives",
         "embeddedMaterials": true,
-        "sizeCm": [57.35, 90.0, 25.19]
+        "sizeCm": [57.35, 90, 25.19]
       }
     },
     {
@@ -2992,7 +3091,7 @@
       "metadata": {
         "plugin": "Interactives",
         "embeddedMaterials": true,
-        "sizeCm": [20, 136, 227.0]
+        "sizeCm": [20, 136, 227]
       }
     },
     {
@@ -3008,7 +3107,7 @@
       "metadata": {
         "plugin": "Interactives",
         "embeddedMaterials": true,
-        "sizeCm": [15.9566, 200.0, 200.0]
+        "sizeCm": [15.9566, 200, 200]
       }
     },
     {
@@ -3024,7 +3123,7 @@
       "metadata": {
         "plugin": "Interactives",
         "embeddedMaterials": true,
-        "sizeCm": [18, 18.0, 90]
+        "sizeCm": [18, 18, 90]
       }
     },
     {
@@ -3072,7 +3171,7 @@
       "metadata": {
         "plugin": "Interactives",
         "embeddedMaterials": true,
-        "sizeCm": [199.894, 200, 18.0]
+        "sizeCm": [199.894, 200, 18]
       }
     },
     {
@@ -3136,7 +3235,7 @@
       "metadata": {
         "plugin": "Interactives",
         "embeddedMaterials": true,
-        "sizeCm": [120, 120, 10.0]
+        "sizeCm": [120, 120, 10]
       }
     },
     {
@@ -3178,7 +3277,7 @@
       "metadata": {
         "plugin": "Interactives",
         "description": "Watches the player, then grabs or strikes. Set Delay to zero for manual attacks. Contact animates the arm only.",
-        "exportedAt": "2026-12-27T07:06:23+00:00",
+        "exportedAt": "2026-12-28T06:34:39+00:00",
         "interactive": {
           "path": "/Interactives/BP_TentacleSnare.BP_TentacleSnare",
           "name": "BP_TentacleSnare",

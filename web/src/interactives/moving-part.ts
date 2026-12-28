@@ -1,4 +1,5 @@
-import { Vector3 } from "three";
+import { type Box3, Matrix4, Vector3 } from "three";
+import type { Values } from "./settings";
 import type { MakeBehavior } from "@/interactives/behavior";
 import {
   clamp,
@@ -9,6 +10,40 @@ import {
   smoothStep,
   vector,
 } from "@/interactives/unreal";
+
+function partTransform(values: Values): Place {
+  return {
+    at: vector(values["Part.RelativeLocation"] as number[]),
+    turn: rotator(values["Part.RelativeRotation"] as number[]),
+    scale: vector(values["Part.RelativeScale3D"] as number[]),
+  };
+}
+
+/** Work in Frame space. Pivot is an offset from the part origin, in the frame's axes. */
+export function snapPart(values: Values, frame: Box3, part: Box3, onTop: boolean): Values {
+  const { turn, scale } = partTransform(values);
+  const box = part
+    .clone()
+    .applyMatrix4(new Matrix4().makeRotationFromQuaternion(turn).scale(scale));
+  const center = box.getCenter(new Vector3());
+  const location = frame.getCenter(new Vector3()).sub(center);
+  if (onTop) location.z = frame.max.z - box.min.z;
+  const [roll, pitch, yaw] = (values["Motion.Turns"] as number[]).map(Math.abs);
+  const pivot = center.clone();
+  if (yaw > Math.max(roll, pitch)) {
+    if (box.max.y - box.min.y > box.max.x - box.min.x) pivot.y = box.min.y;
+    else pivot.x = box.min.x;
+  } else {
+    if (roll > pitch) pivot.y = box.min.y;
+    else pivot.x = box.min.x;
+    if (onTop) pivot.z = box.min.z;
+  }
+  return {
+    ...values,
+    "Part.RelativeLocation": location.toArray(),
+    "Motion.Pivot": pivot.toArray(),
+  };
+}
 
 const SETTLE_SECONDS = 0.09;
 
@@ -58,6 +93,8 @@ export const movingPart: MakeBehavior = (thing, values) => {
     scale: vector(at.slice(7)),
   });
   const rests = Object.fromEntries(thing.slots.map(({ name, at }) => [name, placed(at)]));
+
+  if ("Part.RelativeLocation" in values) rests.Part = partTransform(values);
 
   const posed = (rest: Place): Place => {
     const eased = shape();

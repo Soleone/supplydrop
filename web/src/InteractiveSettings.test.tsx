@@ -22,6 +22,8 @@ function inspector(name: string, edits: Values = {}) {
         changed={changedValues(thing, values)}
         onChange={vi.fn()}
         onPreview={vi.fn()}
+        onAlign={vi.fn()}
+        snap={vi.fn()}
       />
     </TooltipProvider>,
   );
@@ -42,4 +44,14 @@ test("preview.interactive-mesh: the free end takes a library mesh before tuning 
   expect(strand.indexOf(">Load Mesh<")).toBeGreaterThan(0);
   expect(strand.indexOf(">Load Mesh<")).toBeLessThan(strand.indexOf(">Length<"));
   expect(inspector("BP_HangingStrand", { bTied: true })).not.toContain(">Load Mesh<");
+});
+
+test("preview.interactive-align: an openable exposes only the moving component's placement", () => {
+  const chest = inspector("BP_Chest");
+  expect(chest).toContain("Align Part");
+  expect(chest).toContain("Zero offset");
+  expect(chest).toContain('aria-label="Relative Location X"');
+  expect(chest).toContain('aria-label="Relative Rotation Yaw"');
+  expect(chest).toContain('aria-label="Relative Scale 3D Z"');
+  expect(inspector("BP_HangingStrand")).not.toContain("Align Part");
 });

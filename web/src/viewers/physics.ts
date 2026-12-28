@@ -103,7 +103,7 @@ export async function startPhysics(group: Group): Promise<Physics> {
         const { x, y, z } = around.getSize(new Vector3()).multiply(Part[0].scale);
         const middle = around.getCenter(new Vector3());
         box(
-          new Vector3(x, z, y).multiplyScalar(0.005),
+          new Vector3(Math.abs(x), Math.abs(z), Math.abs(y)).multiplyScalar(0.005),
           (now) => {
             const [part] = now.parts().Part;
             const at = middle.clone().multiply(part.scale).applyQuaternion(part.turn).add(part.at);

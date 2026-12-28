@@ -1,3 +1,4 @@
+import { snapPart } from "./moving-part";
 import { Box3, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 import { behaviors } from "@/interactives/behaviors";
@@ -172,4 +173,39 @@ test("preview.interactive-note: old settings must still fit before replay replac
   for (const thing of things) {
     expect(incompatibleSettings(thing, defaultValues(thing)), thing.name).toEqual([]);
   }
+});
+
+test("preview.interactive-align: snap a scaled lid to the rim, then swing around its back edge", () => {
+  const chest = named("BP_Chest");
+  const frame = new Box3(new Vector3(-30, -50, 0), new Vector3(30, 50, 40));
+  const lid = new Box3(new Vector3(-15, -50, -5), new Vector3(15, 50, 5));
+  const settings = snapPart(
+    { ...defaultValues(chest), "Part.RelativeScale3D": [2, 1, 1] },
+    frame,
+    lid,
+    true,
+  );
+  expect(settings["Part.RelativeLocation"]).toEqual([0, 0, 45]);
+  expect(settings["Motion.Pivot"]).toEqual([-30, 0, -5]);
+  const motion = behaviors.MovingPart.make(chest, settings, () => lid);
+  motion.act(new Vector3());
+  motion.step(5, null);
+  const [part] = motion.parts().Part;
+  const hinge = lid.min.clone().multiply(part.scale).applyQuaternion(part.turn).add(part.at);
+  expect(hinge.distanceTo(new Vector3(-30, -50, 40))).toBeLessThan(0.001);
+});
+
+test("preview.interactive-align: center a rotated door by its bounds and keep its hinge on the side", () => {
+  const door = named("BP_Door");
+  const values = {
+    ...defaultValues(door),
+    "Part.RelativeRotation": [0, 0, 90] as [number, number, number],
+  };
+  const panel = new Box3(new Vector3(0, -2, 0), new Vector3(100, 2, 200));
+  const aligned = snapPart(values, CUBE, panel, false);
+  const [part] = behaviors.MovingPart.make(door, aligned, () => panel).parts().Part;
+  expect(
+    panel.getCenter(new Vector3()).applyQuaternion(part.turn).add(part.at).length(),
+  ).toBeLessThan(0.001);
+  expect((aligned["Motion.Pivot"] as number[])[1]).toBeCloseTo(0);
 });

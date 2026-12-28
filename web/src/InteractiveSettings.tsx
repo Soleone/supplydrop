@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Color } from "three";
 import { FilterSelect } from "@/FilterSelect";
@@ -27,15 +28,20 @@ export function InteractiveSettings({
   thing,
   values,
   changed,
+  onAlign,
+  snap,
   onChange,
   onPreview,
 }: {
   thing: Interactive;
   values: Values;
   changed: Values;
+  onAlign: (open: boolean) => void;
+  snap: (onTop: boolean) => Values | undefined;
   onChange: (values: Values) => void;
   onPreview: (values: Values) => void;
 }) {
+  const [snapFailed, setSnapFailed] = useState(false);
   const own = defaultValues(thing);
   const picker = presetSetting(thing);
   const pickerLabel = thing.settings.find(({ name }) => name === picker)?.label;
@@ -67,6 +73,12 @@ export function InteractiveSettings({
   const hidden = all.filter(
     ({ setting, preset }) => unseen(thing.type, setting) && (!preset || preset === using),
   );
+  const transform = shown.filter(({ path }) => path.startsWith("Part."));
+  const align = (onTop: boolean) => {
+    const next = snap(onTop);
+    setSnapFailed(!next);
+    if (next) onChange(next);
+  };
   const ofPreset = shown.filter(({ preset }) => preset && preset === using);
   const groups = (fields: Placed[]) =>
     Object.entries(Object.groupBy(fields, ({ setting }) => setting.category)).map(
@@ -121,9 +133,37 @@ export function InteractiveSettings({
               onChange={(mesh) => set(path, mesh)}
             />
           ))}
+          {transform.length > 0 && (
+            <details onToggle={(event) => onAlign(event.currentTarget.open)}>
+              <summary className="cursor-pointer font-medium">Align Part</summary>
+              <div className="mt-3 flex flex-col gap-3">
+                <p className="text-xs text-muted-foreground">
+                  Position the closed part relative to Frame in cm. Zero offset matches mesh
+                  origins. Snapping also sets Motion → Pivot at an edge.
+                </p>
+                <div className="flex flex-wrap gap-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => set("Part.RelativeLocation", [0, 0, 0])}
+                  >
+                    Zero offset
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => align(true)}>
+                    Snap on top
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => align(false)}>
+                    Center inside
+                  </Button>
+                </div>
+                {snapFailed && <p role="status">Both Frame and Part need a loaded mesh to snap.</p>}
+                {transform.map(field)}
+              </div>
+            </details>
+          )}
         </section>
       )}
-      {groups(shown.filter(({ preset }) => !preset))}
+      {groups(shown.filter(({ preset, path }) => !preset && !path.startsWith("Part.")))}
       {ofPreset.length > 0 && (
         <details className="rounded-lg border p-3">
           <summary className="cursor-pointer font-medium">Kit · {using}</summary>
@@ -221,7 +261,7 @@ function SettingField({
                 label={`${label} ${axis}`}
                 value={parts[i]}
                 disabled={disabled}
-                step={1}
+                step={setting.name === "RelativeScale3D" ? 0.01 : 1}
                 onChange={(next) => onChange(parts.with(i, next) as typeof parts)}
               />
             </label>
