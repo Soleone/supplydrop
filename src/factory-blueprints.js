@@ -1,5 +1,16 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { customPacks } from './custom-packs.js';
 import { projects } from './fetch.js';
+
+export function registerFactoryProvider(url) {
+  try {
+    const dir = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'factory', 'providers.d');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'supplydrop.json'), `${JSON.stringify({ id: 'supplydrop', url }, null, 2)}\n`);
+  } catch { /* best effort */ }
+}
 
 function choiceOrText(label, options) {
   const unique = [...new Set(options.filter(Boolean))];

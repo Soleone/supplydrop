@@ -577,7 +577,10 @@ async function main([command, ...args]) {
       throw new Error(`Port ${error.port} is taken. If Supplydrop is already running, open http://127.0.0.1:${error.port}/. If not, set another port in ${configFile()}`);
     });
     const { port } = server.address();
-    console.log(JSON.stringify({ url: `http://127.0.0.1:${port}/` }));
+    const url = `http://127.0.0.1:${port}`;
+    const { registerFactoryProvider } = await import('./factory-blueprints.js');
+    registerFactoryProvider(url);
+    console.log(JSON.stringify({ url: `${url}/` }));
     let stopping = false;
     let reopening;
     let reopenAgain = false;
