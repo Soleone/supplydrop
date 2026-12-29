@@ -136,7 +136,9 @@ class Biped:
         """Which points of the skin are the body, held by these bones, its front, its tail and its toes."""
         self.trunk = np.flatnonzero(self.only(trunk) > 0.9)[::2]
         self.front = np.flatnonzero(self.only([*self.neck, self.head, self.jaw]) > 0.6)[::2] if self.neck else self.trunk
-        self.rear = [np.flatnonzero(self.only([b]) > 0.5)[::2] for b in self.tail]
+        # the tail's bones and the body share the skin where it is thick
+        most = self.w[:, self.tail].argmax(1) if self.tail else None
+        self.rear = [np.flatnonzero((self.only(self.tail) > 0.5) & (most == k))[::2] for k in range(len(self.tail))]
         self.ends = np.concatenate([self.front, *self.rear])
         self.heels, self.toes = ({s: np.flatnonzero(self.only([b + k]) > 0.5) for s, b in self.leg_bones.items()} for k in (2, 3))
 
