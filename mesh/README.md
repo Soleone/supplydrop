@@ -172,6 +172,7 @@ and a right leg of very different size, or a leg that has a second end in the ai
 with three seeds each, 8 of 12 could be animated, against 5 of 12 seen 60 degrees from the front. The tail points away
 there and comes out short, so `straighten.py` lengthens one that is less than 40 % of the whole. A long tail that swings
 to the side in the picture had the right length, but only 4 of 12 worked.
+The inside of its mouth is red: left grey, 4 of 12 pictures got a third jaw, and with it none did.
 
 Spiders, scorpions, ants, beetles, wasps and dragonflies share only `bake.py`. `insect.py` turns the mesh by its symmetry, with the fattest part
 of the body at the back, and finds everything that sticks out by flooding outwards from the middle: the six or eight longest
