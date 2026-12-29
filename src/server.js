@@ -33,6 +33,7 @@ import { chosenLlms, visionsOf } from './labelers.js';
 import { appVersion, computer, editedSettings, pickFolder, showFolder, shownSettings, signInToHuggingFace, storageOf } from './setup.js';
 import { runBackup, verifyBackup } from './backup.js';
 import { archiveGenerated, cleanStorage, compactStorage, storageSummary } from './storage.js';
+import { factoryBlueprints, factoryPrompt } from './factory-blueprints.js';
 
 // The page is the web/ app, built by `pnpm build`.
 const site = fileURLToPath(new URL('../web/dist/', import.meta.url));
@@ -189,6 +190,13 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
     }, 20_000).unref();
     res.on('close', () => clearInterval(heartbeat));
     return;
+  }
+  if (req.method === 'GET' && url.pathname === '/api/factory/blueprints') {
+    return sendJson(res, 200, { blueprints: factoryBlueprints(db, Boolean(sounds)) });
+  }
+  if (req.method === 'POST' && url.pathname === '/api/factory/prompt') {
+    const baseUrl = `http://${req.headers.host ?? '127.0.0.1:4317'}`;
+    return sendJson(res, 200, { prompt: factoryPrompt(await readJson(req), baseUrl) });
   }
   if (req.method === 'GET' && url.pathname === '/api/packs') return sendJson(res, 200, { packs: packs(db), folderRoots: folders(db).map(f => f.path), generatedRoot: sounds?.registeredRoot(), kinds, lists: pickLists(db), tags: tagCounts(db), labels: usedLabels(db), packPreferences: packPreferences(db), downloadedPacks: await downloadedPackIds(db, fetching?.cache, fetching?.scratch) });
   if (req.method === 'GET' && url.pathname === '/api/packs/inventory') {
