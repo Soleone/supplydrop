@@ -60,6 +60,8 @@ FOLLOW_PICTURE = {"guidance_strength": 3.0, "guidance_rescale": 0.7, "guidance_i
 TRELLIS_FOLLOW = {"guidance_strength": 1.0, "guidance_rescale": 0.0, "guidance_interval": [0.6, 0.9]}
 # Heads built from one close-up: half of the shapes have eyes that no paint gets right, and some paints smear good ones.
 HEAD_SHAPES, HEAD_PAINTS = 4, 2
+# Long loose hair can have 39k at full detail, which doesn't fit a 24 GB card.
+MAX_HEAD_CELLS = 24_000
 # Painting time grows with the square of this. A slatted crate at full detail has 34k cells: two minutes and 18 GB.
 MAX_SKIN_CELLS = 20_000
 if PIXAL:
@@ -281,11 +283,18 @@ def closest_head(kept, face, seed, kind):
     coarse, fine = (pipeline.get_cond([picture], resolution) for resolution in (512, 1024))
     wanted = torch.tensor(np.asarray(picture), dtype=torch.float32, device="cuda") / 255
     models, closest, least, number = pipeline.models, None, np.inf, None
+    grid = 1024
     for i in range(HEAD_SHAPES):
-        torch.manual_seed(seed + i)
-        shape, resolution = pipeline.sample_shape_slat_cascade(
-            coarse, fine, models["shape_slat_flow_model_512"], models["shape_slat_flow_model_1024"], 512, 1024,
-            pipeline.sample_sparse_structure(coarse, 32))
+        while True:
+            torch.manual_seed(seed + i)
+            shape, resolution = pipeline.sample_shape_slat_cascade(
+                coarse, fine, models["shape_slat_flow_model_512"], models["shape_slat_flow_model_1024"], 512, grid,
+                pipeline.sample_sparse_structure(coarse, 32))
+            cells = len(shape.coords)
+            if cells <= MAX_HEAD_CELLS:
+                break
+            # Cells cover a surface, so their number falls with the square of the grid. CuMesh halves it five times.
+            grid = int(grid * (MAX_HEAD_CELLS / cells) ** .5) // 32 * 32
         view, latents = None, {"coords": shape.coords, "shape": shape.feats}
         for paint in range(HEAD_PAINTS):
             texture = pipeline.sample_tex_slat(fine, models["tex_slat_flow_model_1024"], shape, TRELLIS_FOLLOW)
@@ -428,6 +437,9 @@ def make_skin(skin_of, image, out, seed):
         "peak_gib": round(torch.cuda.max_memory_allocated() / 2**30, 2)}, indent=2))
 
 
+# Torch only lets go of memory it no longer uses when it runs into its own limit. In WSL the driver fails first.
+free, total = torch.cuda.mem_get_info()
+torch.cuda.set_per_process_memory_fraction((free - 1.5 * 2**30) / total)
 started = time.perf_counter()
 pipeline = load()
 for part in pipeline.models.values():

@@ -454,6 +454,12 @@ def copy_mesh(source, target):
         shutil.copyfile(source.with_name(source.name + part), target.with_name(target.name + part))
 
 
+def keep_heads(source, stem):
+    """Gives the mesh at stem, which has no head on yet, the heads built for source."""
+    shutil.copytree(heads_of(source), heads_of(stem))
+    copy_mesh(stem, heads_of(stem) / "body")
+
+
 def close_up_box(build, image_scale=1.):
     """Where the head's close-up lies in the cutout, after any border shrunk the picture around its middle."""
     left, top, size = CLOSE_UPS[build]
@@ -472,11 +478,32 @@ def change_place(kind, cutout, stem, seed, triangles, build, change_of, was, mar
     loaded.ask("trellis2", change_of=change_of, was=was, marks=marks, image=side or cutout, view=json.loads(view) if view else None, out=stem, seed=seed, lows=[triangles],
                low_resolution=grid, kind=kind)
     if head is not None and "head_changed" not in json.loads(stem.with_name(f"{stem.name}.json").read_text()):
-        shutil.copytree(heads_of(change_of), heads_of(stem))
-        copy_mesh(stem, heads_of(stem) / "body")
+        keep_heads(change_of, stem)
         change_head(kind, cutout, stem, triangles, build, stem, head, image_scale)
     else:
         tell_mesh(stem, triangles)
+
+
+def paint_again(kind, cutout, stem, seed, triangles, build, paint_of, head, image_scale=1.):
+    """The mesh paint_of with new colors and materials from its picture. A head from a close-up is taken off meanwhile and
+    keeps its own."""
+    triangles = triangles or KINDS[kind]["tris"]
+    loaded.load("trellis2")
+    step("Painting the mesh")
+    headed = heads_of(paint_of).exists()
+    body = heads_of(paint_of) / "body" if headed else paint_of
+    loaded.ask("trellis2", skin_of=body.with_name(f"{body.name}.ply"), image=cutout, out=stem, seed=seed)
+    # Its shape is the same, so everything known about that still holds.
+    notes_file = stem.with_name(f"{stem.name}.json")
+    painted = {key: value for key, value in json.loads(notes_file.read_text()).items() if key.endswith("_sha256")}
+    notes_file.write_text(json.dumps({**json.loads(body.with_name(f"{body.name}.json").read_text()), **painted, "paint_seed": seed}, indent=2))
+    if headed:
+        keep_heads(paint_of, stem)
+    if head is not None:
+        change_head(kind, cutout, stem, triangles, build, stem, head, image_scale)
+        return
+    for low in paint_of.parent.glob(f"{paint_of.name}_*.ply"):
+        shutil.copyfile(low, stem.with_name(low.name.replace(paint_of.name, stem.name)))
 
 
 def show_place(cutout, stem, marks, picture, out):
@@ -937,6 +964,8 @@ def execute(argv):
         cut_out(args.image, args.out, args.skin_of)
     elif args.step == "mesh" and args.skin_of:
         build_skin(args.cutout, args.stem, args.seed, args.skin_of)
+    elif args.step == "mesh" and args.paint_of:
+        paint_again(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build, args.paint_of, args.head, args.image_scale)
     elif args.step == "mesh" and args.change_of:
         change_place(args.kind, args.cutout, args.stem, args.seed, args.triangles, args.build, args.change_of, args.was, args.marks, args.head,
                      args.side, args.view, args.image_scale)
@@ -1025,7 +1054,8 @@ p.add_argument("--back", type=Path)
 p.add_argument("--build", choices=("character", *HALF_HUMAN), help="what has a human half")
 p.add_argument("--heads", action="store_true", help="builds only the head, several times, for the mesh that is at the stem already")
 p.add_argument("--head-of", type=Path, help="an earlier mesh with --heads: this one gets the same body")
-p.add_argument("--head", type=int, help="with --head-of or --change-of, which of the heads built for it to put on, from 0")
+p.add_argument("--head", type=int, help="with --head-of, --change-of or --paint-of, which of the heads built for it to put on, from 0")
+p.add_argument("--paint-of", type=Path, help="an earlier mesh: this one gets the same shape in new colors")
 p.add_argument("--change-of", type=Path, help="an earlier TRELLIS.2 mesh in standard quality: only what --marks says is made from the cutout")
 p.add_argument("--was", type=Path, help="with --change-of, the cutout it was built from")
 p.add_argument("--marks", help="with --change-of, JSON, a list of [x, y, z, radius] in the coordinates of its .glb")

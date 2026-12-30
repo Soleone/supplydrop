@@ -161,6 +161,8 @@ supplydrop draft new "A lantern that fits this room" --kind prop --images openai
 supplydrop draft new "A lantern like this one, but rusted" --llm claude:claude-sonnet-5-6:medium --kind prop --reference ./lantern.png   # creatures too
 supplydrop draft pick <id> image <take>      # ids are in the JSON each command prints
 supplydrop draft run <id>                    # cutout and mesh; again for the game mesh
+supplydrop draft paint <id>                  # the same mesh in new colors, when they came out patchy
+supplydrop draft refinish <id>               # the game mesh made again, after an update that rigs, animates or colors better
 supplydrop draft head <id> 5                 # puts another of the 8 heads built for a character, centaur, naga, arachne or satyr on its mesh
 supplydrop draft set <id> --triangles 20000 && supplydrop draft run <id> --step finish
 supplydrop draft set <id> --glow 3 && supplydrop draft run <id> --step finish   # the brightest parts; 0 turns it off

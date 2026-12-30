@@ -391,7 +391,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       }, signalOf(job));
     };
     if (job.step !== 'save') {
-      const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
+      const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head, paint: job.paint, refinish: job.refinish, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
       const current = drafts.get(job.draft);
       if (job.check && current.kind !== 'image' && (job.clipsOnly || current.settings.llm)) await writeChecked(job, tools);
       else if (job.check && current.kind !== 'image' && job.auto) await buildChecked(job, tools);
@@ -690,7 +690,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       await useGpu(job, () => runOnGpu(job, work), job.action === 'motion' ? 'kimodo' : undefined);
     } catch (error) {
       if (job.state !== 'stopping') job.error = error.message;
-      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head } });
+      if (job.draft && job.error) drafts.note(job.draft, { error: { step: job.step, message: job.error, auto: job.auto, pack: job.pack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head, paint: job.paint, refinish: job.refinish } });
       // A job the server's end interrupts goes on from where it is.
       if (job.action === 'draft' && !closing.signal.aborted) backToFinished(job);
       if (job.motion && job.error) motions.note(job.motion, { error: job.error });
@@ -755,7 +755,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // What each step of a draft takes on this machine.
   function madeBy(draft, job = {}) {
-    const { head, marks } = job;
+    const { head, marks, paint } = job;
     const { kind, size, skinOf, pick, settings: { imageModel, takes, meshModel, quality, underside, assembly, back, pivot, llm } } = draft;
     if (llm || job.clipsOnly) return { finish: () => [buildStep(draft, job), ...(draft.settings.check ? [checkStep] : [])] };
     const cutout = { id: 'cutout', name: 'Cut it out', turn: 'cutout', time: 'cutout' };
@@ -765,7 +765,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       place: () => [placeStep],
       image: () => [...(marks ? [placeStep] : []), ...pictureSteps(imageModel, takes)],
       cutout: () => [cutout, ...(back && !skinOf && !place && meshModelInfo[meshModel].back ? [backStep(imageModel), { ...cutout, name: 'Cut out its back' }] : [])],
-      mesh: () => [skinOf ? { id: 'mesh', name: 'Paint the mesh', turn: 'mesh', time: 'skin', model: 'trellis2' }
+      mesh: () => [skinOf || paint ? { id: 'mesh', name: 'Paint the mesh', turn: 'mesh', time: 'skin', model: 'trellis2' }
         : head !== undefined ? { id: 'mesh', name: 'Put on another head', turn: 'mesh', time: 'head', model: 'trellis2' }
         : place ? { id: 'mesh', name: 'Rebuild the marked spot', turn: 'mesh', time: 'mesh place', model: 'trellis2' }
         : { id: 'mesh', name: 'Build the mesh', turn: 'mesh', time: `mesh ${meshModel} ${quality}${headFrom(draft) ? ' heads' : ''}`, model: meshModel }],
@@ -807,13 +807,13 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     return job;
   }
 
-  function startDraft(id, { step, auto, pack, change, clipsOnly, llm, marks, touch, head }) {
+  function startDraft(id, { step, auto, pack, change, clipsOnly, llm, marks, touch, head, paint, refinish }) {
     const { prompt, kind, skinOf, settings, pick } = drafts.get(id);
     const needsLocal = !(kind === 'image' && (step === 'save' || settings.imageModel === 'openai'));
     const missing = needsLocal && setup();
     if (missing) throw new Error(missing);
     // A skin is painted over a shape that is known to be right.
-    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, clipsOnly, llm, marks, touch, head, check: settings.check && !skinOf && kind !== 'image', prompt, kind });
+    return enqueue({ id: randomUUID(), action: 'draft', draft: id, step, from: step, before: pick, auto, pack, change, clipsOnly, llm, marks, touch, head, paint, refinish, check: settings.check && !skinOf && kind !== 'image', prompt, kind });
   }
 
   // Everything but the look comes from the mesh. A skin of a skin belongs to the same original.
@@ -918,6 +918,21 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       startDraft(id, { step: 'mesh', touch: { mode, marks } });
       return drafts.get(id);
     }
+    // New colors on the picked mesh, as another take to look at.
+    if (action === 'paint') {
+      const asset = drafts.get(id);
+      if (!asset.pick.mesh) throw new Error('The mesh comes first');
+      if (asset.skinOf) throw new Error('Run the mesh step of a skin to paint it again');
+      startDraft(id, { step: 'mesh', paint: true });
+      return drafts.get(id);
+    }
+    // The picked mesh made into a game mesh again, for what a newer version does better. Without this, the same settings bring back the earlier one.
+    if (action === 'refinish') {
+      const { pick } = drafts.get(id);
+      if (!pick.mesh || !pick.finish) throw new Error('There is no game mesh to finish again');
+      startDraft(id, { step: 'finish', refinish: true });
+      return drafts.get(id);
+    }
     // Puts another of the heads that were built from a close-up on the picked mesh, as another take.
     if (action === 'head') {
       const { takes: { mesh: meshes }, pick } = drafts.get(id);
@@ -943,7 +958,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     if (action === 'retry') {
       const asset = drafts.get(id);
       const { error } = asset;
-      const rejected = !error?.touch && error?.head === undefined && (drafts.picked(asset, 'finish') ?? drafts.picked(asset, 'mesh'))?.review?.ok === false;
+      const rejected = !error?.touch && !error?.paint && !error?.refinish && error?.head === undefined && (drafts.picked(asset, 'finish') ?? drafts.picked(asset, 'mesh'))?.review?.ok === false;
       if (!rejected && !error) throw new Error('Nothing went wrong with that asset');
       startDraft(id, asset.settings.llm || error?.clipsOnly ? { ...error, step: 'finish', change: error?.change ?? (rejected ? drafts.picked(asset, 'finish').review.reason : undefined) }
         : rejected ? { step: 'mesh', auto: true, pack: error?.pack } : error);
@@ -964,7 +979,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
         preset, hair, hairColor, motion, prompt: currentDraft.prompt, kind: currentDraft.kind });
       return drafts.get(id);
     }
-    throw new Error('Choose what to do: new, run, retry, change, fix, animate, touch, head, cutout, pick, review, set, save, metahuman-preview or delete');
+    throw new Error('Choose what to do: new, run, retry, change, fix, animate, touch, paint, refinish, head, cutout, pick, review, set, save, metahuman-preview or delete');
   }
 
   // The designs of a set, for someone to read before any is made.
