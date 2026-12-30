@@ -535,6 +535,9 @@ def deliver(folder, rig, clips, loops):
         report[name] = dict(frames=len(P), loops=name in loops, metres_per_second=round(float(speed), 3),
             slip_mm=round(float(off) * (1000 if rig.legs else 1), 2), stretched=round(strain(d, P), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))
         print(name, report[name])
+    if rig.legs and min(clip['lowest_mm'] for clip in report.values()) < -50:
+        # a leg that no joints were found for is dragged along by another
+        (folder / 'reject.txt').write_text('This mesh has a leg too many')
     (folder / 'clips.json').write_text(json.dumps(report))
 
 def main(folder, kind):
