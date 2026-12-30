@@ -346,6 +346,7 @@ async function libraryCommand(args) {
   if (['diff', 'accept', 'build', 'missing'].includes(action) && !name) throw new Error(`library ${action} needs --project`);
   if (['create', 'ability', 'abilities'].includes(action) && name) throw new Error(`library ${action} works on the shared library, without --project`);
   const config = readConfig(configFile());
+  applyToEnvironment(config);
   const project = name && await gameProject(name, config);
   const game = project && dirname(project);
   if (values.unreal) {
