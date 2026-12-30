@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { nativePath } from './windows.js';
 import { analyze } from './analyzer.js';
 import { noteStore } from './interactives.js';
 import { addPicks, changeTags, coverage, defaultDb, ingest, kinds, motionSets, openCatalog, pickLists, picks, resolveAssetPaths, search, searchTextFields,
@@ -13,6 +14,7 @@ import { loadEmbedder } from './embeddings.js';
 import { addFolder, folders, removeFolder } from './folders.js';
 import { customPacks } from './custom-packs.js';
 import { collection } from './collection.js';
+import { acceptThings, buildLibrary, diffLibrary, readGame, readLibrary } from './library.js';
 import { draftCommand, motionCommand } from './draft-cli.js';
 import { addProject, applyFetch, fabWorker, fetchChoices, findProject, parseMaxTextureSize, planFetch, planPackDownload, projectFile, projects, removeProject, setInProject } from './fetch.js';
 import { chosenLlms, visionsOf } from './labelers.js';
@@ -80,6 +82,7 @@ const help = `Usage:
                       [--apply [--stage-worker path --scratch dir --cache dir]] [--db path | --server port]
   supplydrop fetch --status [--server port]
   supplydrop config
+  supplydrop library [list | diff | accept <id> ... | build [--check]] [--project (name | path/Game.uproject)]
   supplydrop unreal-exporter
   supplydrop import [--redo step ... [--pack listingId]] [--no-stage | --stage-worker path --scratch dir --cache dir]
                        [--vision codex:gpt-6-luna:medium ...] [--min-free-gib 10] [--editors 1] [--no-wait] [--retry-vision] [--db path]
@@ -137,7 +140,11 @@ runs the import with the settings file's lanes and limits, shows its progress an
 Selection prints the latest browser selection (pack, path and name) from the running server, without saving a pick list.
 It uses the configured port or 4317 unless --server is given.
 Picks --add adds assets to a list (made on first use) and prints a link that opens the page showing only that list.
-Config prints the settings file, which can hold db, port, stageWorker, scratch, cache, unrealExe, audioModels, generatedSounds, generatePython and meshModels
+Library works on the items, weapons, NPCs and traps your games share, kept in the folder set as "library" in the settings file.
+List shows them, or with --project the ones that game uses. Accept copies things into the game's library/ as they are now, diff
+shows what changed in the library since, and build merges the accepted copies with the game's changes into its data/library/.
+Build --check writes nothing and fails when those files are out of date. Diff, accept and build need --project.
+Config prints the settings file, which can hold db, port, stageWorker, scratch, cache, unrealExe, audioModels, generatedSounds, generatePython, meshModels and library
 (absolute paths), so commands need no flags for them; flags and SUPPLYDROP_DB win over it.
 Import does every step still missing: it reads the Fab library (a short editor window), brings in the listed folders, queues packs it hasn't seen
 or that Fab updated, downloads and exports them, renders models, animations and materials from their exported files in a
@@ -301,6 +308,38 @@ async function picksOnServer(port, list, { add, pack }) {
   return list ? { list, added, url, results } : { lists };
 }
 
+// The folder of a project, by its .uproject file or its name in the project list.
+async function gameFolder(name, config) {
+  if (name.endsWith('.uproject')) return dirname(resolve(nativePath(name)));
+  const port = config.port ?? 4317;
+  if (await fetchServerAvailable(port)) {
+    const listed = (await serverJson(port, 'projects')).projects.find(project => project.name === name);
+    if (!listed) throw new Error(`Unknown project ${name}`);
+    return dirname(nativePath(listed.file));
+  }
+  const db = openCatalog(resolve(config.db ?? defaultDb()));
+  try { return dirname(findProject(db, name).file); }
+  finally { db.close(); }
+}
+
+async function libraryCommand(args) {
+  const { values, positionals: [action = 'list', ...ids] } = parseArgs({ args, allowPositionals: true,
+    options: { project: { type: 'string' }, check: { type: 'boolean' } } });
+  if (!['list', 'diff', 'accept', 'build'].includes(action) || (action === 'accept') !== ids.length > 0 || (values.check && action !== 'build')) {
+    throw new Error('Invalid arguments for library. See --help.');
+  }
+  if (action !== 'list' && !values.project) throw new Error(`library ${action} needs --project`);
+  const config = readConfig(configFile());
+  const game = values.project && await gameFolder(values.project, config);
+  if (action === 'build') return { files: buildLibrary(game, values) };
+  if (action === 'list' && game) return { things: readGame(game).map(({ id, extends: from, changes, thing }) => ({ id, extends: from, name: thing.name, changes })) };
+  if (!config.library) throw new Error(`Set "library" in ${configFile()} to the folder that holds your things`);
+  const library = nativePath(config.library);
+  if (action === 'accept') return { accepted: acceptThings(library, game, ids) };
+  if (action === 'diff') return { things: diffLibrary(library, game) };
+  return { things: readLibrary(library).map(({ id, name, description }) => ({ id, name, description })) };
+}
+
 async function main([command, ...args]) {
   if (!command || command === '--help' || command === 'help' || args.includes('--help')) {
     console.log(help);
@@ -316,6 +355,10 @@ async function main([command, ...args]) {
   }
   if (command === 'generate' && args[0] === 'motion' && args[1] && !args[1].startsWith('--')) {
     console.log(JSON.stringify(await motionCommand(args.slice(1), readConfig(configFile()).port ?? 4317, serverJson), null, 2));
+    return;
+  }
+  if (command === 'library') {
+    console.log(JSON.stringify(await libraryCommand(args), null, 2));
     return;
   }
   if (command === 'draft') {

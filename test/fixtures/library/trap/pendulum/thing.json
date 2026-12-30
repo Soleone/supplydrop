@@ -1,0 +1,11 @@
+{
+  "id": "trap.pendulum",
+  "name": "Swinging blade",
+  "trap": {
+    "motion": "swing",
+    "arm": 2.6,
+    "degrees": 58,
+    "seconds": 2.8,
+    "damage": 25
+  }
+}

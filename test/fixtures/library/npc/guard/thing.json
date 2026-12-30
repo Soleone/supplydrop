@@ -1,0 +1,30 @@
+{
+  "id": "npc.guard",
+  "name": "Guard",
+  "rules": {
+    "temperament": "aggressive",
+    "health": 50,
+    "weapon": "weapon.sword",
+    "sight": 650,
+    "range": 170,
+    "view": 120,
+    "moves": {
+      "attack.sword-slash": {
+        "weight": 3
+      },
+      "attack.sword-heavy": {
+        "weight": 1
+      }
+    }
+  },
+  "body": {
+    "height": 1.82,
+    "radius": 0.34
+  },
+  "look": {
+    "mesh": {
+      "pack": "bb39bae4-7f7a-4127-b07e-151cf52db0f6",
+      "path": "/Game/Dungeon/Character/Meshes/SK_Priest.SK_Priest"
+    }
+  }
+}

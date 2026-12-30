@@ -7,7 +7,7 @@ import { defaultLlms, parseVision } from './labelers.js';
 // The settings file, which the page and people write. Settings that would otherwise be typed on every run, by the flag
 // each one fills in.
 export const configFile = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'supplydrop', 'config.json');
-export const settingFlags = { db: 'db', port: 'port', stageWorker: 'stage-worker', scratch: 'scratch', cache: 'cache', unrealExe: null, metahumanProject: null, audioModels: null, generatedSounds: null, generatePython: null, meshModels: null,
+export const settingFlags = { db: 'db', port: 'port', stageWorker: 'stage-worker', scratch: 'scratch', cache: 'cache', unrealExe: null, metahumanProject: null, audioModels: null, generatedSounds: null, generatePython: null, meshModels: null, library: null,
   vision: 'vision', llms: null, limits: null, editors: 'editors' };
 
 const isPlainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
