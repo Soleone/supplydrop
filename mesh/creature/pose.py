@@ -127,10 +127,15 @@ def goat_horns(crown):
     both(*((x + a, y + b, z + c, r) for a, b, c, r in ((0, 0, -.02, .026), (.02, .03, .10, .024), (.04, .12, .17, .019), (.06, .22, .15, .013), (.075, .27, .09, .007))))
 
 
+def hanging_ears(crown):
+    x, y, z = crown
+    both((x + .02, y + .02, z - .06, .022), (x + .07, y + .04, z - .05, .024), (x + .12, y + .06, z - .05, .010))
+
+
 def bull_horns(crown):
     x, y, z = crown
     # A horse gets more horns where its ears should be.
-    both((x + .02, y + .02, z - .06, .022), (x + .07, y + .04, z - .05, .024), (x + .12, y + .06, z - .05, .010))
+    hanging_ears(crown)
     both(*((x + a, y + b, z + c, r) for a, b, c, r in ((0, 0, -.02, .030), (.09, -.01, .02, .028), (.16, -.03, .06, .021), (.20, -.05, .12, .014), (.20, -.07, .18, .009))))
 
 
@@ -236,8 +241,8 @@ def main(out, build, *parts):
     else:
         tail(rump, STUB if build == 'bear' else RAISED if build in RAISES else HANGING)
     own = {'goat-horns': goat_horns, 'bull-horns': bull_horns, 'antlers': antlers}
-    # Over upright ears FLUX draws a third horn.
-    next((own[part] for part in parts if part in own), bull_horns if build == 'bull' else ears)(crown)
+    # Over upright ears FLUX draws a third horn, and over horns the same ones on every bull.
+    next((own[part] for part in parts if part in own), hanging_ears if build == 'bull' else ears)(crown)
     outlines = [outline for part, look in (('feathered-wings', FEATHERED), ('bat-wings', BAT)) if part in parts for outline in wings(shoulder, look)]
     gape(*mouth)
     for outline in outlines:

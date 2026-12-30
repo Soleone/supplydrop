@@ -259,6 +259,15 @@ test('generate.creature: every animal has a body to be drawn over', () => {
   }
 });
 
+test('generate.creature: a bull has the horns of its description, or none', () => {
+  const drawn = (subject, parts) => brief.creature(subject, 'plain', 'bull', 1, parts);
+  assert.match(drawn('a bison with small curved horns'), /into a bison with small curved horns\..*exactly two horns/);
+  assert.match(drawn('a bison', ['bat-wings']), /one single pair of horns.*bat wings.*exactly two horns/);
+  assert.match(drawn('a hornless black bull'), /into a black bull\./);
+  for (const parts of [[], ['bat-wings']]) assert.doesNotMatch(drawn('a black bull without horns', parts), /horn/);
+  assert.match(drawn('a hornless bull', ['goat-horns']), /two goat horns/);
+});
+
 test('generate.size, generate.pivot: a prop without a size is estimated once, and one made with a height keeps the size it has', async t => {
   const { db, directory, meshes, packs, previews } = fixture(t);
   const env = process.env.SUPPLYDROP_CODEX;

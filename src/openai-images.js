@@ -13,11 +13,14 @@ const grazers = ['horse', 'deer', 'bull', 'minotaur', 'pegasus', 'stegosaurus', 
 // TRELLIS builds a mane of loose hair as paper-like shards. Said about any other animal, this gives it a mane.
 const maned = (subject, body) => ['legs', 'hanging', 'heavy', 'bear', 'bull'].includes(body) && /\b(manes?|maned|lion|horse|stallion|mare|pony|zebra|unicorn)\b/i.test(subject);
 const openBeak = 'its beak wide open exactly as on the model, the upper and the lower half clean, hard and solid up to the tips, a small tongue far back in the lower one and a dark throat behind it';
+const hornless = /,?\s*\b(?:hornless|polled|(?:without|with no|no) (?:any )?horns)\b/i;
+const ownHorns = 'its head just as small and held just as low as on the model, with its two ears where the model has them and one single pair of horns, just as the description says, growing out right above them';
+const bareHead = 'the top of its head bare, smooth and round exactly like on the model, with only its two ears hanging at the sides';
 const bullHorns = 'one single pair of thick bull horns on its head, reaching out to the sides and up exactly where the model has them, with its two ears hanging right below them';
 const creaturePose = {
   legs: `${openMouth(ownTeeth)}, all four legs apart with clear gaps between them, and its one tail raised exactly where the model has it. A single animal with four legs and one tail`,
   heavy: `${openMouth(ownTeeth)}, its body just as thick and heavy and its legs just as short, all four legs apart with clear gaps between them, and its one tail raised exactly where the model has it. A single animal with four legs and one tail`,
-  bull: `${openMouth(ownTeeth)}, its body just as thick and heavy and its legs just as short, all four legs apart with clear gaps between them, ${bullHorns}, and its one tail hanging down behind it exactly where the model has it. A single animal with four legs, one head with exactly two horns and one tail`,
+  bull: `${openMouth(ownTeeth)}, its body just as thick and heavy and its legs just as short, all four legs apart with clear gaps between them, ${ownHorns}, and its one tail hanging down behind it exactly where the model has it. A single animal with four legs, one head with exactly two horns and one tail`,
   bear: `${openMouth(ownTeeth)}, its body just as thick and heavy and its legs just as short, all four legs apart with clear gaps between them, and its one tail just as short as on the model. A single animal with four legs and one very short tail`,
   hanging: `${openMouth(ownTeeth)}, all four legs apart with clear gaps between them, and its one tail hanging down behind it exactly where the model has it. A single animal with four legs and one tail`,
   lizard: `${openMouth(ownTeeth)}, its four legs reaching out to the sides with a clear gap between each leg and the body, and its one tail stretched out behind it. A single animal with four legs and one tail`,
@@ -72,12 +75,11 @@ export const creatureParts = {
   'bat-wings': { place: 'back', name: 'two bat wings', pose: 'its two bat wings spread wide open and up to both sides exactly where the model has them, clear of its legs and tail, their skin solid and not see-through', wings: true },
 };
 function hybridPose(body, parts) {
-  const all = body === 'bull' ? [...parts, 'bull-horns'] : parts;
-  const has = place => all.map(part => creatureParts[part]).find(part => part.place === place);
+  const has = place => parts.map(part => creatureParts[part]).find(part => part.place === place);
   // On two legs it can only have wings.
   if (creaturePose[body].includes(' A single creature with')) return creaturePose[body].replace(' A single creature with', ` On its back it has ${has('back').pose}, with empty background between each wing and its arms. A single creature with two wings,`);
-  const extra = [has('head')?.pose, has('back')?.pose, has('tail')?.pose ?? ownTail[body]].filter(Boolean);
-  return `${bodyShape[body] ?? ''}${openMouth(ownTeeth)}, all four legs apart with clear gaps between them, ${extra.join(', and ')}. A single animal with four legs, one head${has('head') ? ` with exactly two ${has('head').antlers ? 'antlers' : 'horns'}` : ''}, ${has('back') ? 'two wings and ' : ''}one tail`;
+  const extra = [has('head')?.pose ?? (body === 'bull' && ownHorns), has('back')?.pose, has('tail')?.pose ?? ownTail[body]].filter(Boolean);
+  return `${bodyShape[body] ?? ''}${openMouth(ownTeeth)}, all four legs apart with clear gaps between them, ${extra.join(', and ')}. A single animal with four legs, one head${has('head') || body === 'bull' ? ` with exactly two ${has('head')?.antlers ? 'antlers' : 'horns'}` : ''}, ${has('back') ? 'two wings and ' : ''}one tail`;
 }
 const withStyle = style => style?.trim() ? `, style: ${style.trim()}` : '';
 export const imageSizes = { square: [1024, 1024], portrait: [768, 1024], landscape: [1024, 768] };
@@ -90,7 +92,15 @@ export const brief = {
   // Only the clothes are kept: a MetaHuman lends its own head and hands.
   garment: (subject, style = defaultStyle) => `Dress the grey mannequin in the outfit of ${subject}. Draw only clothing and armor. The mannequin's head, neck and hands stay bare and plain grey: no face, hair, hood, hat, helmet, mask or gloves. The collar ends below the neck and the sleeves reach the wrists. ${pose}, ${background}. Game character outfit${withStyle(style)}. Realistic PBR materials.`,
   // A horned monster on the legs of a rex gets the head of a bull and a second tail unless the model is called a dinosaur.
-  creature: (subject, style = defaultStyle, body = 'legs', heads = 1, parts = [], build = body) => `Turn the grey ${['centaur', 'satyr', 'minotaur', 'werewolf'].includes(body) ? 'figure' : body === 'rex' ? 'dinosaur model' : 'animal model'} into ${subject}. Keep exactly the same pose, size and position in the frame, the same three-quarter view, ${(parts.length ? hybridPose(body, parts) : creaturePose[body]).replace(ownTeeth, grazers.includes(build) ? 'one even row of short flat teeth in each jaw' : ownTeeth)}, plain light grey background, soft even neutral studio lighting, no cast shadows, no text. ${/mouth wide open/.test(creaturePose[body]) ? `Its jaw hangs wide open and shows ${grazers.includes(build) ? 'only small flat teeth' : 'its teeth'}, its face is calm with open eyes, n` : /beak wide open/.test(creaturePose[body]) ? 'Its beak is wide open, its face is calm, n' : 'Mouth closed, n'}o long whiskers.${maned(subject, body) ? ' Its fur lies flat, and its mane is sculpted in a few big solid clumps like on a clay figure, without loose strands.' : ''}${heads > 1 ? ' Whatever the description says, draw it with exactly one head on one neck, like the model.' : ''} Game creature${withStyle(style)}. Realistic PBR materials.`,
+  creature: (subject, style = defaultStyle, body = 'legs', heads = 1, parts = [], build = body) => {
+    let pose = parts.length ? hybridPose(body, parts) : creaturePose[body];
+    // FLUX draws horns wherever it reads the word, so a bull without them is described without it.
+    if (hornless.test(subject) && pose.includes(ownHorns)) {
+      subject = subject.replace(hornless, '').trim();
+      pose = pose.replace(ownHorns, bareHead).replace(' with exactly two horns', '');
+    }
+    return `Turn the grey ${['centaur', 'satyr', 'minotaur', 'werewolf'].includes(body) ? 'figure' : body === 'rex' ? 'dinosaur model' : 'animal model'} into ${subject}. Keep exactly the same pose, size and position in the frame, the same three-quarter view, ${pose.replace(ownTeeth, grazers.includes(build) ? 'one even row of short flat teeth in each jaw' : ownTeeth)}, plain light grey background, soft even neutral studio lighting, no cast shadows, no text. ${/mouth wide open/.test(creaturePose[body]) ? `Its jaw hangs wide open and shows ${grazers.includes(build) ? 'only small flat teeth' : 'its teeth'}, its face is calm with open eyes, n` : /beak wide open/.test(creaturePose[body]) ? 'Its beak is wide open, its face is calm, n' : 'Mouth closed, n'}o long whiskers.${maned(subject, body) ? ' Its fur lies flat, and its mane is sculpted in a few big solid clumps like on a clay figure, without loose strands.' : ''}${heads > 1 ? ' Whatever the description says, draw it with exactly one head on one neck, like the model.' : ''} Game creature${withStyle(style)}. Realistic PBR materials.`;
+  },
 };
 // A skin keeps the mesh, so its picture may only differ in color and material.
 export const skinBrief = (kind, look) => {
