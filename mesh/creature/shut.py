@@ -5,6 +5,12 @@ from mathutils.bvhtree import BVHTree
 from fit import pieces
 from weights import step
 
+def long_enough(lip, L):
+    """Whether a hole can be a mouth, by its lower lip (y, z) at each place. A jaw that hangs far down is short from the side, so what counts is how long the lip is."""
+    lip = np.array(lip)
+    seen = lip[np.isfinite(lip[:, 1])]
+    return len(lip) >= 12 or len(seen) > 4 and np.hypot(*np.ptp(seen, 0)) > 0.14 * L
+
 def gap(v, f, head):
     """The air between the jaws seen from the side: for each place along the mouth (y) its lowest and highest point (z)."""
     nose = v[:, 1].min()
@@ -15,22 +21,35 @@ def gap(v, f, head):
     ys, zs = np.arange(nose, head[1] + 0.1 * L, cell), np.arange(max(front[:, 2].min(), head[2] - 1.5 * L), front[:, 2].max(), cell)
     far = np.ptp(v[:, 0]) + 1
     air = np.array([[skin.ray_cast(Vector((v[:, 0].min() - 0.5, y, z)), Vector((1, 0, 0)), 2 * far)[0] is None for z in zs] for y in ys])
-    # holes that have flesh above and below, each followed from place to place
-    holes = []
-    for i, column in enumerate(air):
+    # holes that have flesh above and below
+    runs = []
+    for column in air:
         flesh = np.flatnonzero(~column)
         inside = np.flatnonzero(column[flesh[0]:flesh[-1]]) + flesh[0] if len(flesh) else np.zeros(0, int)
-        for run in np.split(inside, np.flatnonzero(np.diff(inside) > 1) + 1):
-            if len(run) < 2:
-                continue
-            same = [h for h in holes if any(k == i - 1 and a <= run[-1] and b >= run[0] for k, a, b in h)]
-            holes = [h for h in holes if h not in same] + [sum(same, []) + [(i, run[0], run[-1])]]
+        runs.append([(run[0], run[-1]) for run in np.split(inside, np.flatnonzero(np.diff(inside) > 1) + 1) if len(run) > 1])
+    touch = lambda a, b: a[0] <= b[1] and a[1] >= b[0]
+    def followed(divided):
+        """Each hole from place to place. Divided, a new one begins where flesh parts it in two."""
+        holes = []
+        for i, column in enumerate(runs):
+            for run in column:
+                before = [r for r in (runs[i - 1] if i else []) if touch(r, run) and not (divided and sum(touch(r, other) for other in column) > 1)]
+                same = [h for h in holes if any((i - 1, *r) in h for r in before)]
+                holes = [h for h in holes if h not in same] + [sum(same, []) + [(i, *run)]]
+        return holes
     # what is far taller than it is long lies below a horn, and what has no thin jaw below it lies between the chin and the chest
     def thick(h):
         front = sorted(h)[:max(len(h) // 3, 1)]
         return np.median([a - 1 - max(np.flatnonzero(air[i, :a]), default=-1) for i, a, _ in front]) * cell
-    gaps = holes
-    holes = [h for h in holes if thick(h) < 0.28 * L and ys[min(h)[0]] < nose + 0.6 * L and max(b - a for _, a, b in h) * cell < max(0.9 * L, 1.25 * len({k for k, _, _ in h}) * cell)]
+    def mouths(gaps, furthest):
+        return [h for h in gaps if thick(h) < 0.28 * L and ys[min(h)[0]] < nose + furthest * L and max(b - a for _, a, b in h) * cell < max(0.9 * L, 1.25 * len({k for k, _, _ in h}) * cell)]
+    gaps = followed(False)
+    holes = mouths(gaps, 0.6)
+    # a chest that stands out below the chin makes one hole of the mouth and the throat, up to where the jaw parts them
+    if not any(long_enough([(ys[i], zs[min(a for k, a, _ in h if k == i)]) for i in {k for k, _, _ in h}], L) for h in holes):
+        gaps = followed(True)
+        # the throat begins further back
+        holes = mouths(gaps, 0.45)
     if not holes:
         return np.zeros((0, 3)), L
     area = lambda h: sum(b - a + 1 for _, a, b in h)
@@ -64,7 +83,7 @@ def gap(v, f, head):
 def jaws(v, f, head):
     """hinge, jaw share per vertex and the skin with the mouth shut. None if it is not open."""
     hole, L = gap(v, f, head)
-    if len(hole) < 12:
+    if not len(hole) or not long_enough(hole[:, :2], L):
         return None
     y, low, high = hole.T
     # between the teeth one sees down to the lips
@@ -93,7 +112,11 @@ def jaws(v, f, head):
     # a mane or a ruff beside it stays where it is
     snout = v[(angle < 0) & (ahead > 0.4 * long) & (ahead < long) & (below > -max(0.6, 1.2 * drop) * long)]
     # a head can be held to one side
+    if len(snout) < 40:
+        return None
     slices = [snout[abs(snout[:, 1] - y) < 0.05 * long] for y in np.linspace(*np.percentile(snout[:, 1], [5, 95]), 8)]
+    if sum(len(x) > 5 for x in slices) < 2:
+        return None
     turn = np.polyfit(*np.array([(x[:, 1].mean(), (x[:, 0].min() + x[:, 0].max()) / 2) for x in slices if len(x) > 5]).T, 1)
     wide = np.percentile(abs(snout[:, 0] - np.polyval(turn, snout[:, 1])), 98)
     # and its lower jaw can be modelled askew
@@ -117,6 +140,14 @@ def jaws(v, f, head):
         beard[i] = chin[i].max() > 0 and below[i].max() < 2 * long
     chin[beard] = np.maximum(chin[beard], step((ahead[beard] / long - 0.35) / 0.15))
     jaw *= np.where(ahead > 0.2 * long, chin, step((deep - below) / (0.5 * deep)))
+    # a chest right below the chin is not part of it: a piece of skin that lies lower than the chin as a whole
+    hanging = below > np.interp(ahead, at, low)
+    within = f[(jaw > 0)[f].all(1)]
+    part = pieces(v, within) if len(within) else np.zeros(0, int)
+    for k in set(part.tolist()):
+        i = np.unique(within[part == k])
+        if hanging[i].all():
+            jaw[i] = 0
     # a long tooth reaches over the middle, but goes with the jaw it grows on
     _, spot = np.unique(v.round(5), axis=0, return_inverse=True)
     spot = spot.ravel()
