@@ -66,11 +66,16 @@ def tri_count(obj):
     return sum(len(p.vertices) - 2 for p in obj.data.polygons)
 
 
+def pixels_of(image):
+    pixels = np.empty(len(image.pixels), np.float32)
+    image.pixels.foreach_get(pixels)
+    return pixels.reshape(-1, 4)
+
+
 def picture(path):
     image = bpy.data.images.load(str(path))
     width, height = image.size
-    pixels = np.empty(width * height * 4, np.float32)
-    image.pixels.foreach_get(pixels)
+    pixels = pixels_of(image)
     bpy.data.images.remove(image)
     return pixels.reshape(height, width, 4)[::-1]
 
@@ -111,15 +116,17 @@ if args.input.suffix == ".ply" and material_path.exists():
 # Where on the mesh model's own surface every point is, to read its color grid there. full_color.py tells
 # them from texels without a point by the distance it adds.
 grid_path = args.input.with_suffix(".grid.npz")
+grid, own_head = {}, False
 if grid_path.exists():
+    # full_color.py reads the cells. Blender only needs the seam when matching a new head.
     with np.load(grid_path) as loaded_grid:
-        grid = {key: loaded_grid[key] for key in loaded_grid.files}
-else:
-    grid = {}
-own_head = "head_coords" in grid
-if grid_path.exists():
-    places = np.array([v.co[:] for v in high.data.vertices], np.float32) + 10
-    high.data.attributes.new("Place", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", places.ravel())
+        own_head = "head_coords" in loaded_grid.files
+        if args.match:
+            grid = {key: loaded_grid[key] for key in loaded_grid.files if key.startswith("seam_")}
+    places = np.empty(len(high.data.vertices) * 3, np.float32)
+    high.data.vertices.foreach_get("co", places)
+    places += 10
+    high.data.attributes.new("Place", "FLOAT_VECTOR", "POINT").data.foreach_set("vector", places)
 # Exporters split vertices at flat-shaded edges and UV seams; decimation needs them welded.
 # Generated high-poly meshes also have large patches of inward-wound faces, which otherwise bake inverted normals.
 bm = bmesh.new()
@@ -326,8 +333,7 @@ def bake_textures(low, size):
         with showing("Place", "Vector"):
             bpy.ops.object.bake(type="EMIT")
         cycles.samples, bake.margin = samples, margin
-        pixels = np.empty(size * size * 4, np.float32)
-        tex.image.pixels.foreach_get(pixels)
+        pixels = pixels_of(tex.image)
         bpy.data.images.remove(tex.image)
         nodes.remove(tex)
         with TemporaryDirectory() as temp:
@@ -355,9 +361,7 @@ def bake_textures(low, size):
         bpy.ops.object.bake(type=bake_type, pass_filter={"COLOR"} if bake_type == "DIFFUSE" else set())
         if kind == "Normal":
             # Tangent-space normals with Z < 0.1 (blue < 0.55) are inverted backface/cross-wall ray hits; flatten them.
-            pixels = np.empty(len(image.pixels), np.float32)
-            image.pixels.foreach_get(pixels)
-            pixels = pixels.reshape(-1, 4)
+            pixels = pixels_of(image)
             bad = pixels[:, 2] < 0.55
             if bad.any():
                 pixels[bad, :3] = (0.5, 0.5, 1.0)
@@ -379,15 +383,18 @@ def bake_textures(low, size):
     if args.reference:
         recover_detail(low, base.image)
     links.new(base.outputs["Color"], bsdf.inputs["Base Color"])
-    pixels = np.array(base.image.pixels[:], np.float32).reshape(-1, 4)
-    if args.reference and "palette" in stats:
-        # The eyes of a character are often only in its picture.
-        stats["palette"] += glow.standout(pixels[:, :3], stats["palette"])
-    if args.glow and "palette" in stats:
-        stats["glow"] = {"strength": args.glow, "colors": args.glow_colors or glow.brightest(stats["palette"])}
-        pixels[:, :3] *= glow.mask(pixels[:, :3], stats["palette"], stats["glow"]["colors"])[:, None]
-        links.new(paint_map("Emissive", pixels[:, :3]).outputs["Color"], bsdf.inputs["Emission Color"])
-        bsdf.inputs["Emission Strength"].default_value = args.glow
+    if (args.reference or args.glow) and "palette" in stats:
+        rgb = pixels_of(base.image)[:, :3]
+        if args.reference:
+            # The eyes of a character are often only in its picture.
+            stats["palette"] += glow.standout(rgb, stats["palette"])
+        if args.glow:
+            stats["glow"] = {"strength": args.glow, "colors": args.glow_colors or glow.brightest(stats["palette"])}
+            # A 4K texture times every palette color takes gigabytes. Work in strips.
+            for strip in np.array_split(rgb, math.ceil(len(rgb) / 500_000)):
+                strip *= glow.mask(strip, stats["palette"], stats["glow"]["colors"])[:, None]
+            links.new(paint_map("Emissive", rgb).outputs["Color"], bsdf.inputs["Emission Color"])
+            bsdf.inputs["Emission Strength"].default_value = args.glow
     normal_map = nodes.new("ShaderNodeNormalMap")
     links.new(bake_map("Normal", "NORMAL").outputs["Color"], normal_map.inputs["Color"])
     links.new(normal_map.outputs["Normal"], bsdf.inputs["Normal"])
@@ -452,20 +459,14 @@ def packed_maps(low):
     glTF keeps the separate ones, since Blender packs them itself."""
     bsdf = low.active_material.node_tree.nodes["Principled BSDF"]
     links = low.active_material.node_tree.links
-    maps = {}
-    for channel in ("AmbientOcclusion", *channels):
-        image = bpy.data.images.get(f"T_{low.name}_{channel}")
-        if image:
-            pixels = np.empty(len(image.pixels), np.float32)
-            image.pixels.foreach_get(pixels)
-            maps[channel] = pixels[::4]
-    if "Roughness" not in maps:
+    if not channels:
         yield
         return
-    values = np.ones((len(maps["Roughness"]), 4), np.float32)
-    for column, channel in enumerate(("AmbientOcclusion", "Roughness", "Metallic")):
-        if channel in maps:
-            values[:, column] = maps[channel]
+    values = np.ones((args.texture ** 2, 4), np.float32)
+    for column, channel in enumerate(("AmbientOcclusion", *channels)):
+        image = bpy.data.images.get(f"T_{low.name}_{channel}")
+        if image:
+            values[:, column] = pixels_of(image)[:, 0]
     image = bpy.data.images.new(f"T_{low.name}_ORM", args.texture, args.texture)
     image.colorspace_settings.name = "Non-Color"
     image.pixels.foreach_set(values.ravel())
