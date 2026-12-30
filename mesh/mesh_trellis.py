@@ -219,7 +219,10 @@ def make_take(image, back, out, seed, type, lows, low_resolution, kind, build=No
     surface = remesh(raw_vertices, raw_faces_t, resolution, torch.zeros(3, device="cuda"), 1.0)
     rebuilt_faces = surface.num_faces
     vertices, faces = simplify(surface, MASTER_FACES)
-    attrs = mesh.query_attrs(on_surface(vertices, raw_vertices, raw_faces_t)).clamp(0, 1)
+    del surface
+    samples = on_surface(vertices, raw_vertices, raw_faces_t)
+    del raw_vertices, raw_faces_t
+    attrs = mesh.query_attrs(samples).clamp(0, 1)
     color = attrs[:, pipeline.pbr_attr_layout["base_color"]]
     rgba = (torch.cat([color, torch.ones_like(color[:, :1])], 1) * 255).round().byte().cpu().numpy()
     turn = np.eye(3) if TURN is None else np.array(TURN)
@@ -234,6 +237,12 @@ def make_take(image, back, out, seed, type, lows, low_resolution, kind, build=No
     # Its cells fill the unit cube the vertices lay in before the turn.
     save_grid(ply.with_suffix(".grid.npz"), mesh.coords, mesh.attrs, turn.T * size / mesh.voxel_size, (turn.T @ shift + .5) / mesh.voxel_size)
     np.save(ply.with_suffix(".material.npy"), (material * 255).round().byte().cpu().numpy())
+    # A temporary head only supplies the detailed geometry and paint for the join.
+    if lows is None:
+        return
+    # Give CuMesh room for the preview and low-poly rebuilds.
+    del mesh, samples, material
+    torch.cuda.empty_cache()
     stats = {
         "model": MODEL, "image": str(image), "back": bool(back), "seed": seed, "pipeline_type": type,
         "load_seconds": round(load_seconds, 2), "generate_seconds": round(generate_seconds, 2),
@@ -322,7 +331,7 @@ def make_head(head_of, image, kept, out, lows, low_resolution, kind, seed=None, 
         mesh, head = closest_head(kept, face, seed, kind)
         return mesh, 1, np.zeros(3)
 
-    make_take(head_image, None, out, seed, "1024_cascade", [], low_resolution, kind, build)
+    make_take(head_image, None, out, seed, "1024_cascade", None, low_resolution, kind, build)
     started = time.perf_counter()
 
     def load(stem):
