@@ -621,7 +621,7 @@ It is a Node program in the game's repository, written once per ability, not per
 | `can` | The abilities the game has, each with the moments it works at: `{ "heal": ["used"] }`. Everything else is shown as missing |
 | `ids` | What the game calls each thing: `{ "salve": "item.salve" }` |
 | `files` | The JSON files to write to the game's `data/library/`, by name |
-| `choices` | Optional: what a text can be in this game, such as `{ "loot.table": ["loot.common"] }` |
+| `choices` | Optional: what a text can be in this game, and which options of a choice it has, such as `{ "loot.table": ["loot.common"], "boost.what": ["damage"] }` |
 
 It leaves out what the game can't do, and ends with an error message when a thing makes no sense there. [This one](../test/fixtures/translate.mjs) belongs to a game that counts health in hearts.
 

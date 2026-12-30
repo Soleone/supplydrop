@@ -56,7 +56,7 @@ export function AbilityField({
   field: Field;
   path: Path;
   editing: Editing;
-  /** What the text can be in the game, when it says. */
+  /** What the text or choice can be in the game, when it says. */
   choices?: string[];
   things: Thing[];
 }) {
@@ -142,6 +142,9 @@ export function AbilityField({
               {options.map((option) => (
                 <SelectItem key={option} value={option}>
                   {option}
+                  {field.type === "choice" && choices && !choices.includes(option) && (
+                    <span className="text-muted-foreground">, not in this game yet</span>
+                  )}
                 </SelectItem>
               ))}
             </SelectGroup>

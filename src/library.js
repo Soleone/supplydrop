@@ -292,9 +292,10 @@ const written = (value, { unit }) => `${Array.isArray(value) ? value.join(', ') 
  * The abilities some thing uses and the game doesn't have yet, each with the moments and things that need it, and what
  * to tell an agent that builds it.
  */
-function toBuild(can, things, abilities, name) {
+function toBuild(can, things, abilities, name, hasAssets) {
   return [...Map.groupBy(missingIn(can, things), ({ ability }) => ability)].map(([id, uses]) => {
     const { name: called, means, fields = {} } = abilities.find(each => each.id === id) ?? { name: id, means: '' };
+    const choice = Object.keys(fields).find(field => fields[field].type === 'choice');
     const users = [...new Set(uses.map(({ thing }) => thing))];
     const used = users.flatMap(user => {
       const { name: thing, does } = things.find(each => each.id === user);
@@ -303,7 +304,8 @@ function toBuild(can, things, abilities, name) {
     });
     return { ability: id, name: called, whens: [...new Set(uses.map(({ when }) => when))], things: users, brief: [
       `Build the ability "${called}" (${id}) in ${name}.`, means, `Used by:\n${used.join('\n')}`,
-      `Make it part of the game's own rules, for any thing that has it. Then have the game's translator, named in its supplydrop.json, write what the rules read, and list ${id} under "can" with the moments it works at.`,
+      `Make it part of the game's own rules, for any thing that has it. Then have the game's translator, named in its supplydrop.json, write what the rules read, and list ${id} under "can" with the moments it works at.${choice ? ` If the game only has some options of ${choice}, name those under "choices" as "${id}.${choice}".` : ''}`,
+      hasAssets && `Things need their look in the game too: "supplydrop library build --unreal --project ${name}" makes it, with the project closed in Unreal.`,
       `Done when a test of the game shows it, and "supplydrop library missing --project ${name}" no longer lists it.`].filter(Boolean).join('\n\n') };
   });
 }
@@ -312,7 +314,7 @@ function toBuild(can, things, abilities, name) {
 export function missingAbilities(folder, game, name) {
   const { things, abilities } = readLibrary(folder);
   const own = readGame(game);
-  return toBuild(translate(game, own.map(({ thing }) => thing)).can, withOwn(things, own), abilities, name);
+  return toBuild(translate(game, own.map(({ thing }) => thing)).can, withOwn(things, own), abilities, name, Boolean(gameSettings(game).assets));
 }
 const withOwn = (things, own) => [...things.filter(({ id }) => !own.some(each => each.id === id)), ...own.map(({ thing }) => thing)];
 
@@ -329,7 +331,7 @@ export function libraryPage(folder, games) {
       page.things = own.map(({ id, extends: from, base, thing }) => ({ id, extends: from, base: { ...base, id }, thing,
         news: shared.has(from) ? differences(base, shared.get(from)) : [] }));
       const { can, ids, choices = {} } = translate(game, own.map(({ thing }) => thing));
-      Object.assign(page, { can, choices, toBuild: toBuild(can, withOwn(library.things, own), library.abilities, name) });
+      Object.assign(page, { can, choices, toBuild: toBuild(can, withOwn(library.things, own), library.abilities, name, Object.keys(assets).length > 0) });
       for (const entry of page.things) {
         const photo = photoOf(game, ids[entry.id]);
         if (existsSync(photo)) entry.photo = { id: ids[entry.id], taken: Math.round(statSync(photo).mtimeMs) };
