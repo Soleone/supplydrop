@@ -15,6 +15,19 @@ Suckers, barbs and smooth skin work with every body. Coral, Reef and Abyss chang
 
 Every body has Idle, Reach, Lash, Grasp and Pulse. Free swimmers add Swim and Recoil. Floor and ceiling arms add Sweep, Emerge and Retract. The tail adds Wag and Sweep. Emerge and Retract are one-shots. The other clips return to their first pose. Pulse sends a swelling and twist down each arm. Reach is slower than Lash and shows the bend more clearly.
 
+## Replace a body part or add extra arms
+
+Open **Add tentacles** under Tentacles to try the built-in bodies or open a self-contained GLB. For a generated creature or character, open its model page and choose **Add tentacles**. A creature brings its own clips. On a generated character, choose a compatible animation first and return to the model tab. The editor uses the same fitted, in-place motion as the preview.
+
+- **Horse** → **Tail** replaces the hanging tail. Try **Run** and turn the new tail to one side. Click along the back to add more arms. For a horse with a scorpion tail, first generate the horse with that tail in the creature builder. Open the result and click the back, leaving the stinger intact.
+- On **Werewolf**, choose **Left arm** and **Tongue**. Watch the replacement swing with the shoulder while a long tongue unrolls. Pause and scrub to inspect the jaw. Choose a numbered arm and use **Restore** to bring the original part back.
+- **Scorpion** → **Left claw** replaces the limb up to its attachment to the body. The opposite claw keeps its motion.
+- For a cluster of strands, click the skin, choose **Burst** and reduce thickness to about 30%. Click more spots. Each new arm copies the selected settings and starts at a different phase. **Curl** stays extended. Length is relative to the longest side of the body at rest. Turn rotates the bend around the base.
+
+Up to eight arms share the take. A surface attachment follows the three vertices under the click as the skin bends. A replacement follows a recognized joint. The editor folds the original chain down at that joint so the surrounding skin still covers the opening. For a jaw without a tongue bone, it estimates the mouth from the lower jaw's skin weights, hides a separate tongue material when available and drives the jaw during extension. Fused tongue geometry stays inside the mouth. Unrecognized rigs still allow surface placement. Check for intersections, especially at the shoulder, lips and ground.
+
+**Download GLB** bakes one take at about 24 fps with a separate skin and 25 joints per tentacle. Short body clips repeat to give the arms time to move. This saves the preview geometry and motion. It does not weld the meshes, create a shared gameplay skeleton, add collision, or modify the source asset or pack. Reopening the GLB plays the baked motion. The individual edit controls are temporary and reset when you close the editor or change bodies.
+
 ## Target room
 
 Choose **Target room** next to the creature preview. The room has its own barbed arm, a 2 m bind length and a moving target. It runs locally in the browser. The six pack recipes and their stretch settings are independent of this experiment.

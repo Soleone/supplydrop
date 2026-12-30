@@ -22,6 +22,7 @@ import {
   setClipCategory,
 } from "@/api";
 import { AssetAbout, AssetActions, type AssetHandlers } from "@/AssetAbout";
+import { TendrilDialog } from "@/TendrilDialog";
 import { AuditionPanel } from "@/AuditionPanel";
 import { BrowsePreviewLayer } from "@/BrowsePreview";
 import { CardSizeSlider, useCardSize } from "@/CardSize";
@@ -133,6 +134,8 @@ export function CharacterPage({
   const moves = useMemo(() => movesOf(fits), [fits]);
   const find = useMemo(() => clipIndex(moves), [moves]);
 
+  const [adding, setAdding] = useState(false);
+  const body = asset.media.find((entry) => entry.role === "model");
   // A generated creature brings its own animations. They come with it into a game, so it needs no set.
   const bringsOwn = generatedMesh(asset)?.clips !== undefined;
   const hasSet = !SHOWCASE && !bringsOwn;
@@ -397,7 +400,7 @@ export function CharacterPage({
   };
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const at = event.target as HTMLElement;
-    if (covered || together || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (covered || together || adding || event.ctrlKey || event.metaKey || event.altKey) return;
     if (at.closest("input, textarea, [contenteditable], [role=dialog], [role=listbox]")) return;
     const steps: Record<string, [1 | -1, boolean]> = {
       ArrowLeft: [-1, false],
@@ -485,7 +488,7 @@ export function CharacterPage({
                     playing={stagePlaying}
                     neighbours={neighbours}
                     playback={playback}
-                    covered={covered || together}
+                    covered={covered || together || adding}
                   />
                 </Suspense>
               </ViewerErrorBoundary>
@@ -538,6 +541,17 @@ export function CharacterPage({
         </section>
         {side === "model" ? (
           <aside className="flex min-w-0 flex-col gap-5 p-4 text-sm md:w-96 md:shrink-0 md:overflow-y-auto md:border-l md:[scrollbar-width:thin]">
+            {!SHOWCASE && body && generatedMesh(asset) && (
+              <TendrilDialog
+                model={body.file}
+                motion={
+                  !bringsOwn && ready && playing
+                    ? playing.version.clip.media.find((entry) => entry.role === "animation")?.file
+                    : undefined
+                }
+                onOpenChange={setAdding}
+              />
+            )}
             {moves.length > 0 && (
               <section className="flex flex-col gap-2">
                 <h2 className="font-medium">

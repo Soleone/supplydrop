@@ -238,7 +238,7 @@ function tint(scene: Object3D, marks: Mark[]) {
   return () => undo.forEach((restore) => restore());
 }
 
-function release(scene: Object3D) {
+export function release(scene: Object3D) {
   scene.traverse((object) => {
     (object as SkinnedMesh).skeleton?.dispose();
     const mesh = object as Mesh;

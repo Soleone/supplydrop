@@ -146,14 +146,24 @@ function edge(g: BufferGeometry, attack: "Spike" | "Flare" | "Axe" | "Barbs") {
   g.morphTargetsRelative = true;
 }
 
-function skin(mode: Trial["mode"], attack?: Attack) {
+function skin(mode: Trial["mode"] | "Mounted", attack?: Attack, hooks = true) {
   const aimed = mode === "Strike" || mode === "Track";
   const vertices = [],
     colors = [],
-    indices = [],
-    weights = [],
+    indices: number[] = [],
+    weights: number[] = [],
     faces = [];
   const sides = 24;
+  // A short appendage needs fewer joints than a room-length chase. Keep the
+  // surface detail and blend intermediate rings between neighbouring bones.
+  const stride = mode === "Mounted" ? 6 : 1;
+  const count = (joints - 1) / stride + 1;
+  function bindRing(ring: number) {
+    const at = ring / stride;
+    const low = Math.floor(at);
+    indices.push(low, at === low ? 0 : low + 1, 0, 0);
+    weights.push(1 - (at - low), at - low, 0, 0);
+  }
   const ink = new Color(0x16091e),
     flesh = new Color(0xc42644),
     gold = new Color(0xffac57);
@@ -163,7 +173,12 @@ function skin(mode: Trial["mode"], attack?: Attack) {
       const a = (2 * Math.PI * j) / sides;
       const ridge = 0.5 + 0.5 * Math.cos(a * 6 + u * 18);
       const ribs = 0.5 + 0.5 * Math.cos(2.1 * i + 1.7 * Math.cos(a * 2));
-      const taper = aimed || attack ? 1 - 0.45 * MathUtils.smoothstep(u, 0.55, 1) : 1;
+      const taper =
+        mode === "Mounted"
+          ? 1 - 0.8 * u
+          : aimed || attack
+            ? 1 - 0.45 * MathUtils.smoothstep(u, 0.55, 1)
+            : 1;
       const r = taper * thickness(u) * (0.93 + 0.055 * ridge + 0.015 * ribs);
       vertices.push(r * Math.cos(a), u * restLength, r * Math.sin(a));
       const color = ink.clone().lerp(flesh, 0.03 + 0.63 * ridge ** 2 + 0.34 * ribs ** 2);
@@ -171,8 +186,7 @@ function skin(mode: Trial["mode"], attack?: Attack) {
         color.lerp(gold, 0.85);
 
       colors.push(color.r, color.g, color.b);
-      indices.push(i, 0, 0, 0);
-      weights.push(1, 0, 0, 0);
+      bindRing(i);
       const start = i * sides,
         v = start + j,
         w = start + ((j + 1) % sides);
@@ -184,7 +198,7 @@ function skin(mode: Trial["mode"], attack?: Attack) {
     }
   }
   // Swept hooks grow in opposing rows at the root, clear of the gripping surface.
-  for (let i = 5; i < 30; i += 4) {
+  for (let i = 5; hooks && i < 30; i += 4) {
     const u = i / (joints - 1),
       r = thickness(u);
     for (const side of [0, Math.PI]) {
@@ -206,8 +220,7 @@ function skin(mode: Trial["mode"], attack?: Attack) {
           );
           const color = ink.clone().lerp(gold, s ** 2);
           colors.push(color.r, color.g, color.b);
-          indices.push(i, 0, 0, 0);
-          weights.push(1, 0, 0, 0);
+          bindRing(i);
           if (band) {
             const v = start + j,
               w = start + ((j + 1) % 8);
@@ -237,10 +250,10 @@ function skin(mode: Trial["mode"], attack?: Attack) {
   mesh.castShadow = true;
   mesh.frustumCulled = false;
   const bones: Bone[] = [];
-  for (let i = 0; i < joints; i++) {
+  for (let i = 0; i < count; i++) {
     const bone = new Bone();
     bone.name = (attack ? attack + "_" : "Arm_0_") + i;
-    if (i) bone.position.y = restLength / (joints - 1);
+    if (i) bone.position.y = restLength / (count - 1);
     (bones[i - 1] ?? mesh).add(bone);
     bones.push(bone);
   }
@@ -281,11 +294,7 @@ function payload({ shape, radius: r }: Trial) {
 
 export function makeArm(mode: Trial["mode"], attack?: Attack) {
   const arm = skin(mode, attack);
-  const bones = arm.skeleton.bones;
-  const tangent = new Vector3(),
-    prior = new Vector3(),
-    rotation = new Quaternion(),
-    inverse = new Quaternion();
+  const bend = bendArm(arm);
   function pose(
     path: Vector3[],
     frame: number,
@@ -315,16 +324,30 @@ export function makeArm(mode: Trial["mode"], attack?: Attack) {
     bend(centers, !attack && weights ? path[frame] : undefined);
     return length;
   }
-  function bend(centers: Vector3[], aim?: Vector3, roll = 0) {
+  return { arm, pose, bend };
+}
+
+export function mountedArm(tongue: boolean) {
+  const arm = skin("Mounted", undefined, !tongue);
+  return { arm, bend: bendArm(arm) };
+}
+
+function bendArm(arm: SkinnedMesh) {
+  const bones = arm.skeleton.bones;
+  const tangent = new Vector3(),
+    prior = new Vector3(),
+    rotation = new Quaternion(),
+    inverse = new Quaternion();
+  return function bend(centers: Vector3[], aim?: Vector3, roll = 0) {
     prior.copy(up);
     rotation.identity();
-    for (let i = 0; i < joints; i++) {
+    for (let i = 0; i < bones.length; i++) {
       // Transport the cross-section along the curve. A straight segment has
       // no curvature normal, so deriving a frame from curvature would flip it.
       tangent
-        .subVectors(centers[Math.min(i + 1, joints - 1)], centers[Math.max(i - 1, 0)])
+        .subVectors(centers[Math.min(i + 1, bones.length - 1)], centers[Math.max(i - 1, 0)])
         .normalize();
-      if (aim && i === joints - 1) tangent.subVectors(aim, centers[i]).normalize();
+      if (aim && i === bones.length - 1) tangent.subVectors(aim, centers[i]).normalize();
       inverse.copy(rotation).invert();
       const bone = bones[i];
       if (i) bone.position.subVectors(centers[i], centers[i - 1]).applyQuaternion(inverse);
@@ -334,8 +357,7 @@ export function makeArm(mode: Trial["mode"], attack?: Attack) {
       bone.quaternion.multiplyQuaternions(inverse, rotation);
       prior.copy(tangent);
     }
-  }
-  return { arm, pose, bend };
+  };
 }
 
 export function makeRig(trial: Trial) {

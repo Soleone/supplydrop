@@ -16,6 +16,7 @@ import { Slider } from "@/components/ui/slider";
 import { FilterSelect } from "@/FilterSelect";
 import { JobProgress } from "@/JobProgress";
 import { PackField, usePackTarget } from "@/PackTarget";
+import { TendrilDialog } from "@/TendrilDialog";
 import { Segments } from "@/Segments";
 
 const SnareExample = lazy(() =>
@@ -191,6 +192,7 @@ export function TentacleJobs({
   onOpen: (asset: Asset) => void;
 }) {
   const [error, setError] = useState("");
+  const [adding, setAdding] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
   const [snareOpen, setSnareOpen] = useState(false);
   const jobs = state.jobs.filter((job) => job.action === "tentacles");
@@ -223,7 +225,8 @@ export function TentacleJobs({
         <h3 className="font-medium">
           {form.label} · {model ? "Latest result" : "Example"}
         </h3>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <TendrilDialog onOpenChange={setAdding} />
           <Dialog open={snareOpen} onOpenChange={setSnareOpen}>
             <DialogTrigger render={<Button variant="outline" />}>Live snare</DialogTrigger>
             <AnchoredDialogContent className="sm:max-w-5xl">
@@ -249,7 +252,7 @@ export function TentacleJobs({
           {error}
         </p>
       )}
-      {visible && !roomOpen && !snareOpen && !model && (
+      {visible && !adding && !roomOpen && !snareOpen && !model && (
         <>
           <BuildPreview build={form.value} />
           <p className="text-sm text-muted-foreground">
@@ -258,7 +261,7 @@ export function TentacleJobs({
           </p>
         </>
       )}
-      {visible && !roomOpen && !snareOpen && preview && model && (
+      {visible && !adding && !roomOpen && !snareOpen && preview && model && (
         <div className="aspect-video overflow-hidden rounded-xl bg-muted">
           <Suspense>
             <TakeView
