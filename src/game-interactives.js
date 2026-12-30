@@ -94,7 +94,7 @@ export async function applyInteractives(plan, options) {
 }
 
 // In the editor that has the project open, or in one that starts for this and closes again.
-async function runPython(project, script, { signal }) {
+export async function runPython(project, script, { signal }) {
   const open = await projectEditor(project);
   if (open?.python) return open.python(script, 30 * 60_000);
   if (open) throw new Error(`Close ${basename(project)} in Unreal and try again. ${open.warning}`);

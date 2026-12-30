@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { planAssets } from '../src/library-assets.js';
 import { acceptThings, buildLibrary, diffLibrary, merge, readGame, readLibrary } from '../src/library.js';
 
 const all = ['item.salve', 'npc.guard', 'trap.pendulum', 'trap.wall-dart', 'weapon.sword'];
@@ -82,10 +83,11 @@ test('a library change reaches a game only once accepted, and keeps the game\'s 
   assert.deepEqual([readGame(game)[0].thing.rules.heals, readGame(game)[0].thing.name], [60, 'Balm']);
 });
 
-test('one library thing can become two in a game', t => {
+test('one library thing can become two in a game, also when its changes were written first', t => {
   const { library, game, read, write } = setup(t);
-  acceptThings(library, game, ['item.salve']);
   write('Game/library/item.strong-salve.json', { extends: 'item.salve', name: 'Strong salve', rules: { heals: 80 } });
+  write('Game/library/item.salve.json', { extends: 'item.salve' });
+  acceptThings(library, game, ['item.salve']);
   buildLibrary(game);
   assert.equal(read('data/library/kinds/item.strong-salve.json').items['item.strong-salve'].heals, 80);
   assert.equal(diffLibrary(library, game).length, 1);
@@ -129,4 +131,31 @@ test('the command works on a project file', async t => {
   assert.deepEqual(await run('diff', ...project), { things: [{ id: 'item.salve', changes: [] }] });
   assert.deepEqual((await run('list', ...project)).things, [{ id: 'item.salve', extends: 'item.salve', name: 'Salve', changes: {} }]);
   await assert.rejects(run('build'), /needs --project/);
+});
+
+test('a game\'s data assets take the library\'s values, and its own assets go first', t => {
+  const { library, game, write } = setup(t);
+  acceptThings(library, game, all);
+  write('Game/supplydrop.json', { packsFolder: '/Game/Packs', library: {
+    item: { class: '/Script/Game.ItemLook', id: 'ItemId', write: { 'look.mesh': 'Mesh', 'look.scale': 'Scale', 'sounds.use': 'UseSound' } },
+    npc: { class: '/Script/Game.NpcTuning', id: 'NpcId', read: { speed: 'PatrolSpeed' } } } });
+  const project = join(game, 'Game.uproject');
+  assert.deepEqual(planAssets(project).missing.map(({ path }) => path.split('/').at(-1)), ['SM_Pot_B_Complete.SM_Pot_B_Complete', 'someone-gulps-a-drink-from_2436159741.wav']);
+  write('Game/Content/Packs/MedievalDungeon/Meshes/Props/SM_Pot_B_Complete.uasset', {});
+  write('Game/library/item.salve.json', { extends: 'item.salve', look: { scale: 2 }, unreal: { UseSound: '/Game/Audio/S_Gulp' } });
+  const { kinds: [item, npc], missing } = planAssets(project);
+  assert.deepEqual(missing, []);
+  assert.deepEqual(item.things, { 'item.salve': { Mesh: '/Game/Packs/MedievalDungeon/Meshes/Props/SM_Pot_B_Complete', Scale: 2, UseSound: '/Game/Audio/S_Gulp' } });
+  assert.deepEqual(npc.things, {});
+});
+
+test('the catalog shows what the game\'s assets last said', t => {
+  const { library, game, read, write } = setup(t);
+  acceptThings(library, game, ['npc.guard', 'item.salve']);
+  write('Game/library/unreal.json', { 'npc.guard': { speed: 1.4 }, 'item.salve': { size: [0.3, 0.3, 0.28] } });
+  write('Game/data/library/photos/item.salve.png', {});
+  buildLibrary(game);
+  const things = Object.fromEntries(read('data/library/catalog.json').things.map(thing => [thing.id, thing]));
+  assert.equal(things['npc.guard'].speed, 1.4);
+  assert.deepEqual([things['item.salve'].size, things['item.salve'].photo], [[0.3, 0.3, 0.28], 'photos/item.salve.png']);
 });

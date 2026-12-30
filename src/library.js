@@ -14,14 +14,14 @@ const isObject = value => Boolean(value) && typeof value === 'object' && !Array.
 const isPositive = value => typeof value === 'number' && value > 0;
 const byId = (a, b) => a.id < b.id ? -1 : 1;
 
-const readJson = file => {
+export const readJson = file => {
   try { return JSON.parse(readFileSync(file, 'utf8')); }
   catch (error) { throw new Error(`Could not read ${file}: ${error.message}`); }
 };
 const text = value => `${JSON.stringify(value, null, 2)}\n`;
 
 // A game or Blockout may read at any time, so a file is replaced whole, and only when it changed.
-function write(file, content) {
+export function write(file, content) {
   if (existsSync(file) && readFileSync(file, 'utf8') === content) return;
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(`${file}.part`, content);
@@ -74,6 +74,11 @@ function checkThing(thing, where) {
     const wrong = Object.keys(fields).find(field => !fields[field](thing.trap[field]));
     if (wrong) fail(`trap ${wrong} ${wrong === 'plate' ? 'must be a place, [x, y, z]' : 'must be a number above 0'}`);
   }
+  if (thing.unreal) {
+    if (!isObject(thing.unreal)) fail('unreal must be an object');
+    const wrong = Object.keys(thing.unreal).find(name => !/^\/Game\/[\w/]+$/.test(thing.unreal[name]));
+    if (wrong) fail(`unreal ${wrong} must be an asset under /Game, such as /Game/Audio/S_Gulp`);
+  }
   return thing;
 }
 
@@ -109,15 +114,21 @@ export function readLibrary(folder) {
 
 const basePath = (game, id) => join(game, 'library', 'base', `${id}.json`);
 
-/** The things a game uses: what it accepted, what it changes, and both merged. game is the project's folder. */
-export function readGame(game) {
+function readChanges(game) {
   return globSync('*.*.json', { cwd: join(game, 'library') }).map(name => {
     const file = join(game, 'library', name);
     const id = name.slice(0, -'.json'.length);
     const { extends: from, ...changes } = readJson(file);
     if (typeof from !== 'string' || kindOf(from) !== kindOf(id)) throw new Error(`${file} must say which library ${kindOf(id)} it extends`);
-    if (!existsSync(basePath(game, from))) throw new Error(`${file} extends ${from}, which this game has not accepted`);
     if (changes.id) throw new Error(`${file}: the id is the file's name`);
+    return { id, extends: from, changes, file };
+  });
+}
+
+/** The things a game uses: what it accepted, what it changes, and both merged. game is the project's folder. */
+export function readGame(game) {
+  return readChanges(game).map(({ id, extends: from, changes, file }) => {
+    if (!existsSync(basePath(game, from))) throw new Error(`${file} extends ${from}, which this game has not accepted`);
     const base = readJson(basePath(game, from));
     return { id, extends: from, base, changes, thing: checkThing({ ...merge(base, changes), id }, file) };
   }).sort(byId);
@@ -135,7 +146,7 @@ export function acceptThings(folder, game, ids) {
   const library = new Map(readLibrary(folder).map(thing => [thing.id, thing]));
   const unknown = ids.find(id => !library.has(id));
   if (unknown) throw new Error(`No ${unknown} in ${folder}`);
-  const used = new Set(readGame(game).map(({ extends: from }) => from));
+  const used = new Set(readChanges(game).map(({ extends: from }) => from));
   for (const id of ids) {
     write(basePath(game, id), text(library.get(id)));
     if (!used.has(id)) write(join(game, 'library', `${id}.json`), text({ extends: id }));
@@ -175,7 +186,11 @@ function outputs(game) {
   // The game's own kinds are for placing in Blockout too.
   const own = [...Object.values(sections), 'breakables'].flatMap(section => Object.entries(world[section] ?? {}))
     .map(([id, rules]) => catalogEntry(id, names[id] ?? id, { rules }));
-  files['catalog.json'] = { things: [...things.map(({ id, thing }) => catalogEntry(id, thing.name, thing)), ...own].sort(byId) };
+  // What the game's assets say, as library build --unreal last read it.
+  const read = optional('library', 'unreal.json');
+  const photo = id => existsSync(join(game, 'data', 'library', 'photos', `${id}.png`)) && { photo: `photos/${id}.png` };
+  files['catalog.json'] = { things: [...things.map(({ id, thing }) => catalogEntry(id, thing.name, thing)), ...own].sort(byId)
+    .map(entry => ({ ...entry, ...read[entry.id], ...photo(entry.id) })) };
   return files;
 }
 

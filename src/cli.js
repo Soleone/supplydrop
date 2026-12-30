@@ -14,6 +14,7 @@ import { loadEmbedder } from './embeddings.js';
 import { addFolder, folders, removeFolder } from './folders.js';
 import { customPacks } from './custom-packs.js';
 import { collection } from './collection.js';
+import { buildAssets, planAssets } from './library-assets.js';
 import { acceptThings, buildLibrary, diffLibrary, readGame, readLibrary } from './library.js';
 import { draftCommand, motionCommand } from './draft-cli.js';
 import { addProject, applyFetch, fabWorker, fetchChoices, findProject, parseMaxTextureSize, planFetch, planPackDownload, projectFile, projects, removeProject, setInProject } from './fetch.js';
@@ -82,7 +83,7 @@ const help = `Usage:
                       [--apply [--stage-worker path --scratch dir --cache dir]] [--db path | --server port]
   supplydrop fetch --status [--server port]
   supplydrop config
-  supplydrop library [list | diff | accept <id> ... | build [--check]] [--project (name | path/Game.uproject)]
+  supplydrop library [list | diff | accept <id> ... | build [--check | --unreal]] [--project (name | path/Game.uproject)]
   supplydrop unreal-exporter
   supplydrop import [--redo step ... [--pack listingId]] [--no-stage | --stage-worker path --scratch dir --cache dir]
                        [--vision codex:gpt-6-luna:medium ...] [--min-free-gib 10] [--editors 1] [--no-wait] [--retry-vision] [--db path]
@@ -143,7 +144,8 @@ Picks --add adds assets to a list (made on first use) and prints a link that ope
 Library works on the items, weapons, NPCs and traps your games share, kept in the folder set as "library" in the settings file.
 List shows them, or with --project the ones that game uses. Accept copies things into the game's library/ as they are now, diff
 shows what changed in the library since, and build merges the accepted copies with the game's changes into its data/library/.
-Build --check writes nothing and fails when those files are out of date. Diff, accept and build need --project.
+Build --unreal also updates the game's data assets through Unreal, as its supplydrop.json says under "library", fetching
+missing meshes and sounds first, and reads sizes, speeds and photos for Blockout. Build --check writes nothing and fails when those files are out of date. Diff, accept and build need --project.
 Config prints the settings file, which can hold db, port, stageWorker, scratch, cache, unrealExe, audioModels, generatedSounds, generatePython, meshModels and library
 (absolute paths), so commands need no flags for them; flags and SUPPLYDROP_DB win over it.
 Import does every step still missing: it reads the Fab library (a short editor window), brings in the listed folders, queues packs it hasn't seen
@@ -308,29 +310,36 @@ async function picksOnServer(port, list, { add, pack }) {
   return list ? { list, added, url, results } : { lists };
 }
 
-// The folder of a project, by its .uproject file or its name in the project list.
-async function gameFolder(name, config) {
-  if (name.endsWith('.uproject')) return dirname(resolve(nativePath(name)));
+// A project's .uproject file, given that file or its name in the project list.
+async function gameProject(name, config) {
+  if (name.endsWith('.uproject')) return resolve(nativePath(name));
   const port = config.port ?? 4317;
   if (await fetchServerAvailable(port)) {
     const listed = (await serverJson(port, 'projects')).projects.find(project => project.name === name);
     if (!listed) throw new Error(`Unknown project ${name}`);
-    return dirname(nativePath(listed.file));
+    return nativePath(listed.file);
   }
   const db = openCatalog(resolve(config.db ?? defaultDb()));
-  try { return dirname(findProject(db, name).file); }
+  try { return findProject(db, name).file; }
   finally { db.close(); }
 }
 
 async function libraryCommand(args) {
   const { values, positionals: [action = 'list', ...ids] } = parseArgs({ args, allowPositionals: true,
-    options: { project: { type: 'string' }, check: { type: 'boolean' } } });
-  if (!['list', 'diff', 'accept', 'build'].includes(action) || (action === 'accept') !== ids.length > 0 || (values.check && action !== 'build')) {
+    options: { project: { type: 'string' }, check: { type: 'boolean' }, unreal: { type: 'boolean' } } });
+  if (!['list', 'diff', 'accept', 'build'].includes(action) || (action === 'accept') !== ids.length > 0 || ((values.check || values.unreal) && action !== 'build') || (values.check && values.unreal)) {
     throw new Error('Invalid arguments for library. See --help.');
   }
   if (action !== 'list' && !values.project) throw new Error(`library ${action} needs --project`);
   const config = readConfig(configFile());
-  const game = values.project && await gameFolder(values.project, config);
+  const project = values.project && await gameProject(values.project, config);
+  const game = project && dirname(project);
+  if (values.unreal) {
+    for (const [pack, assets] of Map.groupBy(planAssets(project).missing, asset => asset.pack)) {
+      await fetchOnServer(config.port ?? 4317, { project: values.project, pack, path: assets.map(({ path }) => path) }, true);
+    }
+    return buildAssets(project);
+  }
   if (action === 'build') return { files: buildLibrary(game, values) };
   if (action === 'list' && game) return { things: readGame(game).map(({ id, extends: from, changes, thing }) => ({ id, extends: from, name: thing.name, changes })) };
   if (!config.library) throw new Error(`Set "library" in ${configFile()} to the folder that holds your things`);
