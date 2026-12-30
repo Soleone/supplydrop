@@ -7,6 +7,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mesh'))
 from creature import likeness
+import tones
 
 
 def head(eyes=(.1, .1, .1), cheeks=(.8, .6, .5)):
@@ -21,6 +22,19 @@ def head(eyes=(.1, .1, .1), cheeks=(.8, .6, .5)):
         colors[(np.hypot(points[:, 0] - side, points[:, 2] - .1) < .035) & (points[:, 1] < 0)] = eyes
     return torch.tensor(points, dtype=torch.float32), torch.tensor(colors, dtype=torch.float32)
 
+
+# A flat, single-color bracket still has a right side, both for edits and matching paint.
+x, z = torch.meshgrid(torch.linspace(-.4, .4, 120), torch.linspace(-.5, .5, 150), indexing='ij')
+keep = (x < -.18) | (z < -.28)
+points = torch.stack([x[keep], torch.zeros_like(x[keep]), z[keep]], 1)
+plain = torch.full_like(points, .5)
+picture = likeness.seen(points, plain, (0., 0., .2), 96)[0]
+found = likeness.find_view(points, plain, picture, 180)
+shown = likeness.seen(points, plain, found, 96)[1]
+assert (shown == (picture[:, :, 0] > 0)).float().mean() > .99, found
+cells, _ = tones.seen_from(points.numpy(), 0, 0)
+colors, covered = tones.average(cells, plain.numpy())
+assert tones.lined_up(points.numpy(), plain.numpy(), colors, covered)[0] > .99
 
 turned = (.4, .2, .3)
 picture = likeness.seen(*head(), turned, 1024)[0]

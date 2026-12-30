@@ -56,7 +56,9 @@ def find_view(points, colors, picture, around=50):
     def match(view):
         shown, has = seen(points, colors, view, size)
         both = has & covered
-        alike = torch.corrcoef(torch.stack([shown.mean(2)[both], light[both]]))[0, 1]
+        # A plain surface has no contrast to correlate. Its outline can still choose the right side.
+        a, b = shown.mean(2)[both], light[both]
+        alike = F.cosine_similarity(a - a.mean(), b - b.mean(), dim=0, eps=1e-4)
         return float(both.sum() / (has | covered).sum() + .5 * alike)
 
     best = max(((yaw, pitch, near) for yaw in np.radians(range(-around, around + 1, 10)) for pitch in (-.2, 0, .2, .4, .6)

@@ -61,7 +61,8 @@ def lined_up(points, lab, colors, covered):
         both = has & covered
         overlap = both.sum() / (has | covered).sum()
         # Many things have the same outline from several sides. Light and dark tell them apart.
-        alike = np.corrcoef(ours[both, 0], colors[both, 0])[0, 1] if both.sum() > 50 else 0
+        a, b = ours[both, 0], colors[both, 0]
+        alike = np.corrcoef(a, b)[0, 1] if len(a) > 50 and min(np.ptp(a), np.ptp(b)) > 1e-6 else 0
         return overlap + .3 * alike, overlap, ours, both
     views = [(yaw, pitch) for pitch in (0, .2, .4, .65) for yaw in np.radians(range(-75, 76, 15))]
     best = max(views, key=lambda view: look(*view)[0])
