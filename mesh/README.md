@@ -19,7 +19,8 @@ The Generate page and `supplydrop draft` turn a description into a game-ready me
    `fingers` counts them. Their weights are smoothed less than the rest, or they could not close. On other hands `mitten.py` lets all fingers but the thumb close
    as one. A hand whose fingers point every which way stays stiff.
 
-A skin runs the same steps with `--skin-of <master>`: FLUX.2 klein paints over the retained picture, the retained cutout lends its outline, and TRELLIS.2's texture stage paints the retained surface. Its shape encoder reads that surface in, so the mesh itself never changes.
+A skin runs the same steps with `--skin-of <master>`: FLUX.2 klein paints over the retained picture, the retained cutout lends its outline, and TRELLIS.2's texture stage paints the retained surface. Its shape encoder reads that surface in, so the mesh itself never changes. `mesh --paint-of <stem>` does the same for a mesh that isn't finished yet, with the picture it was built from: another seed
+paints it more evenly when the first one came out patchy. A head built from a close-up keeps its own paint.
 
 Each step is a command of `make.py` (`images`, `cutout`, `mesh` and `finish`) and runs in its own Python environment in WSL.
 The app keeps `make.py serve` running, which keeps the last model loaded, of any kind; TRELLIS waits in system memory between

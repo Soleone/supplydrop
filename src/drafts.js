@@ -303,7 +303,7 @@ export function draftStore(root) {
       await run(['cutout', drawn, join(dir, 'cutout', `${id}-back.png`)]);
       return [{ ...take, back: `cutout/${id}-back.png` }];
     },
-    async mesh(draft, dir, { run, through, touch, head }) {
+    async mesh(draft, dir, { run, through, touch, head, paint }) {
       if (touch) {
         const { warnings, seconds, touched = [], headChoices, headOf, head: _, ...before } = picked(draft, 'mesh');
         const id = randomUUID();
@@ -323,12 +323,20 @@ export function draftStore(root) {
           '--triangles', triangles, '--build', draft.settings.build ?? 'character', '--head-of', join(dir, 'mesh', body), '--head', head, ...scaleArgs]);
         return [{ id, from: before.from, model: before.model, quality: before.quality, seed: before.seed, ...growth(before), scene: `mesh/${id}.glb`, headOf: body, head, openEdges, ...warned(openEdges) }];
       }
+      if (paint) {
+        const { seconds, review, headOf, ...before } = picked(draft, 'mesh');
+        const [id, body, started] = [randomUUID(), headOf ?? before.id, Date.now()];
+        const painted = draft.takes.mesh.filter(take => take.painted).length + 1;
+        await run(['mesh', draft.kind, join(dir, cutout.picture), join(dir, 'mesh', id), '--seed', painted, '--triangles', triangles, '--paint-of', join(dir, 'mesh', body),
+          ...(before.head === undefined ? [] : ['--build', closeUp, '--head', before.head, ...scaleArgs])]);
+        return [{ ...before, ...(headOf && { headChoices }), id, before: before.id, painted, scene: `mesh/${id}.glb`, seconds: (Date.now() - started) / 1000 }];
+      }
       const { place, was } = picked(draft, 'image');
       const before = place && draft.takes.mesh.find(({ id }) => id === place.mesh);
       // Only a place of an earlier mesh changes, so the new one is made like that one.
       const meshModel = before?.model ?? draft.settings.meshModel;
       const quality = draft.skinOf ? undefined : before?.quality ?? draft.settings.quality;
-      const same = draft.takes.mesh.filter(take => !take.touched && take.from === cutout.id && take.model === meshModel && take.quality === quality);
+      const same = draft.takes.mesh.filter(take => !take.touched && !take.painted && take.from === cutout.id && take.model === meshModel && take.quality === quality);
       const built = [];
       for (;;) {
         const number = same.length + built.length;

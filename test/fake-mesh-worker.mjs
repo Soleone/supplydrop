@@ -1,6 +1,6 @@
 // Stands in for mesh/make.py serve: same commands, steps and JSON lines, tiny files instead of models.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Document, NodeIO } from '@gltf-transform/core';
@@ -79,6 +79,8 @@ async function execute([step, kind, out, ...rest]) {
       process.env.FAKE_OPEN_EDGES = later.join();
       openEdges[stem] = Number(next);
     }
+    const painted = rest[rest.indexOf('--paint-of') + 1];
+    if (rest.includes('--paint-of') && existsSync(`${painted}-heads`)) cpSync(`${painted}-heads`, `${stem}-heads`, { recursive: true });
     const change = rest.indexOf('--change-of');
     if (change > 0) { readFileSync(`${rest[change + 1]}.glb`); readFileSync(rest[rest.indexOf('--was') + 1]); }
     if (rest.includes('--view')) { readFileSync(rest[rest.indexOf('--side') + 1]); JSON.parse(rest[rest.indexOf('--view') + 1]); }

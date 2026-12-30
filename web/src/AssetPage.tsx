@@ -36,6 +36,7 @@ import {
   saveDraft,
   stopMesh,
   swapHead,
+  paintMesh,
   touchMesh,
   takeUrl,
   giveCutout,
@@ -576,6 +577,21 @@ export function AssetPage({
                 onOpen={onOpen}
                 onCreated={(skin) => void refresh().then(() => onOther(skin.id))}
               />
+            )}
+            {!llm && !draft.skinOf && (step === "mesh" || step === "finish") && draft.pick.mesh && (
+              <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
+                <Button
+                  variant="outline"
+                  disabled={locked}
+                  onClick={() => void act(() => paintMesh(draft.id).then(() => setChosen(null)))}
+                >
+                  Paint it again
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Gives the same shape new colors, when they came out patchy. The result is another
+                  take on the Mesh step, so this one stays.
+                </p>
+              </div>
             )}
             {step === "finish" && draft.pick.mesh && (
               <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
@@ -1522,6 +1538,7 @@ function takeLabels(takes: DraftTake[], step: DraftStep, state: MeshSnapshot) {
       step === "mesh" && `Take ${index + 1}`,
       take.head !== undefined && `head ${take.head + 1}`,
       take.changes?.at(-1) ?? (varies("model") && madeWith({ ...take, quality: undefined }, state)),
+      take.painted && "painted again",
       take.touched && `spot ${take.touched.at(-1) === "remove" ? "removed" : "smoothed"}`,
       varies("quality") && take.quality && `${details[take.quality].toLowerCase()} detail`,
     ]

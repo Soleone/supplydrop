@@ -411,6 +411,34 @@ test('generate.touch: marked spots are removed or smoothed as another mesh, whic
   }
 });
 
+test('generate.paint: a mesh gets new colors as another take, with the head it has', async t => {
+  const { meshes } = fixture(t);
+  const asset = () => meshes.drafts().drafts[0];
+  const { id } = await meshes.draft({ action: 'new', kind: 'creature', build: 'naga', prompt: 'a naga', size: 4, check: false, imageModel: 'flux2', takes: 1, auto: true });
+  await assert.rejects(meshes.draft({ action: 'paint', id }), /Wait until/);
+  await meshes.wait();
+  const { pick: finished } = asset();
+  await meshes.draft({ action: 'head', id, head: 5 });
+  await meshes.wait();
+  const headed = asset().pick.mesh;
+  for (let i = 0; i < 2; i++) {
+    await meshes.draft({ action: 'paint', id });
+    await meshes.wait();
+  }
+  const { error, takes, pick } = asset();
+  assert.equal(error, undefined);
+  const [, , first, second] = takes.mesh;
+  assert.deepEqual([first, second].map(({ painted, before, head, headOf }) => [painted, before, head, headOf]), [[1, headed, 5, undefined], [2, first.id, 5, undefined]]);
+  assert.deepEqual([pick.mesh, pick.finish], [second.id, null]);
+  assert.ok(existsSync(meshes.draftHeadFile(id, second.id, '7')), 'its other heads can still go on');
+
+  // The one before is still there, and another mesh from the picture is not taken for one with new colors.
+  assert.deepEqual((await meshes.draft({ action: 'pick', id, step: 'mesh', take: finished.mesh })).pick, finished);
+  await meshes.draft({ action: 'run', id, step: 'mesh' });
+  await meshes.wait();
+  assert.equal(asset().takes.mesh.at(-1).painted, undefined);
+});
+
 test('generate.spot: a marked spot changes in the picture and in the mesh, and the mesh before stays', async t => {
   const { meshes, pack } = fixture(t);
   const asset = () => meshes.drafts().drafts[0];
