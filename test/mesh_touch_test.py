@@ -2,12 +2,13 @@
 from pathlib import Path
 import sys
 import unittest
+import tempfile
 
 import numpy as np
 import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mesh"))
-from touch_up import edges_of, touch
+from touch_up import edges_of, recolor, touch
 
 
 def ball(change):
@@ -44,6 +45,19 @@ class TouchTest(unittest.TestCase):
         np.testing.assert_array_equal(after[far], points[far])
         self.assertLess(np.linalg.norm(after, axis=1).max(), 1.04)
         self.assertGreater(np.linalg.norm(after, axis=1).min(), .97)
+
+    def test_moving_and_capping_cells_preserves_existing_paint_and_glass(self):
+        coords = np.uint16([[65535, 2, 4], [0, 2, 4], [1, 2, 4]])
+        colors = np.uint8([[1, 2, 3, 4, 5, 128], [6, 7, 8, 9, 10, 255], [11, 12, 13, 14, 15, 255]])
+        with tempfile.TemporaryDirectory() as folder:
+            source, target = Path(folder) / "mesh.npz", Path(folder) / "out.npz"
+            np.savez(source, coords=coords, values=colors, to_grid=np.eye(4))
+            recolor(source, target, coords + .5, np.array([False, False, True]),
+                    np.array([[1., 0, 0], [1., 0, 0], [0, 0, 0]]),
+                    np.array([[1, 2, 4], [1, 2, 5]]), np.full((2, 5), 32))
+            with np.load(target) as grid:
+                np.testing.assert_array_equal(grid["coords"], [[1, 2, 4], [1, 2, 5], [65535, 2, 4]])
+                np.testing.assert_array_equal(grid["values"], [colors[1], [32, 32, 32, 32, 32, 255], colors[0]])
 
     def test_it_says_so_when_a_mark_is_too_big_or_misses(self):
         points, faces, values = ball(lambda p: p)

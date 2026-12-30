@@ -5,6 +5,7 @@ usage: python touch_up.py <kind> <mesh.ply> <out.ply> remove|smooth <marks>
 marks is JSON, a list of [x, y, z, radius] in the coordinates of the mesh's .glb.
 """
 import json
+import shutil
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -52,7 +53,7 @@ def bend_least(points, faces, free, stiffness=None):
         known = stiffness * known + start[inside]
         system = stiffness * system + diags(np.ones(int(inside.sum())))
     moved = points.copy()
-    moved[free] = np.column_stack([spsolve(system.tocsc(), column) for column in known.T])
+    moved[free] = spsolve(system.tocsc(), known)
     return moved
 
 
@@ -139,22 +140,29 @@ def smooth(points, faces, marks, marked):
 
 def recolor(path, out, before, went, moved, added, values):
     """The color grid gives up the cells of what went, moves with what moved, and gets cells for what was added."""
+    touched = went | (moved != 0).any(1)
+    if not touched.any() and not len(added):
+        shutil.copyfile(path, out)
+        return
     grid = dict(np.load(path))
     turn, shift = grid["to_grid"][:3, :3], grid["to_grid"][:3, 3]
     coords, colors = grid["coords"], grid["values"]
-    touched = went | (moved != 0).any(1)
     cells = before[touched] @ turn.T + shift
-    near = np.flatnonzero(((coords >= cells.min(0) - 2) & (coords <= cells.max(0) + 2)).all(1))
+    near = np.flatnonzero(((coords >= cells.min(0) - 2) & (coords <= cells.max(0) + 2)).all(1)) if len(cells) else []
     nearest = cKDTree(before).query((coords[near] + .5 - shift) @ np.linalg.inv(turn).T, workers=-1)[1]
-    places = coords.astype(np.float64)
-    places[near] += moved[nearest] @ turn.T
+    coords[near] = (coords[near] + moved[nearest] @ turn.T).round().clip(0, 65535)
     keep = np.ones(len(coords), bool)
     keep[near] = ~went[nearest]
     fresh = np.full((len(added), colors.shape[1]), 255, np.uint8)
     fresh[:, :5] = values
-    places = np.concatenate([places[keep].round(), np.floor(added @ turn.T + shift)]).clip(0, 65535).astype(np.uint16)
-    places, first = np.unique(places, axis=0, return_index=True)
-    grid.update(coords=places, values=np.concatenate([colors[keep], fresh])[first])
+    places = np.concatenate([coords[keep], np.floor(added @ turn.T + shift).clip(0, 65535).astype(np.uint16)])
+    # Sort one integer per cell. Keep the original paint when a cap lands on a surviving cell.
+    keys = places[:, 0].astype(np.uint64)
+    for axis in (1, 2):
+        keys <<= 16
+        keys |= places[:, axis]
+    first = np.unique(keys, return_index=True)[1]
+    grid.update(coords=places[first], values=np.concatenate([colors[keep], fresh])[first])
     np.savez_compressed(out, **grid)
 
 
