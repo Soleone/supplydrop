@@ -57,16 +57,22 @@ def paint(path, painting):
 
     def visible(points, up):
         # Walls show up as slivers from below, so they keep their own color.
-        seen = np.abs(points[:, 2] - heights[pixels(points)]) < 0.004 * max(mesh.extents)
+        at = pixels(points)
+        seen = (faces[at] >= 0) & (np.abs(points[:, 2] - heights[at]) < 0.004 * max(mesh.extents))
         return seen, (seen * np.clip((np.abs(up) - 0.3) / 0.3, 0, 1))[:, None]
     seen, weight = visible(mesh.vertices, mesh.vertex_normals[:, 2])
     under = weight[:, 0] > 0.5
+    if not under.any():
+        raise ValueError("No underside is visible to paint")
     colors = mesh.visual.vertex_colors[:, :3].astype(np.float32)
-    painted, rest = lab(picture[pixels(mesh.vertices)])[under], lab(colors[~seen])
+    painted = lab(picture[pixels(mesh.vertices)])[under]
+    rest = lab(colors if seen.all() else colors[~seen])
+    contrast = np.minimum(1, 1.5 * rest.std(0) / np.maximum(painted.std(0), 1e-6))
+    center, tint = painted.mean(0), np.median(rest, 0)
 
     def paint_over(points, colors, weight):
         new = lab(picture[pixels(points)])
-        new = (new - painted.mean(0)) * np.minimum(1, 1.5 * rest.std(0) / painted.std(0)) + np.median(rest, 0)
+        new = (new - center) * contrast + tint
         new = cv2.cvtColor(new[None].astype(np.float32), cv2.COLOR_LAB2RGB)[0] * 255
         return (colors + weight * (new - colors)).round().clip(0, 255)
     mesh.visual.vertex_colors[:, :3] = paint_over(mesh.vertices, colors, weight)
@@ -86,7 +92,8 @@ def paint(path, painting):
         up = mesh.vertex_normals[mesh.faces[faces[pixels(points)], 0], 2]
         weight = visible(points, up)[1]
         grid["values"][:, :3] = paint_over(points, grid["values"][:, :3].astype(np.float32), weight)
-        grid["values"][:, 3:] = (grid["values"][:, 3:] + weight * (usual - grid["values"][:, 3:])).round()
+        material = grid["values"][:, 3:5]  # roughness and metallic, leaving opacity alone
+        material[:] = (material + weight * (usual - material)).round()
         np.savez_compressed(fine, **grid)
         sums["grid_sha256"] = fine
     # A master only keeps files that match the checksums in the mesh's notes.
