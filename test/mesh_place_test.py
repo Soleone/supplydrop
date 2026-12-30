@@ -1,11 +1,13 @@
 """Run with $MESH_MODELS/trellis2/env/bin/python test/mesh_place_test.py. Needs no GPU."""
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import sys
 import unittest
 
 import numpy as np
 import torch
+import trimesh
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mesh"))
@@ -178,6 +180,22 @@ class PlaceTest(unittest.TestCase):
         shell = torch.cat([ball * .4, ball * .2])
         inside = torch.arange(len(shell), device=one_place.DEVICE) >= len(ball)
         self.assertIsNone(side_view.best_view(shell, torch.cat([ball, ball]), inside))
+
+    def test_a_tall_off_center_prop_has_room_outside_the_picture(self):
+        post = trimesh.creation.box([.25, .2, 1])
+        for _ in range(5):
+            post = post.subdivide()
+        with TemporaryDirectory() as folder:
+            stem = Path(folder) / "post"
+            post.export(stem.with_suffix(".ply"))
+            for left in (5, 145):
+                pixels = np.zeros((200, 200, 4), np.uint8)
+                pixels[10:191, left:left + 46] = 255
+                cutout = Image.fromarray(pixels)
+                look = one_place.Look(cutout, stem, view=(0, 0, 0))
+                self.assertTrue(look.fits(cutout))
+                center, _ = look(torch.zeros(1, 3, device=one_place.DEVICE), 200)
+                self.assertAlmostEqual(float(center[0, 0]), left + 22.5, places=4)
 
     def test_a_changed_picture_keeps_the_frame_of_the_one_before(self):
         def picture(right):

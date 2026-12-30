@@ -186,7 +186,9 @@ class Look:
         size, near = 96, np.ones((5, 5), np.uint8)
         drawn, built = np.zeros((2, size, size), np.uint8)
         left, top, width = self.frame * cutout.width
-        drawn[:] = np.asarray(cutout.getchannel("A").resize((size, size), box=(left, top, left + width, top + width))) > 128
+        # A tall off-center prop can put part of the square outside the image. Crop pads it like TRELLIS.
+        square = cutout.getchannel("A").crop((left, top, left + width, top + width))
+        drawn[:] = np.asarray(square.resize((size, size))) > 128
         shares = (self(self.points, 1)[0].cpu().numpy() - self.frame[:2]) / self.frame[2]
         across, down = (shares * size).astype(int).clip(0, size - 1).T
         built[down, across] = 1
