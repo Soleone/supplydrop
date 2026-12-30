@@ -561,6 +561,12 @@ export function swing(
   return { curve, end };
 }
 
+export function gripAt(t: number) {
+  // Bite slowly on the first flank, then accelerate through the last turn.
+  const close = clamp((t - 0.2) / 0.46, 0, 1);
+  return close ** 3 * (4 - 3 * close) - smoothstep(t, 1.88, 2.38);
+}
+
 // Each arm keeps tracking through its own attack, so release blends back
 // to the current target instead of returning to a stale pose.
 function ambush(trial: Trial, path: Vector3[], frame: number, attack: Attack) {
@@ -577,9 +583,7 @@ function ambush(trial: Trial, path: Vector3[], frame: number, attack: Attack) {
   if (blend > 0) {
     let action;
     if (grab) {
-      // Bite slowly on the first flank, then accelerate through the last turn.
-      const close = clamp((t - 0.2) / 0.46, 0, 1);
-      const grip = close ** 3 * (4 - 3 * close) - smoothstep(t, 1.88, finish);
+      const grip = gripAt(t);
       const coil = helix(trial, target, trial.turns, -PI / 2);
       const entry = coil(0);
       const lead = new CubicBezierCurve3(

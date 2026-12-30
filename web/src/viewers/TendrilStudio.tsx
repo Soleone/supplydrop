@@ -1,4 +1,4 @@
-import { Html, OrbitControls } from "@react-three/drei";
+import { OrbitControls } from "@react-three/drei";
 import { Canvas, type ThreeEvent, useFrame } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Box3, type Group, LoadingManager, PropertyBinding, Vector3 } from "three";
@@ -133,6 +133,9 @@ export default function TendrilStudio({ model, motion }: { model?: string; motio
 
 const initial: Growth = {
   motion: "Curl",
+  contact: 55,
+  distance: 48,
+  height: 0,
   length: 48,
   width: 58,
   twist: 0,
@@ -152,6 +155,13 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
   const [placed, setPlaced] = useState<Placed[]>([]);
   const [selected, setSelected] = useState(0);
   const current = placed.find((p) => p.tendril.id === selected);
+  const pin = useRef<HTMLSpanElement>(null);
+  const attacking = current?.growth.motion === "Hit" || current?.growth.motion === "Grab";
+  const goals = placed.flatMap(({ tendril, growth }) => {
+    const goal = tendril.target(size, growth);
+    return goal ? [{ ...goal, id: tendril.id }] : [];
+  });
+  const aiming = goals.some((goal) => goal.id === selected);
   const clock = useRef(0);
   const [held, setHeld] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
@@ -243,10 +253,10 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
   return (
     <div className="grid min-w-0 gap-4 md:grid-cols-[minmax(0,1fr)_16rem]">
       <div className="flex min-w-0 flex-col gap-2">
-        <div className="aspect-video overflow-hidden rounded-lg bg-muted md:aspect-[3/2]">
+        <div className="relative aspect-video overflow-hidden rounded-lg bg-muted md:aspect-[3/2]">
           <Canvas camera={{ fov: 35 }} resize={{ offsetSize: true }}>
             <OrbitControls makeDefault enableDamping={false} />
-            <Fit refit={scene.uuid}>
+            <Fit refit={scene.uuid + goals.length}>
               <group ref={group}>
                 <primitive object={scene} onClick={add} />
                 {placed
@@ -255,6 +265,17 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
                     <Arm key={tendril.id} tendril={tendril} />
                   ))}
               </group>
+              {goals.map(({ center, radius, id }) => (
+                <mesh key={id} position={center}>
+                  <sphereGeometry args={[radius, 32, 20]} />
+                  <meshStandardMaterial
+                    color={id === selected ? "goldenrod" : "lightsteelblue"}
+                    roughness={0.3}
+                    transparent
+                    opacity={0.74}
+                  />
+                </mesh>
+              ))}
             </Fit>
             <Play
               advance={(dt) => {
@@ -263,11 +284,17 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
                 take.pose(clock.current * take.duration, size, placed);
               }}
             />
-            {held !== null && current && (
-              <Pin placed={current} number={placed.indexOf(current) + 1} />
-            )}
+            {held !== null && current && <Pin placed={current} marker={pin} />}
             <Studio />
           </Canvas>
+          {held !== null && current && (
+            <span
+              ref={pin}
+              className="pointer-events-none absolute left-0 top-0 grid size-5 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-primary text-xs font-medium text-primary-foreground"
+            >
+              {placed.indexOf(current) + 1}
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button
@@ -290,7 +317,17 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
               }))}
             />
           )}
-          <span className="text-xs text-muted-foreground">Drag to orbit · Scroll to zoom</span>
+          {held !== null && attacking ? (
+            <Button
+              variant="outline"
+              disabled={saving}
+              onClick={() => edit({ contact: held * 100 })}
+            >
+              Set contact here
+            </Button>
+          ) : (
+            <span className="text-xs text-muted-foreground">Drag to orbit · Scroll to zoom</span>
+          )}
         </div>
         {held !== null && (
           <div className="flex items-center gap-3 text-xs tabular-nums">
@@ -368,33 +405,57 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
               items={[
                 { value: "Curl", label: "Curl" },
                 { value: "Burst", label: "Burst" },
+                { value: "Curious", label: "Curious" },
+                { value: "Hit", label: "Hit" },
+                { value: "Grab", label: "Grab" },
               ]}
               onChange={(motion) => edit({ motion })}
             />
+            {aiming && (
+              <p className="text-xs text-muted-foreground">
+                {current.growth.motion === "Grab"
+                  ? "Inspect, coil around the gold target, then release."
+                  : current.growth.motion === "Hit"
+                    ? "Inspect, draw back and strike the gold target."
+                    : "Inspect the gold target."}{" "}
+                Targets stay out of the GLB.
+              </p>
+            )}
             {(
               [
+                ["contact", "Contact", 0, 100],
                 ["length", "Length", 10, 125],
+                ["distance", "Distance", 25, 125],
+                ["height", "Target height", -70, 70],
                 ["width", "Thickness", 12, 100],
                 ["twist", "Turn", -180, 180],
               ] as const
-            ).map(([key, label, min, max]) => (
-              <div className="flex flex-col gap-2" key={key}>
-                <div className="flex justify-between">
-                  <span>{label}</span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {current.growth[key]}
-                    {key === "twist" ? "°" : "%"}
-                  </span>
+            )
+              .filter(([key]) => {
+                if (key === "contact") return attacking;
+                if (key === "length") return !aiming;
+                return (key !== "height" && key !== "distance") || aiming;
+              })
+              .map(([key, label, min, max]) => (
+                <div className="flex flex-col gap-2" key={key}>
+                  <div className="flex justify-between">
+                    <span>{label}</span>
+                    <span className="tabular-nums text-muted-foreground">
+                      {key === "contact"
+                        ? ((take.duration * current.growth.contact) / 100).toFixed(2) + " s"
+                        : current.growth[key] + (key === "twist" ? "°" : "%")}
+                    </span>
+                  </div>
+                  <Slider
+                    aria-label={label}
+                    min={min}
+                    max={max}
+                    step={key === "contact" ? 0.1 : 1}
+                    value={[current.growth[key]]}
+                    onValueChange={(v) => edit({ [key]: [v].flat()[0] })}
+                  />
                 </div>
-                <Slider
-                  aria-label={label}
-                  min={min}
-                  max={max}
-                  value={[current.growth[key]]}
-                  onValueChange={(v) => edit({ [key]: [v].flat()[0] })}
-                />
-              </div>
-            ))}
+              ))}
             <details>
               <summary className="cursor-pointer font-medium">Material</summary>
               <div className="mt-3 grid gap-3">
@@ -471,21 +532,26 @@ function Arm({ tendril }: Pick<Placed, "tendril">) {
   return <primitive object={tendril.socket} />;
 }
 
-// Keep the marker out of the exported hierarchy, even while a burst is hidden.
-function Pin({ placed, number }: { placed: Placed; number: number }) {
-  const marker = useRef<Group>(null);
-  useFrame(() => {
-    if (marker.current) placed.tendril.socket.getWorldPosition(marker.current.position);
+// Keep the label in the editor's own DOM tree so changing a paused body
+// tears down the canvas and label together.
+function Pin({
+  placed,
+  marker,
+}: {
+  placed: Placed;
+  marker: React.RefObject<HTMLSpanElement | null>;
+}) {
+  const point = useMemo(() => new Vector3(), []);
+  useFrame(({ camera, size }) => {
+    if (!marker.current) return;
+    placed.tendril.socket.getWorldPosition(point).project(camera);
+    marker.current.toggleAttribute("hidden", Math.abs(point.z) > 1);
+    marker.current.style.setProperty(
+      "transform",
+      `translate(${((1 + point.x) * size.width) / 2}px, ${((1 - point.y) * size.height) / 2}px)`,
+    );
   });
-  return (
-    <group ref={marker}>
-      <Html center pointerEvents="none" zIndexRange={[1, 0]}>
-        <span className="grid size-5 place-items-center rounded-full bg-primary text-xs font-medium text-primary-foreground">
-          {number}
-        </span>
-      </Html>
-    </group>
-  );
+  return null;
 }
 
 function Play({ advance }: { advance: (delta: number) => void }) {

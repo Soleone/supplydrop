@@ -19,11 +19,15 @@ import {
 } from "three";
 import type { Part } from "./anatomy";
 import { fps, restLength } from "./pursuit";
+import { performGesture } from "./gesture";
 import { graft } from "./graft";
 import { armBones, bendArm, mountedArm } from "./pursuit-rig";
 
 export type Growth = {
-  motion: "Curl" | "Burst";
+  motion: "Curl" | "Burst" | "Curious" | "Hit" | "Grab";
+  contact: number;
+  distance: number;
+  height: number;
   length: number;
   width: number;
   twist: number;
@@ -102,6 +106,25 @@ function makeTendril(
     bone.name = socket.name + "_" + i;
     return new Vector3();
   });
+  // Fix the target in the stage, even as a walking shoulder swings past it.
+  if (!part) follow(socket);
+  const origin = part?.origin ?? socket.position.clone();
+  const heading = (
+    part?.heading.clone() ?? new Vector3(0, 1, 0).applyQuaternion(socket.quaternion)
+  ).setY(0);
+  if (heading.lengthSq() < 0.01) heading.set(0, 0, 1);
+  heading.normalize();
+  function target(size: number, growth: Growth) {
+    if (growth.motion === "Curl" || growth.motion === "Burst") return;
+    const forward = heading
+      .clone()
+      .applyAxisAngle(Object3D.DEFAULT_UP, MathUtils.degToRad(growth.twist));
+    const center = origin.clone().addScaledVector(forward, (size * growth.distance) / 100);
+    center.y += (size * growth.height) / 100;
+    // Approximate the radius where the first turn begins, at joint ten.
+    const wrist = cut ? (0.069 * growth.width) / 80 : 0.065;
+    return { center, forward, radius: size * 0.075, wrist };
+  }
   const original = arm?.geometry.attributes.color.clone();
   let last: Growth | undefined;
   function finish(growth: Growth) {
@@ -126,7 +149,7 @@ function makeTendril(
   // A golden angle between neighbours avoids a synchronized fan.
   const offset = (id * 0.381966) % 1;
   function extension(phase: number, motion: Growth["motion"]) {
-    if (motion === "Curl") return 1;
+    if (motion !== "Burst") return 1;
     if (tongue)
       return (
         MathUtils.smoothstep(phase, 0.12, 0.34) * (1 - MathUtils.smoothstep(phase, 0.56, 0.85))
@@ -134,7 +157,7 @@ function makeTendril(
     const t = phase - offset * 0.13;
     return MathUtils.smoothstep(t, 0.16, 0.26) * (1 - MathUtils.smoothstep(t, 0.58, 0.86));
   }
-  const pose = (phase: number, size: number, growth: Growth) => {
+  const pose = (phase: number, size: number, growth: Growth, duration: number) => {
     if (!cut) follow(socket);
     finish(growth);
     const burst = growth.motion === "Burst";
@@ -154,6 +177,13 @@ function makeTendril(
     } else {
       socket.scale.setScalar((reach / restLength) * width * Math.max(0.001, out));
       path[0].set(0, -0.12, 0);
+    }
+    const goal = target(size, growth);
+    if (goal) {
+      socket.updateWorldMatrix(true, false);
+      performGesture(path, socket.matrixWorld, goal, growth, { phase, offset, duration });
+      bend(path);
+      return;
     }
     const turn = MathUtils.degToRad(growth.twist) + (tail ? 0 : offset * 2 * Math.PI);
     for (let i = 1; i < path.length; i++) {
@@ -175,7 +205,7 @@ function makeTendril(
     }
     bend(path);
   };
-  return { id, socket, bones, pose, part, extension, anchoredOn };
+  return { id, socket, bones, pose, part, extension, anchoredOn, target };
 }
 
 export type Placed = { tendril: Tendril; growth: Growth };
@@ -191,6 +221,24 @@ export function performanceFor(body: Object3D, clip?: AnimationClip) {
   let undo: (() => void)[] = [];
   function mount(placed: Placed[]) {
     if (mounted === placed) return;
+    // Scrubbing contact or aim changes the pose only. Keep the skin and
+    // its textures until a limb or its surface actually changes.
+    if (
+      mounted?.length === placed.length &&
+      mounted.every(({ tendril, growth }, i) => {
+        const next = placed[i];
+        return (
+          tendril === next.tendril &&
+          growth.width === next.growth.width &&
+          growth.tint === next.growth.tint &&
+          growth.roughness === next.growth.roughness &&
+          growth.metalness === next.growth.metalness
+        );
+      })
+    ) {
+      mounted = placed;
+      return;
+    }
     undo.forEach((restore) => restore());
     mounted = placed;
     const groups = Map.groupBy(
@@ -216,11 +264,11 @@ export function performanceFor(body: Object3D, clip?: AnimationClip) {
     body.updateMatrixWorld(true);
     for (const { tendril, growth } of placed)
       if (tendril.part?.cut) {
-        tendril.pose(time / duration, size, growth);
+        tendril.pose(time / duration, size, growth, duration);
         tendril.socket.updateMatrixWorld(true);
       }
     for (const { tendril, growth } of placed)
-      if (!tendril.part?.cut) tendril.pose(time / duration, size, growth);
+      if (!tendril.part?.cut) tendril.pose(time / duration, size, growth, duration);
   }
   return {
     pose,
@@ -243,7 +291,15 @@ export function recordHybrid(
   placed: Placed[],
 ) {
   const frames = Math.ceil(take.duration * fps);
-  const times = Array.from({ length: frames + 1 }, (_, i) => (i * take.duration) / frames);
+  const samples = new Set(
+    Array.from({ length: frames + 1 }, (_, i) => Math.fround((i * take.duration) / frames)),
+  );
+  // Include the exact contact frame even between regular samples.
+  for (const { growth } of placed) {
+    if (growth.motion === "Hit" || growth.motion === "Grab")
+      samples.add(Math.fround((growth.contact / 100) * take.duration));
+  }
+  const times = [...samples].sort((a, b) => a - b);
   const tracks: KeyframeTrack[] = [];
   const sample: ((frame: number) => void)[] = [];
   function record(node: Object3D, property: string) {
@@ -293,10 +349,12 @@ export function recordHybrid(
     }
   }
   times.forEach((time, i) => {
-    take.pose(time, size, placed);
+    take.pose(i === times.length - 1 ? take.duration : time, size, placed);
     for (const write of sample) write(i);
   });
-  return new AnimationClip(take.clip?.name || "Tendrils", take.duration, tracks).optimize();
+  const moves = new Set(placed.map(({ growth }) => growth.motion));
+  const name = [take.clip?.name || "Tendrils", ...moves].join("-");
+  return new AnimationClip(name, take.duration, tracks).optimize();
 }
 
 // GLTFExporter assumes joint zero is the root. A character can list its

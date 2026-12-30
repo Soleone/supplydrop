@@ -24,6 +24,16 @@ Open **Add tentacles** under Tentacles to try the built-in bodies or open a self
 - **Scorpion** → **Left claw** replaces the limb up to its attachment to the body. The opposite claw keeps its motion.
 - For a cluster of strands, click the skin, choose **Burst** and reduce thickness to about 30%. Click more spots. Each new arm copies the selected settings and starts at a different phase. **Curl** stays extended. Length is relative to the longest side of the body at rest. Turn rotates the bend around the base.
 
+### Animate a hybrid
+
+Choose a body clip, then choose a motion for each numbered arm. Try **Werewolf → Right arm → Hit**, then **Left arm → Grab**. Both tips inspect their targets. One draws back, strikes and recoils. The other wraps one and a half turns, holds through the walk, unwinds and resumes watching. **Curious** keeps inspecting without attacking.
+
+- The selected target is gold. Use **Turn**, **Distance** and **Target height** to place it. Distance and vertical offset are percentages of the body's longest side. The target stays where you put it while the shoulder moves. Orbit to check depth.
+- **Contact** sets the moment of impact or full grip. To line it up with a foot plant or a torso twist, pause, scrub the body and choose **Set contact here**. Give each arm a different cue to stagger attacks. Timing is relative to the take, so changing body clips preserves the fraction of the loop. A cue near the beginning can put the wind-up at the end.
+- **Download GLB** includes a key at each contact time and names the clip after the body and arm motions. The balls are guides and stay out of the file. A take has one repeating action per arm. The baked motion cannot redirect itself to a player.
+
+The generator's **Lash** and **Grasp** are skeletal clips keyed for the original creature. Grasp closes around empty space. The hybrid editor plays the host clip first, reads the moving shoulder, jaw or skin and solves a fresh path to the target. It reuses the Target room inspection, wind-up and grip timing on the hybrid's own joints. Recording converts the result to ordinary bone tracks alongside the host animation. A walk keeps walking through the strike. Choose a body clip with anticipation for a whole-body attack. The editor does not add a torso reaction, simulate contact, avoid obstacles or transfer the Target room weapon morphs.
+
 ### How the join works
 
 Up to eight arms share the take. For a replacement, look for **Fused into the body mesh**. The editor keeps the shoulder or rump and its animation, removes the faces farther down the limb and builds a taper from the open edge. It smooths that edge, blends the first rows of joint weights and adds the moving chain to the same skin. **Burst** retracts a fused limb to a short stump. **Restore** puts the original geometry, materials and rig back.

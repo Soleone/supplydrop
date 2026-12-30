@@ -1,6 +1,6 @@
 import { type Person, type Values, pointToViewer } from "@soleone/interactives";
 import { CubicBezierCurve3, MathUtils, Vector3 } from "three";
-import { inspection, joints, swing, watchCurve, type Attack } from "@/viewers/pursuit";
+import { gripAt, inspection, joints, swing, watchCurve, type Attack } from "@/viewers/pursuit";
 import { makeArm } from "@/viewers/pursuit-rig";
 
 const { smoothstep, clamp } = MathUtils;
@@ -36,8 +36,7 @@ function spring(hz: number) {
 }
 
 function grab(target: Vector3, radius: number, heading: Vector3, turns: number, t: number) {
-  const close = clamp((t - 0.2) / 0.46, 0, 1);
-  const grip = close ** 3 * (4 - 3 * close) - smoothstep(t, 1.88, 2.38);
+  const grip = gripAt(t);
   const span = (5 + turns) / 12;
   const split = 1 - span * grip;
   const outer = radius + 0.12 * 0.85;

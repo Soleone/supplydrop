@@ -5,6 +5,8 @@ const up = new Vector3(0, 1, 0);
 
 export type Part = {
   label: string;
+  origin: Vector3;
+  heading: Vector3;
   cut?: Cut;
   direction?: Quaternion;
   bone: Bone;
@@ -41,6 +43,8 @@ function limb(meshes: SkinnedMesh[], label: string, bone: Bone, next: Bone): Par
   const scale = new Vector3();
   return {
     label,
+    origin: bone.getWorldPosition(new Vector3()),
+    heading: axis.applyQuaternion(bone.getWorldQuaternion(new Quaternion())),
     bone,
     property: "scale",
     cut,
@@ -96,6 +100,8 @@ function mouth(jaw: Bone, meshes: SkinnedMesh[]): Part | undefined {
   );
   return {
     label: "Tongue",
+    origin: pivot,
+    heading: direction.clone().applyQuaternion(jaw.getWorldQuaternion(new Quaternion())),
     bone: jaw,
     property: "quaternion",
     apply(open) {

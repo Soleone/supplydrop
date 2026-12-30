@@ -63,6 +63,9 @@ function fixture() {
 
 const growth: Growth = {
   motion: "Curl",
+  contact: 55,
+  distance: 48,
+  height: 0,
   length: 50,
   width: 50,
   twist: 0,
@@ -286,4 +289,94 @@ test("generate.tendrils: the exported rig includes sibling helper joints and nes
   ];
   setSkinRoots({ nodes, skins });
   expect(skins.map((s) => s.skeleton)).toEqual([0, 3]);
+});
+
+test("generate.tendrils: a walking shoulder feeds a fixed grip, including after baking and seeking backwards", () => {
+  const { body, take, tendril } = sleeve();
+  const grab = { ...growth, motion: "Grab" as const, contact: 50, height: 12, twist: 40 };
+  const placed = [{ tendril, growth: grab }];
+  const goal = tendril.target(2, grab)!;
+  const at = (i: number) => tendril.bones[i].getWorldPosition(new Vector3());
+  take.pose(2, 2, placed);
+  const before = at(0);
+  const grip = tendril.bones.slice(10).map((_, i) => at(i + 10));
+  const angles = grip.map((p) => Math.atan2(p.z - goal.center.z, p.x - goal.center.x));
+  let sweep = 0;
+  for (let i = 1; i < angles.length; i++) {
+    const delta = angles[i] - angles[i - 1];
+    sweep += Math.atan2(Math.sin(delta), Math.cos(delta));
+  }
+  expect(Math.abs(sweep)).toBeCloseTo(3 * Math.PI);
+  function holding() {
+    expect(at(0).distanceTo(before)).toBeCloseTo(0.25);
+    grip.forEach((p, i) => expect(at(10 + i).distanceTo(p)).toBeLessThan(1e-5));
+  }
+  take.pose(2.5, 2, placed);
+  holding();
+  take.pose(3.95, 2, placed);
+  expect(at(24).distanceTo(goal.center)).toBeGreaterThan(2 * goal.radius);
+  take.pose(2.5, 2, placed);
+  holding();
+  const clip = recordHybrid(body, take, 2, placed);
+  const player = new AnimationMixer(body);
+  player.clipAction(clip).play();
+  player.setTime(2.5);
+  holding();
+  player.stopAllAction();
+  take.stop();
+});
+
+test("generate.tendrils: independently timed hits interrupt an inspection and return to the live pose", () => {
+  const { body, clip, hit } = fixture();
+  body.updateMatrixWorld(true);
+  const first = attach(hit, 1)!,
+    second = attach(hit, 2)!;
+  const take = performanceFor(body, clip);
+  const strike = { ...growth, motion: "Hit" as const, contact: 50, twist: 65 };
+  const goal = first.target(2, strike)!;
+  const placed = [
+    { tendril: first, growth: strike },
+    { tendril: second, growth: { ...strike, contact: 75 } },
+  ];
+  const gap = (arm: typeof first) =>
+    arm.bones.at(-1)!.getWorldPosition(new Vector3()).distanceTo(goal.center) - goal.radius;
+  take.pose(2, 2, placed);
+  expect(gap(first)).toBeCloseTo(0);
+  expect(gap(second)).toBeGreaterThan(0.1);
+  take.pose(3, 2, placed);
+  expect(gap(second)).toBeCloseTo(0);
+  const after = gap(first);
+  const curious = [{ tendril: first, growth: { ...strike, motion: "Curious" as const } }];
+  take.pose(3, 2, curious);
+  expect(gap(first)).toBeCloseTo(after);
+  take.pose(2, 2, curious);
+  expect(gap(first)).toBeGreaterThan(0.05);
+  take.stop();
+});
+
+test("generate.tendrils: an early tongue hit winds up across the loop and bakes contact between frames", () => {
+  const { body, tip } = fixture();
+  tip.name = "Jaw";
+  body.updateMatrixWorld(true);
+  const [part] = anatomy(body);
+  const tongue = replacePart(part, 1);
+  const take = performanceFor(body);
+  const strike = { ...growth, motion: "Hit" as const, contact: 4.2, twist: 45 };
+  const placed = [{ tendril: tongue, growth: strike }];
+  const goal = tongue.target(2, strike)!;
+  const end = () => tongue.bones.at(-1)!.getWorldPosition(new Vector3());
+  take.pose(0, 2, placed);
+  const start = end();
+  take.pose(take.duration, 2, placed);
+  expect(end().distanceTo(start)).toBeLessThan(1e-6);
+  const clip = recordHybrid(body, take, 2, placed);
+  take.stop();
+  const player = new AnimationMixer(new Group().add(body, tongue.socket));
+  player.clipAction(clip).play();
+  const cue = Math.fround(take.duration * 0.042);
+  expect(clip.tracks.some((track) => track.times.includes(cue))).toBe(true);
+  player.setTime(cue);
+  expect(end().distanceTo(goal.center)).toBeCloseTo(goal.radius, 5);
+  expect(tip.quaternion.w).toBeLessThan(1);
+  player.stopAllAction();
 });
