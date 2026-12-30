@@ -169,6 +169,7 @@ def jaws(v, f, head):
     back = np.clip(upper.min() - lower.min() + 0.03 * long, 0, 0.25 * long) if len(upper) and len(lower) else 0
     print('mouth open', round(2 * open_, 1), 'deg, lips', round(shut_by, 1), 'deg, long', round(long / L, 2), 'pulled back', round(back / long, 2), 'hinge', hinge.round(3))
     shut = up + jaw[:, None] * np.stack([-skew, np.full(len(v), back), np.zeros(len(v))], 1)
+    shut += meet(shut, f, jaw, hinge, long, wide, turn)
     if tongue.any():
         # and stays behind the lips
         out = shut[jaw > 0.99, 1].min() + 0.15 * long - shut[tongue, 1].min()
@@ -228,6 +229,38 @@ def lips(v, f, jaw, hinge, way, down, long, wide, turn):
             edges.append(lip[0] if len(lip) else np.nan)
         apart.append(sum(edges))
     return np.nanpercentile(apart, 35) if np.isfinite(apart).sum() > 5 else 0
+
+def meet(v, f, jaw, hinge, long, wide, turn):
+    """How far the lower lip still has to rise to meet the upper one. An arched lip leaves a gap at the corner of the mouth."""
+    sides = [BVHTree.FromPolygons(v.tolist(), f[part[f].all(1)].tolist()) for part in (jaw < 0.5, jaw > 0.5)]
+    cell = 0.01 * long
+    ahead, heights = np.linspace(-0.1, 1, 45) * long, hinge[2] + np.arange(-0.4 * long, 0.4 * long, cell)
+    rise, edge = np.zeros((2, len(ahead))), np.full((2, len(ahead)), np.nan)
+    for n, k in enumerate((-1, 1)):
+        for i, at in enumerate(ahead):
+            y = hinge[1] - at
+            x = np.polyval(turn, y)
+            reach = [np.array([k * (h[0] - x) if (h := skin.ray_cast(Vector((x + k * 3 * wide, y, z)), Vector((-k, 0, 0)), 3 * wide)[0]) else 0 for z in heights]) for skin in sides]
+            # the lips stand further out than the teeth and the inside of the cheek
+            out = 0.8 * min(r.max() for r in reach)
+            upper, lower = (np.flatnonzero(r > max(out, 0.1 * wide)) for r in reach)
+            if len(upper) and len(lower):
+                rise[n, i], edge[n, i] = (upper[0] - lower[-1]) * cell, heights[lower[-1]]
+    even = lambda c: np.convolve(np.pad(np.median(np.lib.stride_tricks.sliding_window_view(np.pad(c, 2, 'edge'), 5), 1), 2, 'edge'), np.ones(5) / 5, 'valid')
+    at = hinge[1] - v[:, 1]
+    right = step(0.5 + (v[:, 0] - np.polyval(turn, v[:, 1])) / wide)
+    both = lambda c: (1 - right) * np.interp(at, ahead, c[0]) + right * np.interp(at, ahead, c[1])
+    seen = [np.isfinite(e) for e in edge]
+    if not all(s.any() for s in seen):
+        return np.zeros_like(v)
+    # at the tip the lips meet already
+    rise = np.array([even(np.clip(r, 0, 0.16 * long)) for r in rise]) * step((1 - ahead / long) / 0.25)
+    lip = both(np.array([even(np.interp(ahead, ahead[s], e[s])) for s, e in zip(seen, edge)]))
+    # the chin stays where it is, and what stands above the lip inside the mouth would come out through the cheek
+    deep = lip - v[:, 2]
+    share = step(1 - deep / max(4 * rise.max(), 0.01 * long)) * step(1 + deep / (0.2 * long))
+    print('lips rise', (rise.max(1) / long).round(2))
+    return (jaw * share * both(rise))[:, None] * [0, 0, 1]
 
 def turned(v, jaw, hinge, degrees):
     """The skin with the lower jaw turned up."""
