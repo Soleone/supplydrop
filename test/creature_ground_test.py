@@ -3,6 +3,7 @@ from pathlib import Path
 import runpy
 import sys
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 import numpy as np
 
@@ -27,6 +28,22 @@ with TemporaryDirectory() as tmp:
     rig = dict(np.load(folder / 'rigged.npz'))
     plant.main(folder, False)
     base = np.load(folder / 'Idle.npz')['M'][0]
+
+    # No attempt passes. A 1 mm slide beats sinking 2 cm or missing a planted foot by 1 cm.
+    def difficult(d, clip, stand, drop, paws, hooves, calm):
+        M = np.stack([base, base])
+        if drop == 0:
+            M[:, :, 2, 3] -= 0.02
+        elif drop == 0.02:
+            M[1, :, 0, 3] += 0.001
+        on = {p: np.ones(2, bool) for p in paws}
+        return M, on, 0, 10 if drop not in (0, 0.02) else 0
+
+    with patch.object(plant, 'planted', difficult):
+        plant.main(folder, False)
+    chosen = np.load(folder / 'Walk.npz')['P']
+    assert chosen[..., 2].min() > -0.004
+    np.testing.assert_allclose(chosen[1, :, 0] - chosen[0, :, 0], 0.001, atol=1e-8)
 
 below, parts = clips.anatomy(rig)
 assert v[:, 1].argmax() in parts[4]

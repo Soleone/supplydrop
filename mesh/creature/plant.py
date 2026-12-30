@@ -215,8 +215,11 @@ def strain(d, P):
     E = np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0)
     L = np.linalg.norm(rest[E[:, 0]] - rest[E[:, 1]], axis=1)
     E, L = (E[L > 1e-06], L[L > 1e-06])
-    ratio = np.linalg.norm(P[:, E[:, 0]] - P[:, E[:, 1]], axis=2) / L
-    return float(((ratio > 1.5) & ((ratio - 1) * L > 0.02)).any(0).mean())
+    stretched = np.zeros(len(E), bool)
+    for frame in P:
+        ratio = np.linalg.norm(frame[E[:, 0]] - frame[E[:, 1]], axis=1) / L
+        stretched |= (ratio > 1.5) & ((ratio - 1) * L > 0.02)
+    return float(stretched.mean())
 
 def slide(P, on, v, paws):
     """The farthest a standing paw moves over the ground in one frame, in millimeters."""
@@ -255,25 +258,34 @@ def planted(d, clip, stand, drop, paws, hooves, calm=1):
     return (M, on, v * s, 0)
 
 def main(folder, hooves):
-    d = np.load(folder / 'rigged.npz')
+    with np.load(folder / 'rigged.npz') as rig:
+        d = dict(rig)
     W = d['skin_w'] / d['skin_w'].sum(1, keepdims=True)
     rest = np.c_[d['skin_v'], np.ones(len(d['skin_v']))]
+    # The same weighted rest positions serve every frame of every attempt.
+    weighted = W[:, :, None] * rest[:, None, :]
+    inv = np.linalg.inv(d['bind'])
     paws = {p: paw(d, 'skin_', l[3]) for p, l in LEGS.items()}
     stand = None
     report = {}
     for clip in ('Idle', 'Walk', 'Trot', 'Run'):
         gait = clip in walk.gaits(hooves)
-        tries = []
-        # the least crouch that keeps the paws still and in reach, or the stillest one. Low shoulders can't rock much, or the front knees hit the ground
+        best_error = float('inf')
+        limit = 0.8 if clip == 'Run' else 0.4
+        # Try less rock only if every crouch fails. Low shoulders can drive the front knees into the ground.
         for calm, drop in product((1, 0.5, 0.25) if gait else (1,), range(11) if gait else range(0, 15, 2)):
             M, on, v, miss = planted(d, clip, stand, drop / 100, paws, hooves, calm)
-            P = np.einsum('vj,fjab,vb->fva', W, M @ np.linalg.inv(d['bind']), rest, optimize=True)[..., :3]
-            best = (slide(P, on, v, paws), drop, M, P, v)
-            if best[0] <= (0.8 if clip == 'Run' else 0.4) and miss < 0.5 and P[..., 2].min() > -0.004:
+            P = np.einsum('vjb,fjab->fva', weighted, (M @ inv)[:, :, :3], optimize=True)
+            slip = slide(P, on, v, paws)
+            # If no gait passes, minimize the worst excess in millimeters, including floor penetration.
+            error = max(slip - limit, miss - 0.5, -1000 * P[..., 2].min() - 4)
+            if error < best_error:
+                best_error = error
+                best = (slip, drop, M, P, v)
+            if error <= 0:
                 break
-            tries.append(best)
-        else:
-            best = min(tries, key=lambda t: t[0])
+        if not np.isfinite(best_error):
+            raise ValueError(f'No finite foot placement for {clip}')
         slip, drop, M, P, v = best
         if clip == 'Idle':
             stand = M[0]
