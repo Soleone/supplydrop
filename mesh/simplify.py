@@ -73,9 +73,11 @@ def face_in(grid):
     if "neck" in grid:
         back = np.linalg.inv(grid["head_to_grid"])
         head = (grid["head_coords"] + .5) @ back[:3, :3].T + back[:3, 3]
+        turn = grid["neck_turn"] if "neck_turn" in grid else np.eye(3)
+        head = head @ turn.T
         head = head[head[:, 2] > grid["neck"]]
         height = head[:, 2].max() - grid["neck"]
-        return np.r_[np.median(head[:, 0]), np.median(head[:, 1]) - .17 * height, grid["neck"] + .5 * height], .42 * height
+        return np.r_[np.median(head[:, 0]), np.median(head[:, 1]) - .17 * height, grid["neck"] + .5 * height] @ turn, .42 * height
 
 
 def widened(points, face, back=False):

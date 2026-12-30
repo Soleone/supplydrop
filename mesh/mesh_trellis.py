@@ -357,7 +357,7 @@ def make_head(head_of, image, kept, out, lows, low_resolution, kind, seed=None, 
         joined = character_head.join(load(head_of), load(out), image, tints_of(kept), whatever_it_costs=chosen,
                                      close_up=tuple(close_up) if close_up else character_head.CLOSE_UP, crop_size=crop_size)
     else:
-        joined = portrait.join(load(head_of), load(out), image, head_image)
+        joined = portrait.join(load(head_of), load(out), image, tints_of(kept))
     if not joined:
         return
     (vertices, faces, color, material), recolor, recolor_head, moved, seam = joined

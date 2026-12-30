@@ -51,7 +51,7 @@ export const headCounts = [1, 2, 3, 5];
 export const halfHuman = ['centaur', 'naga', 'arachne', 'satyr', 'minotaur', 'werewolf'];
 // A character's head, like a half-human's, is too small a part of the mesh for a face. An outfit has no head, and a rough mesh is only for a look.
 export const headFrom = ({ kind, skinOf, settings: { assembly, build, quality } }) => skinOf ? undefined
-  : halfHuman.includes(build) ? (['minotaur', 'werewolf'].includes(build) ? undefined : build)
+  : halfHuman.includes(build) ? (build === 'werewolf' ? undefined : build)
   : kind === 'character' && quality === 'standard' && !isGarment({ kind, assembly }) ? 'character' : undefined;
 // A mesh that got another of its heads shares everything else with the one the heads were built for.
 const bodyOf = ({ id, headOf }) => headOf ?? id;

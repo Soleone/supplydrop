@@ -123,10 +123,10 @@ HALF_HUMAN = ("centaur", "naga", "arachne", *UPRIGHT)
 # Where their head and neck are in every picture, since all are drawn over the same pose: left, top and size as
 # shares of its width. The head is then built once more from a close-up of that.
 CLOSE_UPS = {"character": (.4, .015, .2), "centaur": (.414, .045, .19), "naga": (.255, .18, .195), "arachne": (.397, .045, .2),
-             "satyr": (.42, .045, .19)}
+             "satyr": (.42, .045, .19), "minotaur": (.39, .035, .26)}
 # Where the face is in the close-up, the same way.
 FACES = {"character": (.3, .215, .4), "centaur": (.17, .25, .56), "naga": (.2, .04, .58), "arachne": (.2, .35, .62),
-         "satyr": (.2, .28, .6)}
+         "satyr": (.2, .28, .6), "minotaur": (.2, .3, .6)}
 # Saying more changes who it is: told to keep hair and beard, a witch got a beard.
 CLOSE_UP = ("Sharpen this blurry picture and add fine detail. Change nothing else: the same head, the same face, the same mouth "
             "line, the same colors, the same camera angle. Soft even light, no shiny highlights. Plain light grey background, "
@@ -563,16 +563,17 @@ def build_heads(kind, cutout, stem, seed, triangles, build, image_scale=1.):
         seeds = list(range(seed, seed + (4 if kind == "character" else 1)))
         draw("flux2", out=folder, seeds=seeds, pose=folder / "crop.png", prompts={"close": (TIDY if build in ("centaur", "arachne", "satyr") else "") + CLOSE_UP})
         drawings = [folder / f"close-{one}.png" for one in seeds]
+        tool = [python_of(TRELLIS / "env"), HERE / "character_head.py"]
         if kind == "character":
-            tool = [python_of(TRELLIS / "env"), HERE / "character_head.py"]
             # Now and then one is another person.
             pick = subprocess.run([*tool, "closest", folder / "crop.png", *drawings], check=True, stdin=subprocess.DEVNULL,
                                   stdout=subprocess.PIPE, text=True).stdout
             run(*tool, "glow", folder / "crop.png", drawings[int(pick)])
             cut_out(drawings[int(pick)], kept / "picture.png", None)
-            run(*tool, "tints", folder / "crop.png", kept / "picture.png", kept / "tints.png")
         else:
             cut_out(drawings[0], kept / "picture.png", None)
+        # A demon gets the skin of a person.
+        run(*tool, "tints", folder / "crop.png", kept / "picture.png", kept / "tints.png")
         loaded.load("trellis2")
         step("Building its head several times")
         loaded.ask("trellis2", on_retry=lambda: copy_mesh(kept / "body", stem),

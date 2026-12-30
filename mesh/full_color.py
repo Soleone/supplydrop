@@ -99,7 +99,7 @@ def join(path, head, recolor, recolor_head, moved, seam):
 
 def on_head(points, grid):
     if "neck" in grid:
-        return points[:, 2] > grid["neck"]
+        return (points @ grid["neck_turn"].T if "neck_turn" in grid else points)[:, 2] > grid["neck"]
     return depth_at(points, *(grid[f"seam_{key}"] for key in ("depth", "low", "cell"))) > 0
 
 

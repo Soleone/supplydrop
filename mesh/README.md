@@ -244,7 +244,7 @@ The head of a character or half-human is a few percent of its mesh, too little f
 that no paint gets right, so it makes four, each painted twice, and `likeness.py` keeps the one whose face is closest to the
 close-up: in tint, and in lights and darks around the eyes and mouth. On half-humans, `portrait.py` lays that over the head the body already
 has, gives both the tints of the picture and joins them at the bottom of the neck. The pictures therefore show a bare neck and
-hair tied up. A head that doesn't fit is left out. All eight stay beside the mesh in `<stem>-heads`, as pictures and as TRELLIS's own
+hair tied up. On a horned head the neck is looked for below the muzzle, a bowed one is cut aslant where its chin hangs lower than the nape, and wings or a collar beside the head are left aside. A head that doesn't fit is left out. All eight stay beside the mesh in `<stem>-heads`, as pictures and as TRELLIS's own
 latents, with the body as it was without them (about 45 MB). `--head-of <stem> --head 5` puts another one on. Test them with `$MESH_MODELS/trellis2/env/bin/python
 test/mesh_portrait_test.py`, `mesh_likeness_test.py` and `mesh_character_head_test.py`.
 

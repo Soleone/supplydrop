@@ -49,6 +49,16 @@ def pieces(faces, count):
     return connected_components(coo_matrix((np.ones(len(links)), links.T), (count, count)), False)[1]
 
 
+def rings(points, level, height, cell):
+    """The outlines a flat cut at this level goes through, as spots of a grid."""
+    cells = np.unique(np.floor(points[abs(points[:, 2] - level) < .002 * height, :2] / cell), axis=0)
+    if not len(cells):
+        return []
+    pairs = cKDTree(cells).query_pairs(1.5, output_type="ndarray")
+    piece = connected_components(coo_matrix((np.ones(len(pairs)), pairs.T), (len(cells),) * 2), False)[1]
+    return [cells[piece == k] * cell for k in range(piece.max() + 1)]
+
+
 def find_neck(points):
     """The height of the bottom of the neck: below the first clear constriction from the top. A knot of hair makes a
     faint one above it, and the waist can make a deeper one below."""
@@ -56,25 +66,47 @@ def find_neck(points):
     cell = .008 * np.ptp(points, 0).max()
     levels = np.arange(top - .004 * height, top - .45 * height, -.004 * height)
     middle = np.median(points[points[:, 2] > top - .01 * height, :2], 0)
-    widths = np.zeros(len(levels))
+    widths, lengths = np.zeros((2, len(levels)))
     for i, level in enumerate(levels):
-        cells = np.unique(np.floor(points[abs(points[:, 2] - level) < .002 * height, :2] / cell), axis=0)
-        if not len(cells):
+        cut = rings(points, level, height, cell)
+        if not cut:
             continue
-        pairs = cKDTree(cells).query_pairs(1.5, output_type="ndarray")
-        piece = connected_components(coo_matrix((np.ones(len(pairs)), pairs.T), (len(cells),) * 2), False)[1]
-        rings = [cells[piece == k] * cell for k in range(piece.max() + 1)]
         # The one around the last middle, or the nearest: straps and spikes stand beside it.
-        ring = max(rings, key=lambda ring: (min((middle - ring.min(0)).min(), (ring.max(0) - middle).min(), 0), len(ring)))
+        ring = max(cut, key=lambda ring: (min((middle - ring.min(0)).min(), (ring.max(0) - middle).min(), 0), len(ring)))
         middle = (ring.min(0) + ring.max(0)) / 2
+        lengths[i] = np.ptp(ring[:, 1])
         widths[i] = np.sqrt(np.prod(np.ptp(ring, 0) + cell))
-    above, below = np.maximum.accumulate(widths), np.maximum.accumulate(widths[::-1])[::-1]
-    depth = np.minimum(above, below) - widths
-    start = (depth > .4 * depth.max()).argmax()
-    end = start + (depth[start:] <= 0).argmax()
-    neck = start + depth[start:end].argmax()
+    # Horns and ears are wider than the forehead between them. The neck of a long head is where the last of it ends: a
+    # tuft of hair does before the chin. The chest further down has such steps too.
+    ends = np.flatnonzero((lengths[2:] < .85 * lengths[:-2]) & (np.maximum.accumulate(lengths)[:-2] > .17 * height) &
+                          (levels[0] - levels[2:] < .21 * height)) + 2
+    if len(ends):
+        neck = ends[-1] + widths[ends[-1]:ends[-1] + 8].argmin()
+    else:
+        above, below = np.maximum.accumulate(widths), np.maximum.accumulate(widths[::-1])[::-1]
+        depth = np.minimum(above, below) - widths
+        start = (depth > .4 * depth.max()).argmax()
+        end = start + (depth[start:] <= 0).argmax()
+        neck = start + depth[start:end].argmax()
     wider = np.flatnonzero(widths[neck:] > 1.04 * widths[neck])
     return levels[neck + wider[0] - 1]
+
+
+def upright(points):
+    """The turn that raises the chin until a flat cut at the neck doesn't go through the mouth: that of a bowed head can
+    hang lower than the nape, all the more when it is open."""
+    middle = np.median(points[:, 0])
+    for lean in np.radians([0, 10, 20, 30]):
+        turn = np.array([[1, 0, 0], [0, np.cos(lean), np.sin(lean)], [0, -np.sin(lean), np.cos(lean)]])
+        turned = points @ turn.T
+        height, cell = np.ptp(turned[:, 2]), .008 * np.ptp(turned, 0).max()
+        # The tip of a chin may stay below.
+        cut = [ring for ring in rings(turned, find_neck(turned) - .004 * height, height, cell)
+               if len(ring) > 5 and ring[:, 0].min() - cell < middle < ring[:, 0].max() + 2 * cell]
+        neck = max(cut, key=len)
+        if not any(ring[:, 1].max() < neck[:, 1].min() + 3 * cell for ring in cut):
+            return turn
+    return np.eye(3)
 
 
 def fit(head, body, neck):
@@ -109,9 +141,32 @@ def fit(head, body, neck):
     return place, np.quantile(tree.query(placed[placed[:, 2] > neck])[0], .9) / size
 
 
+def beside_head(points, faces, neck):
+    """The points of what is large and rises past the neck beside the head, such as wings."""
+    over = faces[(points[faces][:, :, 2] > neck).all(1)]
+    piece = pieces(over, len(points))
+    used = np.unique(over)
+    count = np.bincount(piece[used])
+    large = np.flatnonzero(count > .02 * count.max())
+    middle = np.median(points[:, 0])
+    # The head is the highest that reaches over the middle, higher than a collar.
+    across = [one for one in large if np.ptp(np.sign(points[used[piece[used] == one], 0] - middle)) > 1]
+    head = max(across or large, key=lambda one: points[used[piece[used] == one], 2].max())
+    beside = np.zeros(len(points), bool)
+    # The inner side of its skin can be a piece of its own, and so can a horn.
+    low, high = (edge(points[used[piece[used] == head]], 0) for edge in (np.min, np.max))
+    within = [one for one in large if (points[used[piece[used] == one]] > low - .02).all() and
+              (points[used[piece[used] == one]] < high + .02).all() and points[used[piece[used] == one], 2].max() > (low + high)[2] / 2]
+    lowest = np.full(len(count), np.inf)
+    np.minimum.at(lowest, piece[used], points[used, 2])
+    beside[used] = np.isin(piece[used], [one for one in large if one not in within and lowest[one] < neck + .02 * np.ptp(points[:, 2])])
+    return beside
+
+
 def above_neck(points, faces, neck):
-    """The faces of the head: what hangs together with its top once it is cut at the neck, and what lies within, like eyes."""
-    over = points[faces].mean(1)[:, 2] > neck
+    """The faces of the head: what hangs together with its top once it is cut at the neck, what lies within, like eyes, and
+    what is over it, like a horn that is a piece of its own."""
+    over = (points[faces].mean(1)[:, 2] > neck) & ~beside_head(points, faces, neck)[faces].any(1)
     piece = pieces(faces[over], len(points))
     used = np.unique(faces[over])
     main = np.bincount(piece[used]).argmax()
@@ -119,6 +174,9 @@ def above_neck(points, faces, neck):
     count = np.bincount(piece[used])
     centers = np.stack([np.bincount(piece[used], axis) for axis in points[used].T], 1) / np.maximum(count, 1)[:, None]
     ours = ((centers > low) & (centers < high)).all(1)
+    lowest = np.full(len(count), np.inf)
+    np.minimum.at(lowest, piece[used], points[used, 2])
+    ours |= (count > .02 * count.max()) & (lowest > (neck + high[2]) / 2)
     ours[main] = True
     over[over] = ours[piece[faces[over][:, 0]]]
     return over
@@ -133,17 +191,20 @@ def tinted(points, colors, cutout):
 def join(body, head, body_cutout, head_cutout):
     """body and head: (points, faces, colors 0 to 1, materials). Returns the same for the creature with its new head, and
     what full_color.py needs to read the colors of both: how to recolor the body's cells, how to recolor the head's,
-    where a point of the new head was before, and the height of the neck. None if the head doesn't fit."""
+    where a point of the new head was before, and the height of the neck once the creature is turned. None if the head doesn't fit."""
     points, faces, colors, materials = body
+    colors, match_body = tinted(points, colors, body_cutout)
+    head_colors, match_head = tinted(head[0], head[2], head_cutout)
+    turn = upright(points)
+    points = points @ turn.T
     neck = find_neck(points)
-    size = points[:, 2].max() - neck
-    place, off = fit(head[0], points, neck)
+    own = points[~beside_head(points, faces, neck)]
+    size = own[:, 2].max() - neck
+    place, off = fit(head[0] @ turn.T, own, neck)
     print(f"head: neck {size / np.ptp(points[:, 2]):.3f} below the top, off by {off:.3f} of the head", file=sys.stderr)
     if off > .06:
         return None
-    placed = place(head[0])
-    colors, match_body = tinted(points, colors, body_cutout)
-    head_colors, match_head = tinted(head[0], head[2], head_cutout)
+    placed = place(head[0] @ turn.T)
 
     old = np.zeros(len(points), bool)
     old[faces[above_neck(points, faces, neck)]] = True
@@ -185,7 +246,19 @@ def join(body, head, body_cutout, head_cutout):
     piece = pieces(ours, len(placed))[ours[:, 0]]
     ours = ours[(np.bincount(piece)[piece] > .02 * len(ours)) | (placed[ours].mean(1)[:, 2] > neck + .3 * size)]
     low = np.intersect1d(low, ours)
-    kept = ~old[faces].all(1) | ((points[:, 2] < neck + .06 * size) & ~beside(points))[faces].all(1)
+    stump = (points[:, 2] < neck + .06 * size) & ~beside(points)
+    if turn[1, 2]:  # a raised chin is close above the cut, and not part of it
+        stump &= points[:, 1] > ring[:, 1].min() - .02 * size
+    kept = ~old[faces].all(1) | stump[faces].all(1)
+    # Shoulders that rise past the cut stay as well where the new head doesn't reach, or there would be a hole.
+    corners = points[faces]
+    centers = corners.mean(1)
+    normals = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    slopes = np.flatnonzero(~kept & (centers[:, 2] < neck + .12 * size) & beside(centers) & (normals[:, 2] > .3 * np.linalg.norm(normals, axis=1)))
+    if len(slopes):
+        kept[slopes] = cKDTree(moved[np.unique(ours)]).query(centers[slopes], workers=4)[0] > .02 * size
+        print(f"head: {kept[slopes].sum()} faces of the shoulders stay", file=sys.stderr)
+        old[faces[slopes[kept[slopes]]]] = False
     sunk = points.copy()
     sunk[old] += inward(points[old], points[old, 2] - neck)
 
@@ -216,9 +289,10 @@ def join(body, head, body_cutout, head_cutout):
     number[used] = np.arange(len(used))
     head_number = np.zeros(len(placed), int)
     head_number[head_used] = np.arange(len(head_used)) + len(used)
-    whole = (np.concatenate([sunk[used], moved[head_used]]), np.concatenate([number[faces[kept]], head_number[ours]]),
+    whole = (np.concatenate([sunk[used], moved[head_used]]) @ turn, np.concatenate([number[faces[kept]], head_number[ours]]),
              np.concatenate([colors[used], head_colors[head_used]]), np.concatenate([materials[used], head[3][head_used]]))
-    return whole, lambda points, colors: fade(points, match_body(colors)), match_head, place, {"neck": neck}
+    return (whole, lambda points, colors: fade(points @ turn.T, match_body(colors)), match_head,
+            lambda points: place(points @ turn.T) @ turn, {"neck": neck, "neck_turn": turn})
 
 
 if __name__ == "__main__":

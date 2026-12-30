@@ -27,6 +27,19 @@ def figure():
 points, faces = figure()
 assert .59 < portrait.find_neck(points) < .72, 'the neck, not the knot of hair'
 
+# Two horns to the sides that meet above the forehead, and a muzzle down to the chin.
+def block(low, high, x, y):
+    return np.random.default_rng(0).uniform([x[0], y[0], low], [x[1], y[1], high], (round((high - low) * 1e6), 3))
+
+
+horned = np.concatenate([block(0, .7, (-.25, .25), (-.04, .12)), block(.7, .8, (-.06, .06), (-.07, .07)), block(.8, .86, (-.06, .06), (-.17, .07)),
+                         block(.86, .92, (-.06, .06), (-.06, .06)), block(.92, .94, (-.16, .16), (-.06, .06)),
+                         block(.94, 1, (.12, .16), (-.02, .02)), block(.94, 1, (-.16, -.12), (-.02, .02))])
+assert .69 < portrait.find_neck(horned) < .8, 'the neck, not the forehead between the horns'
+assert (portrait.upright(horned) == np.eye(3)).all(), 'a chin above the cut needs no turn'
+jaw = block(.69, .8, (-.05, .05), (-.23, -.17))
+assert portrait.upright(np.concatenate([horned, jaw]))[2, 1] < 0, 'a chin that hangs lower than the nape is raised'
+
 with tempfile.TemporaryDirectory() as folder:
     picture = Path(folder) / 'cutout.png'
     art = np.zeros((256, 256, 4), np.uint8)
