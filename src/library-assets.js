@@ -41,11 +41,13 @@ export async function buildAssets(project, options = {}) {
   const { kinds, missing } = planAssets(project);
   if (missing.length) throw new Error(`Fetch these into the game first: ${missing.map(({ path }) => path).join(', ')}`);
   const game = dirname(project);
+  const framed = Object.fromEntries(readGame(game).map(({ id, thing }) => [id, thing.look?.photo]));
   const out = join(game, 'Saved', 'Supplydrop', 'library');
   rmSync(out, { recursive: true, force: true });
   const plan = { kinds, after: [...new Set(kinds.flatMap(({ after }) => after ?? []))], out: windowsPath(out).replaceAll('\\', '/') };
   await runPython(project, `${readFileSync(script, 'utf8')}\nrun(json.loads(${JSON.stringify(JSON.stringify(plan))}))`, options);
   const { saved, read } = readJson(join(out, 'read.json'));
+  for (const id of Object.keys(read)) if (framed[id] && existsSync(join(out, `${id}.png`))) read[id].framed = framed[id];
   const known = Object.entries(read).filter(([, values]) => Object.keys(values).length).sort(([a], [b]) => a < b ? -1 : 1);
   write(join(game, 'library', 'unreal.json'), `${JSON.stringify(Object.fromEntries(known), null, 2)}\n`);
   const photos = join(game, 'data', 'library', 'photos');

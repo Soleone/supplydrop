@@ -14,8 +14,13 @@ export type Attack = {
 export type Trap =
   | { motion: "swing"; arm: number; degrees: number; seconds: number; damage: number }
   | { motion: "dart"; range: number; speed: number; damage: number; plate?: number[] };
-/** How the inventory's picture looks at a thing: pitch, yaw and roll in Unreal's degrees. Zoom 1 fits it in. */
-export type Photo = { angle: [number, number, number]; zoom: number };
+/** How the inventory's picture looks at a thing: pitch, yaw and roll in Unreal's degrees. Zoom 1 fits it in, and shift moves it to
+ * the right and up, in parts of the picture's width. */
+export type Photo = {
+  angle: [number, number, number];
+  zoom: number;
+  shift: [number, number];
+};
 /** An item, weapon, NPC or trap, as the library keeps it. src/library.js checks it. */
 export type Thing = {
   id: string;
@@ -40,6 +45,8 @@ export type GameThing = {
   news: { field: string; before?: unknown; after?: unknown }[];
   /** When the game's picture of it was taken. */
   photo?: number;
+  /** The picture was taken before its angle was last changed. */
+  behind?: boolean;
 };
 export type LibraryGame = { name: string; tables: string[]; things: GameThing[]; error?: string };
 export type LibraryPage = { folder?: string; things: Thing[]; games: LibraryGame[] };
@@ -47,8 +54,9 @@ export type LibraryPage = { folder?: string; things: Thing[]; games: LibraryGame
 export type Path = string[];
 type Fields = Record<string, unknown>;
 
-export const defaultPhoto: Photo = { angle: [-25, 35, 0], zoom: 1 };
+export const defaultPhoto: Photo = { angle: [-25, 35, 0], zoom: 1, shift: [0, 0] };
 export const zoomRange = [0.5, 4] as const;
+export const farthestShift = 2;
 
 const isFields = (value: unknown): value is Fields =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -105,7 +113,7 @@ export function countChanges(changes: Changes) {
   const own = ownChanges(changes);
   const count = (value: unknown): number =>
     isFields(value) ? Object.values(value).reduce<number>((sum, each) => sum + count(each), 0) : 1;
-  // A picture's angle and zoom are one choice.
+  // How a picture is framed is one choice.
   return count(valueAt(own, ["look", "photo"]) ? withValue(own, ["look", "photo"], 1) : own);
 }
 
@@ -165,7 +173,7 @@ export const photoLens = FIELD_OF_VIEW;
  * Where the camera stands for a picture, in the viewer's axes. It frames the thing's box as the game's photo studio
  * does, so the picture taken there comes out as it was set here.
  */
-export function photoCamera({ angle, zoom }: Photo, box: Box3) {
+export function photoCamera({ angle, zoom, shift }: Photo, box: Box3) {
   const [pitch, yaw, roll] = angle.map((degrees) => (degrees * Math.PI) / 180);
   const [sp, cp, sy, cy] = [Math.sin(pitch), Math.cos(pitch), Math.sin(yaw), Math.cos(yaw)];
   const [sr, cr] = [Math.sin(roll), Math.cos(roll)];
@@ -188,9 +196,15 @@ export function photoCamera({ angle, zoom }: Photo, box: Box3) {
     .addScaledVector(ahead, deep.middle)
     .addScaledVector(right, wide.middle)
     .addScaledVector(up, tall.middle);
+  const width = 2 * distance * Math.tan((FIELD_OF_VIEW * Math.PI) / 360);
   const direction = (axis: Vector3) => pointToViewer(axis).normalize();
   return {
-    position: pointToViewer(center.addScaledVector(ahead, -distance)),
+    position: pointToViewer(
+      center
+        .addScaledVector(ahead, -distance)
+        .addScaledVector(right, -shift[0] * width)
+        .addScaledVector(up, -shift[1] * width),
+    ),
     turn: new Quaternion().setFromRotationMatrix(
       new Matrix4().makeBasis(direction(right), direction(up), direction(ahead).negate()),
     ),
@@ -203,18 +217,36 @@ const wrap = (degrees: number) => ((((degrees + 180) % 360) + 360) % 360) - 180;
 const tenths = (value: number) => Math.round(value * 10) / 10;
 
 /** The picture after dragging the thing by a part of its width and height. A full width turns it half around. */
-export function dragged({ angle: [pitch, yaw, roll], zoom }: Photo, x: number, y: number): Photo {
+export function dragged(
+  { angle: [pitch, yaw, roll], ...rest }: Photo,
+  x: number,
+  y: number,
+): Photo {
   return {
     angle: [
       tenths(Math.max(-89, Math.min(89, pitch - y * 180))),
       tenths(wrap(yaw + x * 180)),
       roll,
     ],
-    zoom,
+    ...rest,
   };
 }
 
-export const zoomed = ({ angle, zoom }: Photo, by: number): Photo => ({
-  angle,
-  zoom: Math.round(Math.max(zoomRange[0], Math.min(zoomRange[1], zoom * by)) * 100) / 100,
+const shiftTo = (value: number) =>
+  Math.round(Math.max(-farthestShift, Math.min(farthestShift, value)) * 1000) / 1000;
+
+/** The picture after moving the thing by a part of its width and height. */
+export const moved = ({ shift: [right, up], ...rest }: Photo, x: number, y: number): Photo => ({
+  ...rest,
+  shift: [shiftTo(right + x), shiftTo(up - y)],
 });
+
+/** Zooms on the middle of the picture, so what was moved there stays there. */
+export function zoomed({ angle, zoom, shift: [right, up] }: Photo, to: number): Photo {
+  const next = Math.round(Math.max(zoomRange[0], Math.min(zoomRange[1], to)) * 100) / 100;
+  return {
+    angle,
+    zoom: next,
+    shift: [shiftTo((right * next) / zoom), shiftTo((up * next) / zoom)],
+  };
+}

@@ -37,6 +37,7 @@ export function ThingPage({
   saving,
   onSave,
   onAccept,
+  onPose,
   onTake,
   onOpen,
   onBack,
@@ -57,7 +58,9 @@ export function ThingPage({
   saving: boolean;
   onSave: () => void;
   onAccept: () => void;
-  onTake: (photo: Photo, preview: string) => void;
+  /** With what the preview shows at that angle. */
+  onPose: (photo: Photo, preview: string) => void;
+  onTake: () => void;
   onOpen: (id: string) => void;
   onBack: () => void;
 }) {
@@ -116,7 +119,7 @@ export function ThingPage({
             onChange={setPosing}
             onTake={(shown) => {
               setPosing(undefined);
-              onTake(posing, shown);
+              onPose(posing, shown);
             }}
             onClose={() => setPosing(undefined)}
           />
@@ -192,15 +195,20 @@ export function ThingPage({
                 <p role="status" className="text-sm text-muted-foreground">
                   {updating
                     ? `${game?.name} is taking its pictures. This needs a minute or two.`
-                    : job?.state === "failed"
-                      ? `The picture was not taken. ${job.error}`
+                    : used?.behind
+                      ? `The angle is saved, but ${game?.name} hasn't taken the picture yet. ${job?.state === "failed" ? job.error : ""}`
                       : game
                         ? editing.isChanged(photoPath)
                           ? `At an angle of ${game.name}'s own.`
                           : "Also shown when it is picked up."
                         : "The angle every game starts from."}
                 </p>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap gap-2">
+                  {used?.behind && (
+                    <Button size="sm" disabled={updating || saving || unsaved} onClick={onTake}>
+                      Take the picture
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"

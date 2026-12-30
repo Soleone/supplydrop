@@ -10,6 +10,7 @@ import {
   countChanges,
   defaultPhoto,
   dragged,
+  moved,
   merged,
   numbersOf,
   type Photo,
@@ -43,8 +44,8 @@ test("interactives.change: a game's value is marked until it is the shared one a
   });
 });
 
-test("interactives.photo: a picture's angle and zoom count as one change", () => {
-  const photo = { angle: [-10, 20, 0], zoom: 2 };
+test("interactives.photo: how a picture is framed counts as one change", () => {
+  const photo = { angle: [-10, 20, 0], zoom: 2, shift: [0, 0.1] };
   expect(countChanges(withValue({ extends: "item.salve" }, ["look", "photo"], photo))).toBe(1);
 });
 
@@ -82,7 +83,7 @@ function seen(photo: Photo) {
 
 test("interactives.photo: zoom 1 fits the whole thing in at any angle, and more zoom makes it bigger", () => {
   for (const angle of [defaultPhoto.angle, [-70, 45, 0], [10, -130, 60]] as Photo["angle"][]) {
-    const at = seen({ angle, zoom: 1 });
+    const at = seen({ angle, zoom: 1, shift: [0, 0] });
     for (const x of [-0.1, 0.1])
       for (const y of [0, 0.5])
         for (const z of [-0.3, 0.3]) {
@@ -90,25 +91,37 @@ test("interactives.photo: zoom 1 fits the whole thing in at any angle, and more 
           expect(Math.max(Math.abs(corner.x), Math.abs(corner.y))).toBeLessThan(1);
         }
   }
-  const top = (zoom: number) => seen({ angle: [0, 0, 0], zoom })(0, 0.5, 0).y;
+  const top = (zoom: number) => seen({ angle: [0, 0, 0], zoom, shift: [0, 0] })(0, 0.5, 0).y;
   expect(top(2)).toBeGreaterThan(top(1) * 1.5);
 });
 
 test("interactives.photo: the camera stands as Unreal's would, unmirrored and upright", () => {
   // Looking along Unreal's +X, +Y is on the right. In the viewer those are +X and +Z.
-  const at = seen({ angle: [0, 0, 0], zoom: 1 });
+  const at = seen({ angle: [0, 0, 0], zoom: 1, shift: [0, 0] });
   expect(at(0, 0.25, 0.3).x).toBeGreaterThan(0);
   expect(at(0, 0.5, 0).y).toBeGreaterThan(at(0, 0, 0).y);
   // Pitched down, it looks onto the top.
-  expect(photoCamera({ angle: [-40, 0, 0], zoom: 1 }, box).position.y).toBeGreaterThan(0.5);
+  expect(
+    photoCamera({ angle: [-40, 0, 0], zoom: 1, shift: [0, 0] }, box).position.y,
+  ).toBeGreaterThan(0.5);
 });
 
 test("interactives.photo: dragging turns it and stops short of straight above", () => {
   expect(dragged(defaultPhoto, 0, 5).angle[0]).toBe(-89);
   // What faces the camera follows the hand.
   const front = (photo: Photo) => seen(photo)(-0.1, 0.25, 0);
-  const still: Photo = { angle: [0, 0, 0], zoom: 1 };
+  const still: Photo = { angle: [0, 0, 0], zoom: 1, shift: [0, 0] };
   expect(front(dragged(still, 0.1, 0)).x).toBeGreaterThan(front(still).x);
   expect(front(dragged(still, 0, 0.1)).y).toBeLessThan(front(still).y);
   expect(zoomed(defaultPhoto, 100).zoom).toBe(4);
+});
+
+test("interactives.photo: moving it follows the hand, and zooming keeps what is in the middle there", () => {
+  const middle = (photo: Photo) => seen(photo)(0, 0.25, 0);
+  const still: Photo = { angle: [0, 0, 0], zoom: 3, shift: [0, 0] };
+  // A quarter of the picture is half of the way from its middle to its edge.
+  expect(middle(moved(still, 0.25, 0.25)).x).toBeCloseTo(0.5);
+  expect(middle(moved(still, 0.25, 0.25)).y).toBeCloseTo(-0.5);
+  expect(zoomed(moved(still, 0.3, 0), 1.5).shift[0]).toBeCloseTo(0.15);
+  expect(moved(still, 9, 0).shift[0]).toBe(2);
 });

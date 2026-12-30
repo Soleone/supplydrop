@@ -39,6 +39,8 @@ def _write(asset, values):
             value = unreal.Rotator(pitch=value[0], yaw=value[1], roll=value[2])
             if now.is_near_equal(value, 0.001):
                 continue
+        elif isinstance(now, unreal.Vector2D):
+            value = unreal.Vector2D(*value)
         if now != value:
             asset.set_editor_property(name, value)
             changed = True

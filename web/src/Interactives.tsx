@@ -82,12 +82,13 @@ export function Interactives({
   const gameName = place.game ?? (names.includes(project) ? project : (names[0] ?? SHARED));
   const game = page?.games.find(({ name }) => name === gameName);
   const job = jobs.find((each) => each.library && each.project === game?.name);
-  const updated = useEffectEvent(() => {
-    void read(loadLibrary()).then(() => setPreviews({}));
+  const updated = useEffectEvent(async () => {
+    const taken = job?.state === "done";
+    if ((await read(loadLibrary())) && taken) setPreviews({});
   });
   const done = job?.endedAt;
   useEffect(() => {
-    if (done) updated();
+    if (done) void updated();
   }, [done]);
 
   const things: Shown[] = [
@@ -205,6 +206,14 @@ export function Interactives({
       setSaving(false);
       return ok;
     };
+    const take = async () => {
+      try {
+        await updateGameAssets(gameName);
+        setError("");
+      } catch (failed) {
+        setError((failed as Error).message);
+      }
+    };
     return (
       <ThingPage
         key={key}
@@ -227,17 +236,14 @@ export function Interactives({
           await read(acceptThing(gameName, shared.id));
           setSaving(false);
         }}
-        onTake={async (photo, preview) => {
+        onPose={async (photo, preview) => {
           const next = withPath(photoPath, photo) as Thing | Changes;
           if (!used) return edit(next);
+          if (!(await save(next))) return;
           setPreviews((all) => ({ ...all, [key]: preview }));
-          try {
-            if (await save(next)) return void (await updateGameAssets(gameName));
-          } catch (failed) {
-            setError((failed as Error).message);
-          }
-          setPreviews(({ [key]: _, ...rest }) => rest);
+          await take();
         }}
+        onTake={() => void take()}
         onOpen={(id) => onPlace({ game: gameName, thing: id })}
         onBack={() => onPlace({ game: gameName })}
       />

@@ -3,12 +3,20 @@ import { lazy, type RefObject, Suspense, useEffect, useRef } from "react";
 import type { Asset } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Slider } from "@/components/ui/slider";
-import { defaultPhoto, dragged, type Photo, zoomed, zoomRange } from "@/library";
+import {
+  defaultPhoto,
+  dragged,
+  farthestShift,
+  moved,
+  type Photo,
+  zoomed,
+  zoomRange,
+} from "@/library";
 import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 
 const PhotoStage = lazy(() => import("@/viewers/PhotoStage"));
 
-/** Turns and zooms a thing until its inventory picture looks right, then takes it. */
+/** Turns, moves and zooms a thing until its inventory picture looks right, then takes it. */
 export function PhotoEditor({
   asset,
   photo,
@@ -30,6 +38,7 @@ export function PhotoEditor({
 }) {
   const snapshot = useRef<() => string>(null);
   const [pitch, yaw, roll] = photo.angle;
+  const [right, up] = photo.shift;
   return (
     <section aria-label="Inventory picture" className="flex flex-col gap-3">
       <Frame photo={photo} onChange={onChange}>
@@ -40,7 +49,8 @@ export function PhotoEditor({
         </ViewerErrorBoundary>
       </Frame>
       <p className="text-sm text-muted-foreground">
-        Drag to turn it, scroll to zoom. The game lights the picture itself.
+        Drag to turn it, drag with the right button to move it, scroll to zoom. The game lights the
+        picture itself.
       </p>
       <div className="grid grid-cols-2 gap-x-6 gap-y-3">
         <Turn label="Around" value={yaw} max={180} onChange={(to) => set([pitch, to, roll])} />
@@ -53,7 +63,21 @@ export function PhotoEditor({
           min={zoomRange[0]}
           max={zoomRange[1]}
           step={0.05}
-          onChange={(zoom) => onChange({ ...photo, zoom })}
+          onChange={(zoom) => onChange(zoomed(photo, zoom))}
+        />
+        <Turn
+          label="Sideways"
+          unit="%"
+          value={right * 100}
+          max={farthestShift * 100}
+          onChange={(to) => onChange({ ...photo, shift: [to / 100, up] })}
+        />
+        <Turn
+          label="Up"
+          unit="%"
+          value={up * 100}
+          max={farthestShift * 100}
+          onChange={(to) => onChange({ ...photo, shift: [right, to / 100] })}
         />
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -136,7 +160,9 @@ function Frame({
     // React listens to the wheel passively, which would scroll the page too.
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      now.current.onChange(zoomed(now.current.photo, Math.exp(-event.deltaY / 800)));
+      now.current.onChange(
+        zoomed(now.current.photo, now.current.photo.zoom * Math.exp(-event.deltaY / 800)),
+      );
     };
     const element = frame.current!;
     element.addEventListener("wheel", onWheel, { passive: false });
@@ -151,8 +177,10 @@ function Frame({
         if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
         const { width, height } = event.currentTarget.getBoundingClientRect();
         const { photo, onChange } = now.current;
-        onChange(dragged(photo, event.movementX / width, event.movementY / height));
+        const drag = event.buttons & 2 ? moved : dragged;
+        onChange(drag(photo, event.movementX / width, event.movementY / height));
       }}
+      onContextMenu={(event) => event.preventDefault()}
     >
       {children}
     </div>

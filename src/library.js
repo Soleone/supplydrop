@@ -36,12 +36,14 @@ const trapFields = {
     plate: value => value === undefined || (Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)) },
 };
 
-// How the inventory's picture looks at a thing: angle is [pitch, yaw, roll] in Unreal's degrees, zoom 1 fits it in.
+// How the inventory's picture looks at a thing: angle is [pitch, yaw, roll] in Unreal's degrees, zoom 1 fits it in,
+// and shift moves it to the right and up, in parts of the picture's width.
 function checkPhoto(photo, only, fail) {
-  only('look.photo', photo, ['angle', 'zoom']);
-  const { angle, zoom } = photo;
+  only('look.photo', photo, ['angle', 'zoom', 'shift']);
+  const { angle, zoom, shift } = photo;
   if (!Array.isArray(angle) || angle.length !== 3 || !angle.every(Number.isFinite) || Math.abs(angle[0]) > 89) fail('look.photo.angle must be [pitch, yaw, roll], with a pitch from -89 to 89');
   if (!(zoom >= 0.5 && zoom <= 4)) fail('look.photo.zoom must be from 0.5 to 4');
+  if (!Array.isArray(shift) || shift.length !== 2 || !shift.every(part => Math.abs(part) <= 2)) fail('look.photo.shift must be [right, up], each from -2 to 2');
 }
 
 function checkThing(thing, where) {
@@ -125,6 +127,12 @@ export function readLibrary(folder) {
 export const photoOf = (game, id) => join(game, 'data', 'library', 'photos', `${id}.png`);
 const basePath = (game, id) => join(game, 'library', 'base', `${id}.json`);
 
+/** What the game's assets say, by id, as library build --unreal last read it. framed is the look.photo its photo was taken with. */
+const readUnreal = game => {
+  const file = join(game, 'library', 'unreal.json');
+  return existsSync(file) ? readJson(file) : {};
+};
+
 function readChanges(game) {
   return globSync('*.*.json', { cwd: join(game, 'library') }).map(name => {
     const file = join(game, 'library', name);
@@ -194,11 +202,13 @@ export function libraryPage(folder, games) {
     try {
       const library = new Map(things.map(thing => [thing.id, thing]));
       const lootFile = join(game, 'data', 'loot.json');
+      const read = readUnreal(game);
       return { name, tables: existsSync(lootFile) ? Object.keys(readJson(lootFile).loot ?? {}) : [],
-        things: readGame(game).map(({ id, extends: from, base, changes }) => {
+        things: readGame(game).map(({ id, extends: from, base, changes, thing }) => {
           const photo = photoOf(game, id);
+          const behind = thing.look?.photo && !isDeepStrictEqual(thing.look.photo, read[id]?.framed);
           return { id, extends: from, base, changes: { extends: from, ...changes }, news: library.has(from) ? differences(base, library.get(from)) : [],
-            ...(existsSync(photo) && { photo: Math.round(statSync(photo).mtimeMs) }) };
+            ...(existsSync(photo) && { photo: Math.round(statSync(photo).mtimeMs) }), ...(behind && { behind }) };
         }) };
     } catch (error) { return { name, tables: [], things: [], error: error.message }; }
   }) };
@@ -236,11 +246,13 @@ function outputs(game) {
   // The game's own kinds are for placing in Blockout too.
   const own = [...Object.values(sections), 'breakables'].flatMap(section => Object.entries(world[section] ?? {}))
     .map(([id, rules]) => catalogEntry(id, names[id] ?? id, { rules }));
-  // What the game's assets say, as library build --unreal last read it.
-  const read = optional('library', 'unreal.json');
+  const read = readUnreal(game);
   const photo = id => existsSync(photoOf(game, id)) && { photo: `photos/${id}.png` };
   files['catalog.json'] = { things: [...things.map(({ id, thing }) => catalogEntry(id, thing.name, thing)), ...own].sort(byId)
-    .map(entry => ({ ...entry, ...read[entry.id], ...photo(entry.id) })) };
+    .map(entry => {
+      const { framed, ...said } = read[entry.id] ?? {};
+      return { ...entry, ...said, ...photo(entry.id) };
+    }) };
   return files;
 }
 
