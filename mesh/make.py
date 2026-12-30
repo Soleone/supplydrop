@@ -55,8 +55,8 @@ MESH_MODELS = ("trellis2", "pixal3d")
 POSES = {"character": POSE, "legs": HERE / "creature/pose-legs.png",
          # Over a raised tail FLUX draws the hanging one these are known for as a second one.
          **dict.fromkeys(("wolf", "lion", "horse"), HERE / "creature/pose-hanging.png"),
-         **dict.fromkeys(("bull", "boar", "badger"), HERE / "creature/pose-heavy.png"),
-         "bear": HERE / "creature/pose-bear.png",
+         **dict.fromkeys(("boar", "badger"), HERE / "creature/pose-heavy.png"),
+         "bear": HERE / "creature/pose-bear.png", "bull": HERE / "creature/pose-bull.png",
          "lizard": HERE / "creature/pose-lizard.png", "snake": HERE / "creature/pose-snake.png",
          "spider": HERE / "creature/pose-spider.png", "ant": HERE / "creature/pose-ant.png",
          "scorpion": HERE / "creature/pose-scorpion.png", "crab": HERE / "creature/pose-crab.png",
@@ -364,21 +364,40 @@ def pose_of(animal, parts, out):
     return out
 
 
+# Whatever a prompt says, FLUX draws a bull with an udder. It takes one off a finished picture, and shuts the mouth of a
+# bull without one unless told not to.
+TIDY = {"bull": "Change this picture: remove the udder, the teats and everything else that hangs from the belly, so the belly is one smooth plain curve up to the hind legs. "
+                "Its mouth stays wide open, with the same teeth and tongue. "
+                "Keep everything else exactly as it is: the same subject, shapes, colors, materials, pose, position, size in the frame, camera angle and light. "
+                "The whole subject stays in frame on its plain light grey background. No text."}
+
+
 def images(kind, out, prompt, model, takes, seed, skin_of, over, marked, examples, animal, parts, width=1024, height=1024):
     name = re.sub(r"[^a-z0-9]+", "-", prompt.lower())[:40].strip("-") or "asset"
+    tidy = None
     if not over and not skin_of:
+        tidy = TIDY.get(animal)
         over = pose_of(animal, parts, out / "pose.png") if kind == "creature" else POSES.get(kind)
     with original(skin_of, "reference.png") if skin_of else nullcontext([over]) as [pose]:
-        drawn = set()
+        drawn = []
 
         def on_line(line):
             if not line.startswith("drawn: "):
                 relay(line)
             elif line not in drawn:
-                drawn.add(line)
-                relay(json.dumps({"image": line.removeprefix("drawn: ").strip()}) + "\n")
+                drawn.append(line)
+                if not tidy:
+                    show(line)
+
+        def show(line):
+            relay(json.dumps({"image": line.removeprefix("drawn: ").strip()}) + "\n")
 
         draw(model, on_line=on_line, out=out, prompts={name: prompt}, seeds=list(range(seed, seed + takes)), pose=pose, examples=examples, marked=marked, width=width, height=height)
+        if tidy:
+            step("Tidying up the belly")
+            for number, line in enumerate(drawn):
+                draw(model, on_line=lambda line: show(line) if line.startswith("drawn: ") else None, out=out / "tidy", prompts={f"{name}-{number}": tidy},
+                     seeds=[0], pose=line.removeprefix("drawn: ").strip(), examples=[], marked=None, width=width, height=height)
 
 
 def cut_out(image, out, skin_of):

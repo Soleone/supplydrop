@@ -32,10 +32,10 @@ const mostBuilds = 3;
 const humanAssemblies = ['freeform', 'metahuman-garment'];
 // What a creature can be built like, and the body that goes with it: how it is drawn, rigged and animated.
 // mesh/make.py knows the proportions.
-export const creatureBuilds = { wolf: 'hanging', lion: 'hanging', bear: 'bear', horse: 'hanging', deer: 'legs', bull: 'heavy', boar: 'heavy', badger: 'heavy', rat: 'legs', lizard: 'lizard', snake: 'snake', spider: 'spider', scorpion: 'scorpion', crab: 'crab', ant: 'ant', beetle: 'beetle', wasp: 'wasp', dragonfly: 'dragonfly', moth: 'moth', bird: 'bird', bat: 'bat', wyvern: 'wyvern', pterosaur: 'pterosaur', shark: 'shark', fish: 'fish', dolphin: 'dolphin', whale: 'whale', griffin: 'griffin', pegasus: 'pegasus', dragon: 'dragon', raptor: 'raptor', rex: 'rex', ostrich: 'ostrich', triceratops: 'triceratops', stegosaurus: 'stegosaurus', ankylosaurus: 'ankylosaurus', sauropod: 'sauropod', hydra: 'hydra', centaur: 'centaur', naga: 'naga', arachne: 'arachne', satyr: 'satyr', minotaur: 'minotaur', werewolf: 'werewolf' };
+export const creatureBuilds = { wolf: 'hanging', lion: 'hanging', bear: 'bear', horse: 'hanging', deer: 'legs', bull: 'bull', boar: 'heavy', badger: 'heavy', rat: 'legs', lizard: 'lizard', snake: 'snake', spider: 'spider', scorpion: 'scorpion', crab: 'crab', ant: 'ant', beetle: 'beetle', wasp: 'wasp', dragonfly: 'dragonfly', moth: 'moth', bird: 'bird', bat: 'bat', wyvern: 'wyvern', pterosaur: 'pterosaur', shark: 'shark', fish: 'fish', dolphin: 'dolphin', whale: 'whale', griffin: 'griffin', pegasus: 'pegasus', dragon: 'dragon', raptor: 'raptor', rex: 'rex', ostrich: 'ostrich', triceratops: 'triceratops', stegosaurus: 'stegosaurus', ankylosaurus: 'ankylosaurus', sauropod: 'sauropod', hydra: 'hydra', centaur: 'centaur', naga: 'naga', arachne: 'arachne', satyr: 'satyr', minotaur: 'minotaur', werewolf: 'werewolf' };
 // The bodies that can have parts of other animals, and where. The rest have wings or moves of their own.
 const anywhere = ['head', 'back', 'tail'];
-export const partPlaces = { legs: anywhere, hanging: anywhere, heavy: anywhere, bear: anywhere, satyr: ['back'], minotaur: ['back'], werewolf: ['back'] };
+export const partPlaces = { legs: anywhere, hanging: anywhere, heavy: anywhere, bear: anywhere, bull: anywhere, satyr: ['back'], minotaur: ['back'], werewolf: ['back'] };
 export const buildsWith = place => Object.keys(creatureBuilds).filter(name => partPlaces[creatureBuilds[name]]?.includes(place)).join(', ');
 export const partNames = Object.keys(creatureParts);
 export function checkParts(build, parts) {
@@ -57,7 +57,7 @@ export const headFrom = ({ kind, skinOf, settings: { assembly, build, quality } 
 const bodyOf = ({ id, headOf }) => headOf ?? id;
 export const oneHeaded = ['spider', 'scorpion', 'crab', 'ant', 'beetle', 'wasp', 'dragonfly', 'moth', ...halfHuman];
 // The bodies whose skeleton and first animations come from the Khronos Fox, so they carry its credit.
-export const foxBodies = ['legs', 'hanging', 'heavy', 'bear', 'griffin', 'pegasus', 'dragon', 'triceratops', 'stegosaurus', 'ankylosaurus', 'sauropod', 'hydra', 'centaur'];
+export const foxBodies = ['legs', 'hanging', 'heavy', 'bear', 'bull', 'griffin', 'pegasus', 'dragon', 'triceratops', 'stegosaurus', 'ankylosaurus', 'sauropod', 'hydra', 'centaur'];
 export const medium = { prop: 'Prop', character: 'Character', creature: 'Creature', image: 'Image' };
 export { imageAspects };
 

@@ -122,6 +122,14 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual([Path(picture['image']).name for picture in pictures], ['an-urn-0.png', 'an-urn-1.png'])
         self.assertEqual(self.loads(), 'pp', 'it stopped before the second picture')
 
+    def test_a_bull_is_shown_only_after_its_belly_was_tidied(self):
+        def pictures(*options):
+            *shown, end = self.ask('images', 'creature', self.root / 'bull', 'a bull', '--build', 'bull', '--takes', 2, *options)
+            self.assertIsNone(end['end'])
+            return [str(Path(picture['image']).relative_to(self.root / 'bull')) for picture in shown]
+        self.assertEqual(pictures(), ['tidy/a-bull-0-0.png', 'tidy/a-bull-1-0.png'])
+        self.assertEqual(pictures('--over', self.root / 'bull.png'), ['a-bull-0.png', 'a-bull-1.png'], 'what a change says is all that changes')
+
     def test_a_crash_fails_only_its_step_and_the_model_reloads(self):
         self.assertEqual(self.ask('load', 'trellis2'), [{'end': None}])
         self.assertRegex(self.mesh(seed=1)[-1]['end'], r'GPU ran out of memory\. 15 GB of video memory were free')

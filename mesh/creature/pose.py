@@ -214,7 +214,7 @@ def render(out):
 
 
 HEAVY = ('bear', 'bull', 'boar', 'badger')
-RAISES = ('deer', 'rat', *HEAVY)
+RAISES = ('deer', 'rat', 'boar', 'badger')
 
 
 def main(out, build, *parts):
@@ -236,7 +236,8 @@ def main(out, build, *parts):
     else:
         tail(rump, STUB if build == 'bear' else RAISED if build in RAISES else HANGING)
     own = {'goat-horns': goat_horns, 'bull-horns': bull_horns, 'antlers': antlers}
-    next((own[part] for part in parts if part in own), ears)(crown)
+    # Over upright ears FLUX draws a third horn.
+    next((own[part] for part in parts if part in own), bull_horns if build == 'bull' else ears)(crown)
     outlines = [outline for part, look in (('feathered-wings', FEATHERED), ('bat-wings', BAT)) if part in parts for outline in wings(shoulder, look)]
     gape(*mouth)
     for outline in outlines:
