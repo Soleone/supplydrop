@@ -20,6 +20,10 @@ for line in sys.stdin:
     out.parent.mkdir(parents=True, exist_ok=True)
     if request['seed'] == 1: os.abort()
     if request['seed'] == 2 and Path(os.environ['LOADS']).read_text() == 'x': os.abort()
+    if 'change_of' in request:
+        assert request['marks'] == '[[0,0,0,0.1]]'
+        assert request['low_resolution'] == 384
+        request['type'] = '1024_cascade'
     for suffix in ['.ply', '.material.npy', f"_{request['lows'][0]}.ply"]: out.with_name(out.name + suffix).write_text('x')
     out.with_name(out.name + '.json').write_text(json.dumps(dict(seed=request['seed'], pipeline_type=request['type'], model='fake',
                                                                 open_edges={request['lows'][0]: 3},
@@ -152,6 +156,11 @@ class ServiceTest(unittest.TestCase):
         self.assertNotIn(stem.name, str(Path(result['fbx']).relative_to(out)))
         self.assertTrue(stem.with_suffix('.ply').exists())
         self.assertFalse((out / 'mesh').exists())
+
+    def test_change_one_spot_rebuilds_at_the_prop_grid_with_the_requested_budget(self):
+        self.assertEqual(self.mesh('--change-of', self.root / 'mesh/original', '--was', self.root / 'original.png',
+                                   '--marks', '[[0,0,0,0.1]]', '--triangles', 12000),
+                         [{'open_edges': 3}, {'end': None}])
 
     def test_a_game_mesh_knows_the_grid_it_was_rebuilt_on(self):
         image, stem = self.root / 'urn.png', self.root / 'mesh/take'
