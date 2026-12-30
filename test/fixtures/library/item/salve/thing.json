@@ -10,7 +10,8 @@
     "mesh": {
       "pack": "c13bd0dc-ac4d-4595-b284-f81386b2e6ef",
       "path": "/Game/MedievalDungeon/Meshes/Props/SM_Pot_B_Complete.SM_Pot_B_Complete"
-    }
+    },
+    "scale": 0.4
   },
   "sounds": {
     "use": {
