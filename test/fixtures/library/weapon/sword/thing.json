@@ -49,6 +49,14 @@
     "mesh": {
       "pack": "90881d01-946a-402e-a3b4-e8d661ab912c",
       "path": "/Game/Medieval_Sewer_Dungeon/Static_Meshes/Props/SM_Sword_1.SM_Sword_1"
+    },
+    "photo": {
+      "angle": [
+        0,
+        78,
+        43
+      ],
+      "zoom": 1
     }
   }
 }

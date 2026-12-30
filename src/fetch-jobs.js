@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { applyFetch } from './fetch.js';
 import { applyInteractives } from './game-interactives.js';
+import { applyLibrary } from './library-assets.js';
 
 export function fetchJobs(db, previewDir, fetching) {
   const recent = new Map();
@@ -26,7 +27,7 @@ export function fetchJobs(db, previewDir, fetching) {
     enqueue(target, makePlan) {
       if (shuttingDown) throw new Error('The server is shutting down');
       const needsWorker = 'Start serve with --stage-worker, --scratch and --cache to apply fetches';
-      if (!fetching && !target.interactives) throw new Error(needsWorker);
+      if (!fetching && !target.interactives && !target.library) throw new Error(needsWorker);
       // A local Blueprint edit or scan only needs Unreal. A mesh from another pack can require staging.
       const prepare = () => {
         const plan = makePlan();
@@ -35,11 +36,11 @@ export function fetchJobs(db, previewDir, fetching) {
       };
       if ([...recent.values()].filter(job => !job.endedAt).length >= 16) return null;
       const plan = prepare();
-      const { interactives } = plan;
-      const picked = plan.download ? [] : interactives ? [interactives.save ? basename(interactives.save.to ?? interactives.save.path).split('.')[0] : 'Interactives'] : [...plan.packs.flatMap(pack => pack.picked.map(path => path.split('.').at(-1))),
+      const { interactives, library } = plan;
+      const picked = plan.download ? [] : library ? ['Items and pictures'] : interactives ? [interactives.save ? basename(interactives.save.to ?? interactives.save.path).split('.')[0] : 'Interactives'] : [...plan.packs.flatMap(pack => pack.picked.map(path => path.split('.').at(-1))),
         ...(plan.generated ?? []).map(item => item.path)];
       const job = { id: randomUUID(), project: target.project, ...(plan.download && { download: plan.download.pack }),
-        ...(interactives && { interactives: interactives.save ? 'save' : 'read' }), source: target.source === 'cli' ? 'cli' : 'page',
+        ...(interactives && { interactives: interactives.save ? 'save' : 'read' }), ...(library && { library }), source: target.source === 'cli' ? 'cli' : 'page',
         assets: picked.length, picked, packs: plan.packs.map(p => p.title ?? p.pack), state: 'queued', progress: [],
         phases: [{ name: 'queued', startedAt: Date.now() }] };
       recent.set(job.id, job);
@@ -64,7 +65,7 @@ export function fetchJobs(db, previewDir, fetching) {
           Object.assign(job, { state: 'running', startedAt: Date.now() });
           publish(job);
           // An earlier job may have copied some of the same packages while this one waited.
-          const result = await (interactives ? applyInteractives : applyFetch)(previous ? prepare() : plan, { ...fetching, db, previewDir, signal: stop.signal,
+          const result = await (library ? applyLibrary : interactives ? applyInteractives : applyFetch)(previous ? prepare() : plan, { ...fetching, db, previewDir, signal: stop.signal,
             onPhase: phase, onProgress: line => { job.progress.push(line); publish(job); } });
           job.phases.push({ name: 'done', startedAt: Date.now() });
           Object.assign(job, { state: 'done', result });

@@ -100,6 +100,7 @@ import { type Regenerated, regenerateOutcome, stepsFor } from "@/regenerate";
 import { ViewMenu } from "@/ViewMenu";
 import { TagFilter, TagsDialog } from "@/Tags";
 import { IconButton, Tip } from "@/Tip";
+import type { InteractivesPlace } from "@/Interactives";
 import { ThemePicker } from "@/components/soleone/theme-picker";
 
 const AssetDetail = lazy(() => import("@/AssetDetail").then((m) => ({ default: m.AssetDetail })));
@@ -113,6 +114,9 @@ const ProjectsDialog = lazy(() =>
 const AddDialog = lazy(() => import("@/Projects").then((m) => ({ default: m.AddDialog })));
 const RemoveDialog = lazy(() =>
   import("@/RemoveDialog").then((m) => ({ default: m.RemoveDialog })),
+);
+const Interactives = lazy(() =>
+  import("@/Interactives").then((m) => ({ default: m.Interactives })),
 );
 const Generate = lazy(() => import("@/Generate").then((m) => ({ default: m.Generate })));
 const ImportDialog = lazy(() => import("@/Import").then((m) => ({ default: m.ImportDialog })));
@@ -172,6 +176,12 @@ type AssetRef = { pack: string; path: string };
 type Shown = { asset: Asset; clip: AssetRef | null; side: Side };
 const hasMedia = (asset: Asset, role: Asset["media"][number]["role"]) =>
   asset.media.some((entry) => entry.role === role);
+/** The tabs. Settings opens over any of them. */
+type Area = "generate" | "browse" | "interactives";
+const areaAtStart = (): Area => {
+  const view = params.get("view");
+  return view === "generate" || (view === "interactives" && !SHOWCASE) ? view : "browse";
+};
 /** What opens as a character's page. The rest has a popup. */
 const hasPage = (asset: Asset) =>
   (asset.kind === "skeletal-mesh" && hasMedia(asset, "model")) ||
@@ -248,7 +258,12 @@ export function App() {
   const jobs = useFetchActivity();
   const [fetchOpen, setFetchOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
-  const [generate, setGenerate] = useState(params.get("view") === "generate");
+  const [area, setArea] = useState(areaAtStart);
+  const generate = area === "generate";
+  const [interactivesPlace, setInteractivesPlace] = useState<InteractivesPlace>({
+    game: params.get("game") ?? undefined,
+    thing: params.get("thing") ?? undefined,
+  });
   const [settings, setSettings] = useState(!SHOWCASE && params.get("view") === "settings");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("agent");
   // Generate stays mounted from its first visit on, so its forms and unpicked sounds survive browsing.
@@ -264,23 +279,23 @@ export function App() {
   const browsedTo = useRef(0);
   const onPage = character !== null;
   useEffect(() => {
-    const top = generate || settings || onPage ? 0 : browsedTo.current;
+    const top = area !== "browse" || settings || onPage ? 0 : browsedTo.current;
     const frame = requestAnimationFrame(() => scrollTo(0, top));
     return () => cancelAnimationFrame(frame);
-  }, [generate, settings, onPage]);
+  }, [area, settings, onPage]);
   const keepPlace = () => {
-    if (!generate && !settings && !character) browsedTo.current = scrollY;
+    if (area === "browse" && !settings && !character) browsedTo.current = scrollY;
   };
   const browseAnew = () => {
     browsedTo.current = 0;
     setCharacter(null);
-    setGenerate(false);
+    setArea("browse");
     setSettings(false);
   };
   const openGenerate = (change: Partial<GeneratePlace> = {}) => {
     keepPlace();
     goInGenerate(change);
-    setGenerate(true);
+    setArea("generate");
     setSettings(false);
   };
   const toggleSettings = () => {
@@ -296,7 +311,7 @@ export function App() {
   // Before the catalog has anything, Browse says how to get something into it.
   const [empty, setEmpty] = useState(false);
   const welcome = empty && !SHOWCASE;
-  const browsing = !generate && !settings;
+  const browsing = area === "browse" && !settings;
   const listing = browsing && !character;
   const [soundOpened, setSoundOpened] = useState(false);
   if (generatePlace?.tab === "sound" && !soundOpened) setSoundOpened(true);
@@ -456,7 +471,7 @@ export function App() {
     // Cards and stepping play on it from here on.
     selectAnimationMesh(assetKey(next.asset));
     setOpen(null);
-    setGenerate(false);
+    setArea("browse");
     setSettings(false);
     setCharacter(next);
   };
@@ -560,7 +575,8 @@ export function App() {
         clip: character?.clip?.path ?? "",
         clipPack: character?.clip?.pack ?? "",
         side: character?.side ?? "",
-        view: settings ? "settings" : generate ? "generate" : "",
+        view: settings ? "settings" : area === "browse" ? "" : area,
+        ...(area === "interactives" && interactivesPlace),
       }).filter(([, v]) => v),
     );
     const url = p.size ? `?${p}`.replaceAll("%2F", "/") : location.pathname;
@@ -568,7 +584,19 @@ export function App() {
     if (character && !new URLSearchParams(location.search).has("character"))
       history.pushState({ character: true }, "", url);
     else history.replaceState(character ? history.state : null, "", url);
-  }, [query, list, showPicks, project, showProject, group, open, generate, settings, character]);
+  }, [
+    query,
+    list,
+    showPicks,
+    project,
+    showProject,
+    group,
+    open,
+    area,
+    interactivesPlace,
+    settings,
+    character,
+  ]);
   const showLinked = useEffectEvent(async (linked: URLSearchParams) => {
     const path = linked.get("character");
     if (!path) return setCharacter(null);
@@ -987,17 +1015,23 @@ export function App() {
           </p>
         )}
         <Tabs
-          value={settings ? "settings" : generate ? "generate" : "browse"}
+          value={settings ? "settings" : area}
           onValueChange={(next) => {
             if (next === "generate") return openGenerate();
+            if (next === "interactives") {
+              keepPlace();
+              setArea("interactives");
+              return setSettings(false);
+            }
             refreshGenerated();
-            setGenerate(false);
+            setArea("browse");
             setSettings(false);
           }}
         >
           <TabsList aria-label="Workspace">
-            <TabsTrigger value="browse">Browse</TabsTrigger>
             <TabsTrigger value="generate">Generate</TabsTrigger>
+            <TabsTrigger value="browse">Browse</TabsTrigger>
+            {!SHOWCASE && <TabsTrigger value="interactives">Interactives</TabsTrigger>}
           </TabsList>
         </Tabs>
         {character && browsing && (
@@ -1407,6 +1441,16 @@ export function App() {
                 />
               </Suspense>
             </main>
+          )}
+          {area === "interactives" && !settings && (
+            <Suspense fallback={null}>
+              <Interactives
+                place={interactivesPlace}
+                onPlace={setInteractivesPlace}
+                project={activeProject}
+                jobs={jobs}
+              />
+            </Suspense>
           )}
           {generatePlace && (
             <Suspense fallback={null}>

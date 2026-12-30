@@ -1,4 +1,5 @@
 import { type Interactive, type Values } from "@soleone/interactives";
+import type { Changes, LibraryPage, Thing } from "@/library";
 export const SHOWCASE = import.meta.env.MODE === "showcase";
 
 export type Asset = {
@@ -1002,6 +1003,8 @@ export type Projects = { projects: Project[]; canApply: boolean };
 
 /** The settings the page can change; the file can hold more. null takes one out. */
 type Settings = {
+  /** The folder of the things games share. */
+  library?: string;
   unrealExe?: string;
   metahumanProject?: string;
   /** Where Unreal projects are made for importing, and where Fab packs are downloaded to. */
@@ -1066,6 +1069,18 @@ export const pickFolder = () => api<{ folder: string | null }>("/api/setup/pick-
 export const showPlace = (place: SetupPlace) => api("/api/setup/show", { place });
 export const checkForUpdates = () => api("/api/setup/update", {});
 export const signInToHuggingFace = (token: string) => api("/api/setup/hugging-face", { token });
+export const loadLibrary = () => api<LibraryPage>("/api/library");
+/** A game only takes what it changes. Without one the shared thing is saved. was is what the page last read. */
+export const saveToLibrary = (
+  change: { was: Thing; value: Thing } | { game: string; id: string; was: Changes; value: Changes },
+) => api<LibraryPage>("/api/library", change);
+export const acceptThing = (game: string, id: string) =>
+  api<LibraryPage>("/api/library", { game, accept: id });
+export const gamePhotoUrl = (game: string, id: string, taken: number) =>
+  `/api/library/photo?${new URLSearchParams({ game, id, taken: String(taken) })}`;
+/** Has Unreal bring a game's items and pictures up to date. */
+export const updateGameAssets = (project: string) =>
+  api<{ job: FetchJob }>("/api/fetch", { project, library: true });
 export const listFolders = () => api<{ folders: Folder[] }>("/api/folders");
 
 /** found is false when the folder can't be reached, such as a network drive that is offline. */
@@ -1211,6 +1226,8 @@ export type FetchJob = {
   download?: string;
   /** It saves an interactive in the project, or only reads those it has. */
   interactives?: "save" | "read";
+  /** It brings the game's items and their pictures up to date with the library. */
+  library?: boolean;
   assets: number;
   packs: string[];
   picked: string[];
@@ -1234,6 +1251,8 @@ export type FetchJob = {
     /** How many interactives the project has, and the one that was saved. */
     interactives?: number;
     saved?: string;
+    /** The data assets that were saved. */
+    library?: string[];
     /** Skeletons whose clips the project's characters can play from now on. */
     linked?: string[];
     warning?: string;

@@ -141,7 +141,7 @@ runs the import with the settings file's lanes and limits, shows its progress an
 Selection prints the latest browser selection (pack, path and name) from the running server, without saving a pick list.
 It uses the configured port or 4317 unless --server is given.
 Picks --add adds assets to a list (made on first use) and prints a link that opens the page showing only that list.
-Library works on the items, weapons, NPCs and traps your games share, kept in the folder set as "library" in the settings file.
+Library works on the items, weapons, NPCs and traps your games share, kept in the folder set as "library" in the settings file or chosen on the page, under Interactives.
 List shows them, or with --project the ones that game uses. Accept copies things into the game's library/ as they are now, diff
 shows what changed in the library since, and build merges the accepted copies with the game's changes into its data/library/.
 Build --unreal also updates the game's data assets through Unreal, as its supplydrop.json says under "library", fetching

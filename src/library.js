@@ -1,5 +1,6 @@
-import { existsSync, globSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, globSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 // The library holds things games share: items, weapons, NPCs and traps, each a folder <kind>/<name>/ with a thing.json.
 // A game keeps the copy it accepted in library/base/ and what it changes in library/<id>.json. build() writes both,
@@ -35,6 +36,14 @@ const trapFields = {
     plate: value => value === undefined || (Array.isArray(value) && value.length === 3 && value.every(Number.isFinite)) },
 };
 
+// How the inventory's picture looks at a thing: angle is [pitch, yaw, roll] in Unreal's degrees, zoom 1 fits it in.
+function checkPhoto(photo, only, fail) {
+  only('look.photo', photo, ['angle', 'zoom']);
+  const { angle, zoom } = photo;
+  if (!Array.isArray(angle) || angle.length !== 3 || !angle.every(Number.isFinite) || Math.abs(angle[0]) > 89) fail('look.photo.angle must be [pitch, yaw, roll], with a pitch from -89 to 89');
+  if (!(zoom >= 0.5 && zoom <= 4)) fail('look.photo.zoom must be from 0.5 to 4');
+}
+
 function checkThing(thing, where) {
   const fail = what => { throw new Error(`${where}: ${what}`); };
   const only = (name, object, fields) => {
@@ -62,8 +71,9 @@ function checkThing(thing, where) {
     if (!isPositive(thing.body.height) || !isPositive(thing.body.radius)) fail('body needs a height and a radius in metres');
   }
   if (thing.look) {
-    only('look', thing.look, ['mesh', 'scale']);
+    only('look', thing.look, ['mesh', 'scale', 'photo']);
     asset('look.mesh', thing.look.mesh);
+    if (thing.look.photo) checkPhoto(thing.look.photo, only, fail);
     if (thing.look.scale !== undefined && !isPositive(thing.look.scale)) fail('look.scale must be a number above 0');
   }
   for (const [name, sound] of Object.entries(thing.sounds ?? {})) asset(`sounds.${name}`, sound);
@@ -112,6 +122,7 @@ export function readLibrary(folder) {
   }).sort(byId);
 }
 
+export const photoOf = (game, id) => join(game, 'data', 'library', 'photos', `${id}.png`);
 const basePath = (game, id) => join(game, 'library', 'base', `${id}.json`);
 
 function readChanges(game) {
@@ -154,6 +165,45 @@ export function acceptThings(folder, game, ids) {
   return ids;
 }
 
+// Puts a file back as it was when what follows from the change doesn't work out.
+function replace(file, was, value, follow) {
+  const before = existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+  if (before === undefined || !isDeepStrictEqual(JSON.parse(before), was)) throw new Error(`${file} changed since you opened it. Reload the page`);
+  write(file, text(value));
+  try { return follow(); }
+  catch (error) { write(file, before); throw error; }
+}
+
+/** Replaces a library thing. Games keep theirs until they accept it. */
+export function saveThing(folder, was, thing) {
+  if (was?.id !== thing?.id || !idPattern.test(thing?.id)) throw new Error('A thing keeps its id');
+  replace(join(folder, ...thing.id.split('.'), 'thing.json'), was, thing, () => readLibrary(folder));
+}
+
+/** Replaces what a game changes about a thing, and builds, so a running game takes it. */
+export function saveChanges(game, id, was, changes) {
+  if (!idPattern.test(id)) throw new Error(`No thing ${id}`);
+  if (was?.extends !== changes?.extends) throw new Error('A game keeps what it extends');
+  replace(join(game, 'library', `${id}.json`), was, changes, () => buildLibrary(game));
+}
+
+/** Everything the page shows: the library's things, and for each game what it makes of them. */
+export function libraryPage(folder, games) {
+  const things = readLibrary(folder);
+  return { things, games: games.map(({ name, folder: game }) => {
+    try {
+      const library = new Map(things.map(thing => [thing.id, thing]));
+      const lootFile = join(game, 'data', 'loot.json');
+      return { name, tables: existsSync(lootFile) ? Object.keys(readJson(lootFile).loot ?? {}) : [],
+        things: readGame(game).map(({ id, extends: from, base, changes }) => {
+          const photo = photoOf(game, id);
+          return { id, extends: from, base, changes: { extends: from, ...changes }, news: library.has(from) ? differences(base, library.get(from)) : [],
+            ...(existsSync(photo) && { photo: Math.round(statSync(photo).mtimeMs) }) };
+        }) };
+    } catch (error) { return { name, tables: [], things: [], error: error.message }; }
+  }) };
+}
+
 // What Blockout shows of a kind, in metres. The rules count in centimetres.
 function catalogEntry(id, name, { rules = {}, body, trap }) {
   return { id, kind: idPattern.test(id) ? kindOf(id) : 'breakable', name, ...(body && { body }),
@@ -188,7 +238,7 @@ function outputs(game) {
     .map(([id, rules]) => catalogEntry(id, names[id] ?? id, { rules }));
   // What the game's assets say, as library build --unreal last read it.
   const read = optional('library', 'unreal.json');
-  const photo = id => existsSync(join(game, 'data', 'library', 'photos', `${id}.png`)) && { photo: `photos/${id}.png` };
+  const photo = id => existsSync(photoOf(game, id)) && { photo: `photos/${id}.png` };
   files['catalog.json'] = { things: [...things.map(({ id, thing }) => catalogEntry(id, thing.name, thing)), ...own].sort(byId)
     .map(entry => ({ ...entry, ...read[entry.id], ...photo(entry.id) })) };
   return files;

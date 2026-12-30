@@ -35,6 +35,10 @@ def _write(asset, values):
                 raise RuntimeError(f"No asset for {name} of {asset.get_name()}: {values[name]}")
         elif isinstance(now, unreal.Vector):
             value = unreal.Vector(value, value, value)
+        elif isinstance(now, unreal.Rotator):
+            value = unreal.Rotator(pitch=value[0], yaw=value[1], roll=value[2])
+            if now.is_near_equal(value, 0.001):
+                continue
         if now != value:
             asset.set_editor_property(name, value)
             changed = True
@@ -72,6 +76,8 @@ def run(plan):
         assets = _by_id(kind)
         for thing_id, values in kind["things"].items():
             created = thing_id not in assets
+            if created and "folder" not in kind:
+                continue
             asset = assets.setdefault(thing_id, None) or _create(kind, thing_id)
             assets[thing_id] = asset
             if _write(asset, values) or created:

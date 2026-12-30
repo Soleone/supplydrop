@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, globSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { projectAsset } from './fetch.js';
+import { applyFetch, findProject, planFetch, projectAsset } from './fetch.js';
 import { runPython } from './game-interactives.js';
 import { buildLibrary, readGame, readJson, write } from './library.js';
 import { windowsPath } from './ue-metahuman.js';
@@ -9,7 +9,8 @@ const script = new URL('../unreal/library_assets.py', import.meta.url);
 
 // A game says in its supplydrop.json under "library", by kind, which data asset shows a thing. "class" and "id", the
 // property that holds the thing's id, find it. "write" names the property for each value of the thing, such as
-// "look.mesh": "Mesh"; a kind without it is only read. "folder" is where a new one goes. "read" names the properties
+// "look.mesh": "Mesh"; a kind without it is only read. "folder" is where a new one goes, and
+// a kind without it only updates those that are there. "read" names the properties
 // Blockout needs: "size" a static mesh, "photo" a texture, "speed" in cm/s. "after" is an editor Python expression to
 // run once the assets are written. A thing's own "unreal", in the game's file, names a property's asset in this game,
 // which goes before the library's.
@@ -27,7 +28,7 @@ export function planAssets(project) {
       const own = thing.unreal?.[property];
       const value = own ?? valueAt(thing, path);
       if (value === undefined) return [];
-      if (own || typeof value !== 'object') return [[property, value]];
+      if (own || typeof value !== 'object' || Array.isArray(value)) return [[property, value]];
       const there = projectAsset(project, value);
       if (!there) missing.push(value);
       return [[property, there]];
@@ -42,7 +43,7 @@ export async function buildAssets(project, options = {}) {
   const game = dirname(project);
   const out = join(game, 'Saved', 'Supplydrop', 'library');
   rmSync(out, { recursive: true, force: true });
-  const plan = { kinds, after: kinds.flatMap(({ after }) => after ?? []), out: windowsPath(out).replaceAll('\\', '/') };
+  const plan = { kinds, after: [...new Set(kinds.flatMap(({ after }) => after ?? []))], out: windowsPath(out).replaceAll('\\', '/') };
   await runPython(project, `${readFileSync(script, 'utf8')}\nrun(json.loads(${JSON.stringify(JSON.stringify(plan))}))`, options);
   const { saved, read } = readJson(join(out, 'read.json'));
   const known = Object.entries(read).filter(([, values]) => Object.keys(values).length).sort(([a], [b]) => a < b ? -1 : 1);
@@ -56,4 +57,21 @@ export async function buildAssets(project, options = {}) {
     if (!existsSync(to) || !readFileSync(from).equals(readFileSync(to))) copyFileSync(from, to);
   }
   return { saved: saved.map(path => basename(path).split('.')[0]), files: buildLibrary(game) };
+}
+
+/** The same as a job of the page, with the assets the game doesn't have yet fetched first. */
+export function planLibrary(db, { project: name }) {
+  const { file: project } = findProject(db, name);
+  const { missing } = planAssets(project);
+  const fetch = missing.length && planFetch(db, missing, project, 'inherit', undefined, { keepExisting: true });
+  return { project, packs: [], blockers: [], ...(fetch && { fetch, packs: fetch.packs, generated: fetch.generated, blockers: fetch.blockers }), library: true };
+}
+
+export async function applyLibrary({ project, fetch, blockers }, options) {
+  if (blockers.length) throw new Error(`Can't update the game: ${blockers.join('; ')}`);
+  const fetched = fetch ? await applyFetch(fetch, options) : { project, copied: [] };
+  options.signal?.throwIfAborted();
+  options.onPhase?.('saving');
+  const { saved } = await buildAssets(project, options);
+  return { ...fetched, library: saved };
 }

@@ -171,7 +171,7 @@ function ownFolder(value) {
 }
 
 // The settings the page can change, and what makes a valid one from what it sent. An empty one is taken out.
-const editable = { unrealExe: unrealEditor, metahumanProject: unrealProject, scratch: ownFolder, cache: ownFolder, meshModels: ownFolder,
+const editable = { library: ownFolder, unrealExe: unrealEditor, metahumanProject: unrealProject, scratch: ownFolder, cache: ownFolder, meshModels: ownFolder,
   vision: value => value, llms: value => value, limits: value => value, editors: value => value };
 
 export const shownSettings = config => Object.fromEntries(Object.keys(editable).filter(key => key in config).map(key => [key, config[key]]));

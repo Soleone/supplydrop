@@ -7,7 +7,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { planAssets } from '../src/library-assets.js';
-import { acceptThings, buildLibrary, diffLibrary, merge, readGame, readLibrary } from '../src/library.js';
+import { acceptThings, buildLibrary, diffLibrary, libraryPage, merge, readGame, readLibrary, saveChanges, saveThing } from '../src/library.js';
 
 const all = ['item.salve', 'npc.guard', 'trap.pendulum', 'trap.wall-dart', 'weapon.sword'];
 
@@ -158,4 +158,26 @@ test('the catalog shows what the game\'s assets last said', t => {
   const things = Object.fromEntries(read('data/library/catalog.json').things.map(thing => [thing.id, thing]));
   assert.equal(things['npc.guard'].speed, 1.4);
   assert.deepEqual([things['item.salve'].size, things['item.salve'].photo], [[0.3, 0.3, 0.28], 'photos/item.salve.png']);
+});
+
+test('the page saves a game\'s changes and shared things, and puts a refused one back', t => {
+  const { library, game, read } = setup(t);
+  acceptThings(library, game, all);
+  const games = [{ name: 'Game', folder: game }];
+  // What the page sends back is what it read.
+  const guard = libraryPage(library, games).games[0].things.find(({ id }) => id === 'npc.guard').changes;
+  saveChanges(game, 'npc.guard', guard, { ...guard, rules: { loot: 'loot.common', health: 80 } });
+  assert.equal(read('data/library/kinds/npc.guard.json').npcs['npc.guard'].health, 80);
+  assert.throws(() => saveChanges(game, 'npc.guard', guard, guard), /changed since you opened it/);
+  const saved = read('library/npc.guard.json');
+  assert.throws(() => saveChanges(game, 'npc.guard', saved, { ...guard, rules: { loot: 'loot.gone' } }), /loot.gone/);
+  assert.deepEqual(read('library/npc.guard.json'), saved);
+
+  const salve = readLibrary(library).find(({ id }) => id === 'item.salve');
+  const photo = { angle: [-20, 40, 0], zoom: 1.5 };
+  saveThing(library, salve, { ...salve, look: { ...salve.look, photo } });
+  assert.throws(() => saveThing(library, { ...salve, look: { ...salve.look, photo } }, { ...salve, look: { ...salve.look, photo: { ...photo, zoom: 9 } } }), /zoom/);
+  const page = libraryPage(library, games);
+  assert.deepEqual(page.games[0].tables, ['loot.common']);
+  assert.deepEqual(page.games[0].things.find(({ id }) => id === 'item.salve').news.map(({ field }) => field), ['look › photo › angle', 'look › photo › zoom']);
 });
