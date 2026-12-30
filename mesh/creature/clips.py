@@ -184,7 +184,8 @@ def settle(M, joints, below, lowest):
             hi = a
     return (bent, lo)
 
-def make(c, base, d, below, parts, hooves):
+def make(c, base, d, below, parts, hooves, tip=False):
+    """tip: a deep crouch lifts the shoulders alone off the ground, not the whole body."""
     trunk, core, torso, face, tail, limbs = parts
     H = base[2, 2, 3]
     n = c['end'] + 1
@@ -200,6 +201,7 @@ def make(c, base, d, below, parts, hooves):
     rest = np.c_[d['skin_v'], np.ones(len(d['skin_v']))]
     W = d['skin_w'] / d['skin_w'].sum(1, keepdims=True)
     skin = lambda M, i: np.einsum('vj,jab,vb->va', W[i], M @ inv, rest[i], optimize=True)[:, :3]
+    front = W[limbs][:, [7, 8, 24, 10, 11, 25]].sum(1) > 0.5
     out = []
     miss = np.zeros(n)
     for f in t:
@@ -251,11 +253,15 @@ def make(c, base, d, below, parts, hooves):
                     miss[f] = max(miss[f], e[0])
             if hooves and loose[f] == 0:
                 M = fold_knees(M[None], {p: ch[p][f:f + 1, 2] for p in ('FL', 'FR')}, base)[0]
-            sunk = -skin(M, limbs)[:, 2].min()
+            heights = skin(M, limbs)[:, 2]
+            sunk = -heights.min()
             if sunk < 0.001 or loose[f] > 0 or again == 11:
                 break
             M = stood
-            M[below[2], 2, 3] += 1.5 * sunk
+            if tip and front[heights.argmin()]:
+                spin(M, below[2], turn((-np.degrees(1.5 * sunk / (M[2, 1, 3] - M[7, 1, 3])), 0, 0)), M[2, :3, 3].copy())
+            else:
+                M[below[2], 2, 3] += 1.5 * sunk
         if loose[f] > 0:
             # a fallen body rests on its side, not on its head or tail
             M[below[2], 2, 3] += max(-skin(M, torso)[:, 2].min(), 0)
@@ -317,6 +323,8 @@ def main(folder, hooves, strike, kind=None):
         report['Run'] = report.pop('Trot')
     for name, c in clips.items():
         M, P, miss = make(c, base, d, below, parts, hooves)
+        if miss.max() > 1:
+            M, P, miss = min((M, P, miss), make(c, base, d, below, parts, hooves, tip=True), key=lambda clip: clip[2].max())
         np.savez(folder / f'{name}.npz', M=M, P=P)
         report[name] = dict(frames=len(M), loops=name == 'Eat', metres_per_second=0, slip_mm=round(float(miss.max()), 2),
             stretched=round(strain(d, P), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))

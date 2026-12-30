@@ -1,6 +1,7 @@
 """Idle, Walk, Trot and Run with paws that stay where they stand. blender -b -P plant.py -- folder paws|hooves
 Writes one file per clip (M: joint matrices, P: skin, per frame) and clips.json."""
 import sys, json, numpy as np
+from itertools import product
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 import walk
@@ -227,11 +228,12 @@ def slide(P, on, v, paws):
                 slip.append(np.linalg.norm(patch_step(q, t, len(q)) - [0, v / FPS]))
     return max(slip) * 1000
 
-def planted(d, clip, stand, drop, paws, hooves):
-    """One clip with its paws held to the ground and the body lowered by a share of the hip height, so that they reach."""
+def planted(d, clip, stand, drop, paws, hooves, calm=1):
+    """One clip with its paws held to the ground and the body lowered by a share of the hip height, so that they reach. calm: the share of the trunk's rise and rock that is left, with shorter strides."""
     hip = d['bind'][2][2, 3]
     if gait := walk.gaits(hooves).get(clip):
         fold = (lambda M, z: fold_knees(M, z, stand)) if hooves else lambda M, z: fold_wrists(M, z, 0.19)
+        gait = dict(gait, bounce=calm * gait['bounce'], rock=calm * gait['rock'], stride=(0.7 + 0.3 * calm) * gait['stride'])
         M, _, on, v, miss = walk.make(d, stand, gait, drop, LEGS, WRIST, paws.get, solve, fold)
         return (M, on, v, miss)
     z, on, v = support(clip)
@@ -262,12 +264,12 @@ def main(folder, hooves):
     for clip in ('Idle', 'Walk', 'Trot', 'Run'):
         gait = clip in walk.gaits(hooves)
         tries = []
-        # the least crouch that keeps the paws still and in reach, or the stillest one
-        for drop in range(11) if gait else range(0, 15, 2):
-            M, on, v, miss = planted(d, clip, stand, drop / 100, paws, hooves)
+        # the least crouch that keeps the paws still and in reach, or the stillest one. Low shoulders can't rock much, or the front knees hit the ground
+        for calm, drop in product((1, 0.5, 0.25) if gait else (1,), range(11) if gait else range(0, 15, 2)):
+            M, on, v, miss = planted(d, clip, stand, drop / 100, paws, hooves, calm)
             P = np.einsum('vj,fjab,vb->fva', W, M @ np.linalg.inv(d['bind']), rest, optimize=True)[..., :3]
             best = (slide(P, on, v, paws), drop, M, P, v)
-            if best[0] <= (0.8 if clip == 'Run' else 0.4) and miss < 0.5:
+            if best[0] <= (0.8 if clip == 'Run' else 0.4) and miss < 0.5 and P[..., 2].min() > -0.004:
                 break
             tries.append(best)
         else:

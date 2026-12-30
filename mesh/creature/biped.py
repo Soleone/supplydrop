@@ -343,7 +343,7 @@ class Biped:
         tries = [(k, 0) for k in np.arange(0.3, 1.1, 0.1)] + [(1, sink) for sink in np.arange(0.04, 0.4, 0.04)]
         for k, more in zip(tries, tries[1:]):
             # or as far as its body allows
-            if low(k)[0] < 0.015 or low(more)[1] < -0.02:
+            if low(k)[0] < 0.015 or low(more)[1] < -0.006:
                 break
         print('eats with', k)
         return bent(*k)
