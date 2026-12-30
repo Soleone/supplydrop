@@ -26,21 +26,20 @@ def save(path, coords, values, to_grid):
                         values=(values.clamp(0, 1) * 255).round().byte().cpu().numpy())
 
 
-def key(cells):
-    return (cells[:, 0] << 42) + (cells[:, 1] << 21) + cells[:, 2]
+def key(x, y, z):
+    return (x << 42) + (y << 21) + z
 
 
-def sample(points, coords, values):
+def sample(points, keys, values):
     """The cells within a cell and a half of every point, weighted smoothly by distance. The pattern of the grid doesn't
     show then. Also the sum of the weights, 0 where there are no cells."""
-    keys, order = key(coords).sort()
-    values = values[order]
     middle = points.floor()
     away = points - middle - .5
     weights = torch.stack([(.5 - away) ** 2 / 2, .75 - away ** 2, (.5 + away) ** 2 / 2])
-    sums, total = torch.zeros(len(points), values.shape[1], device="cuda"), torch.zeros(len(points), 1, device="cuda")
+    centers = key(*middle.long().T)
+    sums, total = values.new_zeros((len(points), values.shape[1])), values.new_zeros((len(points), 1))
     for x, y, z in itertools.product(range(3), repeat=3):
-        wanted = key(middle.long() + torch.tensor([x, y, z], device="cuda") - 1)
+        wanted = centers + key(x - 1, y - 1, z - 1)
         place = torch.searchsorted(keys, wanted).clamp(max=len(keys) - 1)
         weight = (weights[x, :, 0] * weights[y, :, 1] * weights[z, :, 2] * (keys[place] == wanted))[:, None]
         sums += weight * values[place]
@@ -50,14 +49,20 @@ def sample(points, coords, values):
 
 def read(grid, points):
     """Where the rebuilt surface left the cells behind, coarser ones fill in."""
-    coords = torch.tensor(grid["coords"].astype(np.int64), device="cuda")
-    values = torch.tensor(grid["values"], device="cuda").float() / 255
-    out, weight = sample(points, coords, values)
+    keys, order = key(*torch.as_tensor(grid["coords"].astype(np.int64), device=points.device).T).sort()
+    values = torch.as_tensor(grid["values"], device=points.device)[order].float() / 255
+    del order
+    out, weight = sample(points, keys, values)
     while (missing := weight < 1e-4).any():
         points = points / 2
-        coords, back, count = torch.unique(coords // 2, dim=0, return_inverse=True, return_counts=True)
-        values = torch.zeros(len(coords), values.shape[1], device="cuda").index_add_(0, back, values) / count[:, None]
-        out[missing], weight[missing] = sample(points[missing], coords, values)
+        # Halve all three packed coordinates without carrying a low bit into the next axis.
+        parents = (keys & ~key(1, 1, 1)) >> 1
+        keys, back, count = torch.unique(parents, return_inverse=True, return_counts=True)
+        values = values.new_zeros((len(keys), values.shape[1])).index_add_(0, back, values) / count[:, None]
+        del parents, back, count
+        out[missing], weight[missing] = sample(points[missing], keys, values)
+    if out.shape[1] == 5:  # older grids predate opacity, but the texture encoder needs all six channels
+        out = torch.cat([out, torch.ones_like(out[:, :1])], 1)
     return out
 
 
@@ -100,10 +105,13 @@ def on_head(points, grid):
 
 def see_through(grid, points):
     """Which of these points, in the mesh's own coordinates, are glass."""
-    if grid["values"].shape[1] < 6:
-        return torch.zeros(len(points), dtype=torch.bool, device="cuda")
-    matrix = torch.tensor(grid["to_grid"], device="cuda", dtype=torch.float32)
-    return torch.cat([read(grid, part @ matrix[:3, :3].T + matrix[:3, 3])[:, 5] < GLASS for part in points.split(BATCH)])
+    values = grid["values"]
+    # An average of opaque cells can never be glass. Most props need no grid lookup at all.
+    if values.shape[1] < 6 or values[:, 5].min() >= GLASS * 255:
+        return torch.zeros(len(points), dtype=torch.bool, device=points.device)
+    matrix = torch.as_tensor(grid["to_grid"], device=points.device, dtype=torch.float32)
+    opacity = {"coords": grid["coords"], "values": values[:, 5:6]}
+    return torch.cat([read(opacity, part @ matrix[:3, :3].T + matrix[:3, 3])[:, 0] < GLASS for part in points.split(BATCH)])
 
 
 if __name__ == "__main__":
