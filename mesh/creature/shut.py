@@ -239,7 +239,10 @@ def tucked(v, f, jaw, hinge, way, down, long, wide, turn):
         tip = reach.argmax()
         best = (0, 0, 0, 0, 0)
         for k in range(tip + 1, min(tip + 14, len(reach) - 3)):
-            chin = reach[k:].max()
+            chin, lip = reach[k:].max(), reach[k:k + 10]
+            # a beard may stand out as far again, below a lip that does not fall back
+            if np.ptp(lip) < 0.06 * long:
+                chin = lip.max()
             # it is blunt, unlike a beak or a tooth
             if (reach[k:] > chin - 0.08 * long).sum() * cell > 0.07 * long:
                 best = max(best, (reach[k - 1] - chin, reach[tip], chin, heights[tip], heights[k]))

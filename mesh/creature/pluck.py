@@ -86,16 +86,17 @@ def one_tail(body, v, f):
     skin = Skin(v, f)
     p = bridged(surface_points(v, f, 60000))
     ends = [tip for tip, *_ in branches(p) if tip[2] > 0.06 and tip[1] > 0.4 * v[:, 1].max()]
-    # a spike or a lock of fur is shorter
-    tails = sorted((x for x in map(skin.tail, ends) if len(x[0]) * STEP > 0.3), key=lambda x: -x[0][0, 2])
-    if not tails:
+    # a spike or a lock of fur is shorter, and a spare tail may be half sunk into the thigh
+    tails = sorted((x for x in map(skin.tail, ends) if len(x[0]) * STEP > 0.2), key=lambda x: -x[0][0, 2])
+    long = [i for i, (line, _) in enumerate(tails) if len(line) * STEP > 0.3]
+    if not long:
         return v, f, None
-    (line, kept), *rest = tails
-    if rest:
+    line, kept = tails.pop(long[0])
+    if tails:
         nose, tip = skin.p[:, 1].argmin(), kept.argmin()
         # up to where it forks off the one that stays, or grows out of the body
-        gone = np.any([away < min(len(x) * STEP, (away[tip] + away[nose] - kept[nose]) / 2) for x, away in rest], 0)
-        print('took off', len(rest), 'more tails')
+        gone = np.any([away < min(len(x) * STEP, (away[tip] + away[nose] - kept[nose]) / 2) for x, away in tails], 0)
+        print('took off', len(tails), 'more tails')
         body.data.vertices.foreach_set('co', v.astype(np.float32).ravel())
         v, f = trim(body, gone[skin.spot][f].any(1))
     return v, f, line[-1]
