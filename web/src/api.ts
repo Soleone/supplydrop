@@ -1204,10 +1204,13 @@ export type FetchPlan = {
     largestDependencies?: { package: string; bytes: number; mb: number; kind: string }[];
     heavyTextures?: { count: number; bytes: number; mb: number };
   }[];
-  conflicts: { package: string; file?: string; packs?: string[] }[];
+  /** Picked assets two packs have a different file for. */
+  conflicts: { package: string; packs: string[] }[];
   blockers: string[];
-  /** How many clips of a set the project already has. They stay as they are. */
+  /** How many of the picks the project already has. They stay as they are. */
   present?: number;
+  /** Files the picks need that the project already has. They stay as they are. */
+  shared?: string[];
 };
 
 export type FetchPhase = {

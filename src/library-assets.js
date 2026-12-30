@@ -71,7 +71,7 @@ export async function buildAssets(project, options = {}) {
 export function planLibrary(db, { project: name }) {
   const { file: project } = findProject(db, name);
   const { missing } = planAssets(project);
-  const fetch = missing.length && planFetch(db, missing, project, 'inherit', undefined, { keepExisting: true });
+  const fetch = missing.length && planFetch(db, missing, project);
   return { project, packs: [], blockers: [], ...(fetch && { fetch, packs: fetch.packs, generated: fetch.generated, blockers: fetch.blockers }), library: true };
 }
 

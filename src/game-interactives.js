@@ -63,7 +63,7 @@ export function planInteractives(db, { project: name, interactives: { save } }) 
   const picked = Object.values(values).filter(value => typeof value === 'string' && value.includes('\n')).map(value => value.split('\n'))
     .filter(([from]) => ![plugin, name].includes(from)).map(([from, mesh]) => ({ pack: from, path: mesh }));
   const missing = [...new Map(picked.map(mesh => [`${mesh.pack}\n${mesh.path}`, mesh])).values()].filter(mesh => !projectAsset(project, mesh));
-  const fetch = missing.length && planFetch(db, missing, project, 'inherit', undefined, { keepExisting: true });
+  const fetch = missing.length && planFetch(db, missing, project);
   return { ...plan, ...(fetch && { fetch, packs: fetch.packs, generated: fetch.generated, blockers: fetch.blockers }), interactives: { name, save } };
 }
 

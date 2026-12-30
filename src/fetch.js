@@ -97,19 +97,16 @@ const sharedMaterial = (folder = '/Game') => `${folder}/Generated/M_Generated`;
 
 // Generated meshes import from their FBX into a fresh folder each: re-importing over old textures keeps stale ones.
 // A motion has no FBX until it is added.
-function planGenerated(db, chosen, project, content, nanite, keepExisting) {
+function planGenerated(db, chosen, project, nanite) {
   const { packsFolder: folder, characterSkeleton, characterPostProcess, chest } = projectSettings(project);
   const get = db.prepare('SELECT kind, source FROM assets WHERE pack = ? AND path = ?');
   const blockers = [];
-  const conflicts = [];
-  const picks = keepExisting ? chosen.filter(({ pack, path }) => !existsSync(join(content, relative(generatedFolder(folder, pack, path))))) : chosen;
-  const items = picks.map(({ pack, path }) => {
+  const items = chosen.map(({ pack, path }) => {
     const { kind, source } = get.get(pack, path);
     const { file, generated } = JSON.parse(source);
     const assembly = generated.delivery?.assembly;
     const isMetahuman = assembly === 'metahuman-garment';
     const to = generatedFolder(folder, pack, path);
-    if (existsSync(join(content, relative(to)))) conflicts.push({ package: to, file: join(content, relative(to)) });
     if (kind === 'animation') {
       if (!existsSync(nativePath(file))) blockers.push(`${path}: its file is missing at ${file}`);
       return { pack, path, kind, clip: file, to, skeleton: characterSkeleton };
@@ -154,7 +151,7 @@ function planGenerated(db, chosen, project, content, nanite, keepExisting) {
   if (items.some(item => !['static-mesh', 'sound', 'texture'].includes(item.kind) && !item.clips && item.assembly !== 'metahuman-garment' && !item.skeleton)) {
     blockers.push(`Set characterSkeleton (and characterPostProcess) under In this game in the page's project list, or in ${settingsFile(project)}, to import generated characters and motions`);
   }
-  return { items, blockers, conflicts };
+  return { items, blockers };
 }
 const inContent = (content, name) => ['.uasset', '.umap'].map(ext => join(content, relative(name)) + ext).find(existsSync);
 const placed = (name, folder) => folder ? name.replace(/^\/Game(?=\/)/, folder) : name;
@@ -376,43 +373,53 @@ function catalogPackages(db, pack) {
 
 // Plans copying picked assets and every package they need into an Unreal project. Fab only downloads whole packs,
 // so we stage whole packs when necessary, but copy only the closure. Planning touches nothing.
-// With keepExisting, what the project already has stays and only the rest is added. Clips need little more than their
-// skeleton, which one set shares with the next.
-export function planFetch(db, chosen, project, nanite = 'inherit', update, { keepExisting = false, meshOnly = false, maxTex } = {}) {
+// What the project already has stays as it is and only the rest is added: assets of one pack share materials and
+// textures, and clips share a skeleton.
+export function planFetch(db, chosen, project, nanite = 'inherit', update, { meshOnly = false, maxTex } = {}) {
   if (typeof meshOnly !== 'boolean') throw new Error('meshOnly must be a boolean');
   const engine = JSON.parse(readFileSync(project, 'utf8')).EngineAssociation;
   const content = join(dirname(project), 'Content');
   const isGenerated = db.prepare("SELECT 1 FROM assets WHERE pack = ? AND path = ? AND json_extract(source, '$.generated') IS NOT NULL");
-  const generated = planGenerated(db, chosen.filter(pick => isGenerated.get(pick.pack, pick.path)), project, content, nanite, keepExisting);
+  const { packsFolder: folder, maxTextureSize } = projectSettings(project);
+  const made = chosen.filter(pick => isGenerated.get(pick.pack, pick.path));
+  const fromPacks = chosen.filter(pick => !made.includes(pick));
+  const imported = ({ pack, path }) => existsSync(join(content, relative(generatedFolder(folder, pack, path))));
+  // One generated asset on its own may be a newer version of what the project has.
+  const maybeUpdate = chosen.length === 1 && made.some(imported);
+  let generated = planGenerated(db, maybeUpdate ? made : made.filter(pick => !imported(pick)), project, nanite);
   let review;
   if (chosen.length === 1 && generated.items.length && generated.items[0].fbx && !generated.items[0].clips && !generated.items[0].opens && engine === '5.9') {
     try {
       const candidate = reviewUpdate(project, generated.items[0]);
       if (candidate.recover || !generated.blockers.length) review = candidate;
     } catch (error) {
-      if (generated.conflicts.length || update !== undefined) generated.blockers.push(error.message);
+      if (maybeUpdate || update !== undefined) generated.blockers.push(error.message);
     }
   }
   if (update !== undefined) {
     if (!review || review.token !== update || nanite !== 'inherit') throw new Error('Update not approved for this delivery. Review the fetch plan again.');
     if (review.recover) generated.blockers = [];
-  } else if (generated.conflicts.length || review?.recover) {
-    generated.blockers.push(review?.recover ? 'Recover the interrupted update before fetching.' : 'Generated asset already imported. Normal fetch cannot overwrite it.');
+  } else if (review?.recover) {
+    generated.blockers.push('Recover the interrupted update before fetching.');
+  } else if (review) {
+    generated.blockers.push('Generated asset already imported. Normal fetch cannot overwrite it.');
+  } else if (maybeUpdate) {
+    generated = { ...generated, items: [] };
   }
-  const { packsFolder: folder, maxTextureSize } = projectSettings(project);
   const parsedMaxTex = maxTex !== undefined && maxTex !== null && maxTex !== ''
     ? parseMaxTextureSize(maxTex, { allowZero: true, label: '--max-tex' })
     : undefined;
   const effectiveMaxTex = meshOnly ? null : parsedMaxTex === 0 ? null : (parsedMaxTex ?? maxTextureSize ?? null);
-  const picks = chosen.filter(pick => !isGenerated.get(pick.pack, pick.path) && !(keepExisting && inContent(content, placed(packageOf(pick.path), folder))));
+  const picks = fromPacks.filter(pick => !inContent(content, placed(packageOf(pick.path), folder)));
   const present = chosen.length - picks.length - generated.items.length;
   const owner = new Map();
+  const shared = new Set();
   const conflicts = [];
   const blockers = [];
   const estimates = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fab_queue'").get()
     && db.prepare('SELECT estimatedBytes FROM fab_queue WHERE id = ? AND engine = ?');
   const stagedSizes = db.prepare('SELECT sum(bytes) AS bytes FROM packages WHERE pack = ?');
-  const packs = [...Map.groupBy(picks, pick => pick.pack)].map(([pack, picked]) => {
+  const packs = [...Map.groupBy(picks, pick => pick.pack)].flatMap(([pack, picked]) => {
     const info = db.prepare(`SELECT max(json_extract(source, '$.fabTitle')) AS title, max(json_extract(source, '$.fabUrl')) AS fabUrl,
       max(json_extract(source, '$.fabEngineVersion')) AS engineVersion FROM assets WHERE pack = ?`).get(pack);
     const label = info.title ?? pack;
@@ -420,14 +427,16 @@ export function planFetch(db, chosen, project, nanite = 'inherit', update, { kee
     const pickedPackages = picked.map(pick => packageOf(pick.path));
     const skip = meshOnly ? (name, entry) => isMaterialOrTexture(infoByPackage.get(name), entry) : undefined;
     const { found, missing } = closure(pickedPackages, catalogPackages(db, pack), { skip });
-    for (const name of found.keys()) {
+    for (const [name, bytes] of found) {
       const to = placed(name, folder);
-      const existing = inContent(content, to);
-      if (keepExisting && (existing || owner.has(to))) found.delete(name);
-      else if (existing) conflicts.push({ package: to, file: existing });
-      else if (owner.has(to)) conflicts.push({ package: to, packs: [owner.get(to), pack] });
-      else owner.set(to, pack);
+      const other = owner.get(to);
+      if (inContent(content, to)) shared.add(to);
+      else if (!other) { owner.set(to, { pack, bytes }); continue; }
+      // Packs repeat common files, so the first one serves both. A picked asset that would come out as another file doesn't.
+      else if (pickedPackages.includes(name) && other.bytes !== bytes) conflicts.push({ package: to, packs: [other.pack, pack] });
+      found.delete(name);
     }
+    if (!found.size && !missing.length) return [];
     if (missing.length) blockers.push(`${label}: ${missing.length} packages have no dependency graph; ingest a newer export of this pack`);
     if (!info.fabUrl || !info.engineVersion) blockers.push(`${label}: not a queued Fab pack, so it cannot be downloaded`);
     if (version(engine) && version(info.engineVersion) && older(version(engine), version(info.engineVersion))) {
@@ -441,10 +450,10 @@ export function planFetch(db, chosen, project, nanite = 'inherit', update, { kee
   });
   const skeletons = unlinkedSkeletons(db, chosen, project, content);
   if (present === chosen.length) blockers.push('Everything here is already in the project');
-  if (conflicts.length) blockers.push(`${conflicts.length} packages already exist in the project or come from two packs`);
+  if (conflicts.length) blockers.push(`Two packs have a different file for ${conflicts.map(({ package: name }) => name).join(', ')}. Fetch one of them`);
   return { project, engine, content, ...(review && { review }), ...(update && { update }), ...(folder && { packsFolder: folder }),
     ...(meshOnly && { meshOnly: true }), ...(effectiveMaxTex && { maxTex: effectiveMaxTex }),
-    ...(keepExisting && { keepExisting, present }), ...(skeletons && { skeletons }), packs, conflicts: [...conflicts, ...generated.conflicts],
+    ...(present && { present }), ...(shared.size && { shared: [...shared].sort() }), ...(skeletons && { skeletons }), packs, conflicts,
     blockers: [...blockers, ...generated.blockers], ...(generated.items.length && { generated: generated.items }) };
 }
 
@@ -815,8 +824,8 @@ async function copyPacks(plan, { db, worker, scratch, cache, signal, onProgress,
           processed = JSON.parse(readFileSync(resultPath, 'utf8'));
         }
       }
-      // An earlier pack of this fetch may have brought the same package.
-      const wanted = plan.keepExisting ? names.filter(name => !inContent(plan.content, name)) : names;
+      // The project's own files stay, and so do those an earlier pack of this fetch brought.
+      const wanted = names.filter(name => !inContent(plan.content, name));
       const files = filesFor(wanted);
       phase('copying', { files: files.length });
       log(`copying ${files.length} files`);

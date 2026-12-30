@@ -16,7 +16,7 @@ import { DatabaseSync } from 'node:sqlite';
 import sharp from 'sharp';
 import { labelInput } from '../src/labelers.js';
 import { noteStore } from '../src/interactives.js';
-import { applyFetch } from '../src/fetch.js';
+import { applyFetch, planFetch } from '../src/fetch.js';
 import { openCatalog, saveMotionSet } from '../src/catalog.js';
 import { editorLock, initQueue, queueAdd } from '../src/queue.js';
 import { packRevision, retainPack } from '../src/retained-packs.js';
@@ -635,7 +635,9 @@ test('browse.adding: plans dependency closures and streams page and CLI fetches'
   assert.deepEqual(await plan('/Game/Props/SM_Pillar.SM_Pillar'), planned);
 
   writeFileSync(join(f.dir, 'Game', 'Content', 'Props', 'T_Moss.uasset'), '');
-  assert.deepEqual((await plan('/Game/Props/SM_Pillar.SM_Pillar')).conflicts.map(c => c.package), ['/Game/Props/T_Moss']);
+  const sharing = await plan('/Game/Props/SM_Pillar.SM_Pillar');
+  assert.deepEqual([sharing.blockers, sharing.conflicts, sharing.shared], [[], [], ['/Game/Props/T_Moss']]);
+  assert.deepEqual(sharing.packs[0].packages.map(p => p.package), ['/Game/Props/SM_Pillar', '/Game/Props/MI_Moss']);
   assert.match((await plan('/Game/Props/SM_Loose.SM_Loose')).blockers[0], /no dependency graph/);
   writeFileSync(project, JSON.stringify({ EngineAssociation: '5.7' }));
   assert.match((await plan('/Game/Props/SM_Pillar.SM_Pillar')).blockers.join(), /needs Unreal 5.8 or newer/);
@@ -666,7 +668,15 @@ writeFileSync(manifest, JSON.stringify({ packages: {
   assert.deepEqual(readdirSync(join(f.dir, 'Game', 'Content', 'Props')).sort(),
     ['MI_Moss.uasset', 'SM_Pillar.uasset', 'T_Mask.uasset', 'T_Moss.uasset', 'T_Moss.ubulk']);
   assert.deepEqual(readdirSync(scratch), []);
-  assert.match((await plan('/Game/Props/SM_Pillar.SM_Pillar')).blockers.join(), /already exist/);
+  assert.deepEqual((await plan('/Game/Props/SM_Pillar.SM_Pillar')).blockers, ['Everything here is already in the project']);
+  // A shared file the project changed since stays, and the picked asset comes in beside it.
+  const inProps = name => join(f.dir, 'Game', 'Content', 'Props', name);
+  rmSync(inProps('SM_Pillar.uasset'));
+  writeFileSync(inProps('T_Moss.uasset'), 'mine');
+  const again = await plan('/Game/Props/SM_Pillar.SM_Pillar', '--apply', '--stage-worker', worker, '--scratch', scratch, '--cache', join(f.dir, 'cache'));
+  assert.deepEqual([again.copied[0].packages, again.copied[0].files], [1, 1]);
+  assert.equal(readFileSync(inProps('SM_Pillar.uasset'), 'utf8'), 'SM_Pillar.uasset');
+  assert.equal(readFileSync(inProps('T_Moss.uasset'), 'utf8'), 'mine');
 
   // The page plans and adds to listed projects only, one add at a time in the background.
   const other = join(f.dir, 'Other', 'Other.uproject');
@@ -711,7 +721,7 @@ writeFileSync(manifest, JSON.stringify({ packages: {
     job = await jobAt(second.id);
   } while (job.state === 'queued' || job.state === 'running');
   assert.equal(job.state, 'failed');
-  assert.match(job.error, /Fetch blocked: .*already exist/);
+  assert.match(job.error, /Fetch blocked: Everything here is already/);
   assert.equal((await jobAt(first.id)).result.copied[0].files, 5);
   let stream = '';
   while (!/"state":"done"/.test(stream)) {
@@ -726,10 +736,6 @@ writeFileSync(manifest, JSON.stringify({ packages: {
   assert.deepEqual(completed.phases.map(phase => phase.name), ['queued', 'starting', 'downloading', 'dependencies', 'copying', 'rescanning', 'done']);
   assert.deepEqual(completed.picked, ['SM_Pillar']);
   assert.equal(completed.source, 'page');
-  // A library thing's mesh can share files with what the game already has.
-  rmSync(join(f.dir, 'Other', 'Content', 'Props', 'SM_Pillar.uasset'));
-  const kept = await post('/api/fetch/plan', { ...target, keepExisting: true });
-  assert.deepEqual([kept.blockers, kept.packs[0].packages.map(entry => entry.package)], [[], ['/Game/Props/SM_Pillar']]);
   rmSync(join(f.dir, 'Other', 'Content', 'Props'), { recursive: true });
   const remote = ['fetch', '--server', new URL(url).port, '--project', 'Other', '--pack', 'Ruins', '--path', target.path];
   assert.deepEqual(await f.cli(...remote), { ...planned, project: other, content: join(f.dir, 'Other', 'Content') });
@@ -738,7 +744,7 @@ writeFileSync(manifest, JSON.stringify({ packages: {
   assert.deepEqual(JSON.parse(stdout), { ...applied, project: other });
   assert.match(stderr, /Ruins: fake dependencies ready/);
   assert.match(stderr, /Ruins: copying 5 files/);
-  await assert.rejects(f.cli(...remote, '--apply'), /Fetch blocked: .*already exist/);
+  await assert.rejects(f.cli(...remote, '--apply'), /Fetch blocked: Everything here is already/);
   rmSync(join(f.dir, 'Other', 'Content', 'Props'), { recursive: true });
   writeFileSync(join(settings.XDG_CONFIG_HOME, 'supplydrop', 'config.json'), JSON.stringify({ port: Number(new URL(url).port) }));
   const defaultFetch = (...args) => run(process.execPath, [cli, 'fetch', '--project', 'Other', '--pack', 'Ruins', '--path', target.path, ...args],
@@ -750,6 +756,32 @@ writeFileSync(manifest, JSON.stringify({ packages: {
   const { jobs } = await f.cli('fetch', '--status', '--server', new URL(url).port);
   assert.deepEqual([jobs[0].source, jobs[0].state, jobs[0].picked], ['cli', 'done', ['SM_Pillar']]);
   assert.deepEqual((await post('/api/projects', { remove: 'Other' })).projects.map(p => p.name), ['Game']);
+});
+
+test('browse.adding: two packs share common files, but two different picks for one path need a choice', async t => {
+  const f = fixture(t);
+  const sizes = { One: { SM_Crate: 5, SM_Same: 3 }, Two: { SM_Crate: 6, SM_Same: 3, SM_Barrel: 4 } };
+  for (const [pack, meshes] of Object.entries(sizes)) {
+    const metadata = { fabTitle: pack, fabUrl: `https://www.fab.com/listings/${pack}`, fabEngineVersion: 'UE_5.8' };
+    await f.cli('ingest', f.writeManifest(pack, Object.keys(meshes).map(name => ({ ...mesh(name), metadata })), {
+      ...Object.fromEntries(Object.entries(meshes).map(([name, bytes]) => [`/Game/Props/${name}`, { uses: ['/Game/Props/M_Wood'], bytes }])),
+      '/Game/Props/M_Wood': { uses: [], bytes: pack.length + Object.keys(meshes).length },
+    }));
+  }
+  const project = join(f.dir, 'Game', 'Game.uproject');
+  mkdirSync(join(f.dir, 'Game', 'Content'), { recursive: true });
+  writeFileSync(project, JSON.stringify({ EngineAssociation: '5.9' }));
+  const db = openCatalog(join(f.dir, 'catalog.sqlite'));
+  t.after(() => db.close());
+  const plan = (...picks) => planFetch(db, picks.map(([pack, name]) => ({ pack, path: `/Game/Props/${name}.${name}` })), project);
+  const packages = found => found.packs.map(({ pack, packages }) => [pack, packages.map(p => p.package.split('/').at(-1))]);
+
+  const both = plan(['One', 'SM_Crate'], ['Two', 'SM_Barrel']);
+  assert.deepEqual([both.blockers, packages(both)], [[], [['One', ['SM_Crate', 'M_Wood']], ['Two', ['SM_Barrel']]]]);
+  assert.deepEqual(packages(plan(['One', 'SM_Same'], ['Two', 'SM_Same'])), [['One', ['SM_Same', 'M_Wood']]], 'a pack that adds nothing is not downloaded');
+  const clash = plan(['One', 'SM_Crate'], ['Two', 'SM_Crate']);
+  assert.deepEqual(clash.conflicts, [{ package: '/Game/Props/SM_Crate', packs: ['One', 'Two'] }]);
+  assert.match(clash.blockers.join(), /Two packs have a different file for \/Game\/Props\/SM_Crate/);
 });
 
 test('browse.add-set: a set of clips is added whole, and what the project has stays', async t => {
@@ -1071,7 +1103,7 @@ test('fetch puts packs under the folder a project keeps them in, moved by the wo
   assert.deepEqual(planned.packs[0].packages.map(p => [p.package, p.to]),
     [['/Game/Props/SM_Pillar', '/Game/Packs/Props/SM_Pillar'], ['/Game/Props/MI_Moss', '/Game/Packs/Props/MI_Moss']]);
   writeFileSync(join(content, 'Packs', 'Props', 'MI_Moss.uasset'), '');
-  assert.deepEqual((await plan()).conflicts.map(c => c.package), ['/Game/Packs/Props/MI_Moss']);
+  assert.deepEqual((await plan()).shared, ['/Game/Packs/Props/MI_Moss']);
   rmSync(join(content, 'Packs', 'Props', 'MI_Moss.uasset'));
 
   // The fake editor moves files; the real one also rewrites the paths the packages store.

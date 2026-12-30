@@ -118,7 +118,8 @@ in the named game. After verifying the result, run supplydrop notes done <id>.
 With --tag, --ai-tag, --skeleton, --min-animations or --with-animation, the words are optional. --text-only skips related matches; --with-coverage includes catalog coverage and filtered kind counts.
 --server <port> uses the catalog already open in a local serve process and reuses its warmed model for search.
 Fetch plans copying picked assets and the packages they need into a project; it lists packs to download,
-files, conflicts and blockers, and changes nothing. --apply downloads each pack with the stage worker, copies
+files, conflicts and blockers, and changes nothing. What the project already has stays: "present" counts the picks and
+"shared" lists the other files. --apply downloads each pack with the stage worker, copies
 the files into the project's Content without overwriting. Each copied pack's "kept" is where the whole staged Fab pack
 stays for reuse, under <scratch>/fetch-cache. The project needs none of it. An unpinned copy is deleted after 24 idle hours;
 a pinned one stays. Unpinning does not delete it. To free the space now, run packs remove <pack-id> for each copied pack:
@@ -351,7 +352,7 @@ async function libraryCommand(args) {
   const game = project && dirname(project);
   if (values.unreal) {
     for (const [pack, assets] of Map.groupBy(planAssets(project).missing, asset => asset.pack)) {
-      await fetchOnServer(config.port ?? 4317, { project: name, pack, path: assets.map(({ path }) => path), keepExisting: true }, true);
+      await fetchOnServer(config.port ?? 4317, { project: name, pack, path: assets.map(({ path }) => path) }, true);
     }
     return buildAssets(project);
   }
@@ -790,7 +791,7 @@ async function main([command, ...args]) {
       const configured = values['stage-worker'] && values.scratch && values.cache;
       const scratch = configured && resolve(values.scratch);
       const plan = packDownload ? planPackDownload(db, packDownload, configured && { scratch })
-        : planFetch(db, fetchChoices(db, { list, path, pack, set }, previews), projectFile(db, project), values.nanite, values.update, { keepExisting: set !== undefined, meshOnly: fetchMeshOnly, maxTex: fetchMaxTex });
+        : planFetch(db, fetchChoices(db, { list, path, pack, set }, previews), projectFile(db, project), values.nanite, values.update, { meshOnly: fetchMeshOnly, maxTex: fetchMaxTex });
       result = plan.download ?? plan;
       if (packDownload ? !values.plan : values.apply) {
         if (!configured) throw new Error('fetch --apply needs --stage-worker, --scratch and --cache');

@@ -238,7 +238,8 @@ export function AddDialog({
         {shown?.error && <p className="text-destructive">{shown.error}</p>}
         {shown?.plan && (
           <div className="flex flex-col gap-3">
-            {shown.plan.present ? (
+            {shown.plan.present &&
+            shown.plan.packs.length + (shown.plan.generated?.length ?? 0) > 0 ? (
               <p>Already in the project, and left as they are: {shown.plan.present}</p>
             ) : null}
             {shown.plan.generated?.map((item) => (
@@ -317,6 +318,19 @@ export function AddDialog({
                 </div>
               );
             })}
+            {shown.plan.shared && (
+              <details className="text-muted-foreground">
+                <summary className="cursor-pointer">
+                  Uses {shown.plan.shared.length}{" "}
+                  {shown.plan.shared.length === 1 ? "file" : "files"} the project already has
+                </summary>
+                <ul className="mt-1 flex max-h-40 flex-col gap-0.5 overflow-y-auto pl-4 text-xs break-all">
+                  {shown.plan.shared.map((name) => (
+                    <li key={name}>{name}</li>
+                  ))}
+                </ul>
+              </details>
+            )}
             {!review && shown.plan.packs.length > 0 && (
               <div className="flex flex-col gap-2 text-sm">
                 <label className="flex items-center gap-2">
@@ -368,16 +382,6 @@ export function AddDialog({
                 />
                 I’ve closed this project in Unreal.
               </label>
-            )}
-            {!review && shown.plan.conflicts.length > 0 && (
-              <ul className="text-xs break-all text-muted-foreground">
-                {shown.plan.conflicts.map((conflict) => (
-                  <li key={conflict.package}>
-                    {conflict.package}{" "}
-                    {conflict.file ? "is already in the project" : "comes from two packs"}
-                  </li>
-                ))}
-              </ul>
             )}
           </div>
         )}

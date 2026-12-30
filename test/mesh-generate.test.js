@@ -164,8 +164,8 @@ test('mesh.fetch: generated meshes plan an import into a fresh folder; character
   writeFileSync(join(directory, 'Game', 'supplydrop.json'), JSON.stringify({ characterSkeleton: '/Game/Mannequin/SK_Mannequin' }));
   mkdirSync(join(directory, 'Game', 'Content', 'Generated', 'Dungeon_Props', 'an_iron_bound_chest_1'), { recursive: true });
   const again = planFetch(db, [{ pack: prop.pack, path: prop.path }, { pack: character.pack, path: character.path }], project);
-  assert.equal(again.generated[1].skeleton, '/Game/Mannequin/SK_Mannequin');
-  assert.match(again.blockers.join(), /already imported/);
+  assert.deepEqual([again.present, again.blockers], [1, []], 'the chest stays, and only the character is added');
+  assert.deepEqual(again.generated.map(item => item.skeleton), ['/Game/Mannequin/SK_Mannequin']);
 });
 
 const loaded = meshes => meshes.drafts().loaded.model?.id;
