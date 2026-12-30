@@ -293,9 +293,10 @@ def bake_textures(low, size):
     bpy.context.view_layer.objects.active = low
     bake = bpy.context.scene.render.bake
     bake.use_selected_to_active = True
-    # Refitted meshes sit within ~1 grid cell of the high-poly; a 1% cage avoids shooting across collars/necks.
+    # Start two rebuild cells out. A fixed 1% cage reaches through nearby walls on fine grids,
+    # so planks across a narrow gap bake one another's colors and normals.
     refitted = stats.get(f"lod{low.name.rsplit('_', 1)[-1]}_refit", False)
-    bake.cage_extrusion = (0.01 if refitted else 0.02) * max(stats["size_m"])
+    bake.cage_extrusion = (min(.01, 2 / args.low_resolution) if refitted else .02) * max(high.dimensions)
     bake.margin = 16  # wide enough that lower mips of small charts do not pull in the black background
 
     def new_map(kind, float_buffer=False):

@@ -57,6 +57,30 @@ assert "Emissive" in bsdf.inputs["Emission Color"].links[0].from_node.image.name
 assert len(bpy.data.images) == 4, list(bpy.data.images)
 ''', "--", root / "sphere_1000.fbx"], check=True)
 
+    def test_facing_surfaces_do_not_swap_colors_across_a_narrow_gap(self):
+        blender = Path(os.environ["MESH_MODELS"]) / "blender"
+        cleanup = Path(__file__).resolve().parents[1] / "mesh" / "cleanup.py"
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            # A 6 mm gap on a meter-long prop survives a 384-cell rebuild.
+            lower = trimesh.creation.box([1, .6, .09]).subdivide().subdivide()
+            upper = lower.copy().apply_translation([0, 0, .096])
+            lower.visual.vertex_colors = [220, 40, 40, 255]
+            upper.visual.vertex_colors = [40, 40, 220, 255]
+            bars = lower + upper
+            bars.export(root / "bars.ply")
+            bars.export(root / "bars_2000.ply")
+            subprocess.run([blender, "-b", "--python-exit-code", "1", "--python", cleanup, "--", root / "bars.ply",
+                            root, "--size", "1", "--texture", "256", "--tris", "2000", "--low-resolution", "384"],
+                           check=True, stdout=subprocess.DEVNULL)
+            mesh = trimesh.load(root / "bars_2000.glb", force="mesh", process=False)
+            image = np.asarray(mesh.visual.material.baseColorTexture.convert("RGB"))
+            for height, channel in ((.09, 0), (.096, 2)):
+                inside = np.isclose(mesh.triangles_center[:, 1], height)
+                uv = mesh.visual.uv[mesh.faces[inside]].mean(1)
+                x, y = (uv * len(image)).astype(int).T
+                self.assertGreater(np.median(image[-1 - y, x, channel]), 200)
+
     def test_textures_come_from_the_color_grid(self):
         blender = Path(os.environ["MESH_MODELS"]) / "blender"
         cleanup = Path(__file__).resolve().parents[1] / "mesh" / "cleanup.py"

@@ -58,7 +58,9 @@ The coarse rebuild also pads the shape. Before unwrapping, `cleanup.py` moves ea
 one grid cell toward the nearest point of the high-poly source, averaged with its neighbors so it leaves no
 dents. Where that would fold, collapse or newly cross triangles, it eases off around the spot. This improves
 fit without adding triangles; it doesn't repair existing holes or restore missing anatomy. For manual bakes pass the same `--low-resolution` as
-in `mesh_trellis.py`; omit it to keep the original positions. `make.py` passes it automatically.
+in `mesh_trellis.py`. Omit it to keep the original positions. `make.py` passes it automatically.
+For refitted meshes the bake starts at most two grid cells above the surface, capped at 1% of the longest
+axis. Further out, the facing sides of planks across a narrow gap can pick up each other's paint and normals.
 `QUALITIES` sets what TRELLIS itself spends: `standard` runs `1024_cascade`, `draft` runs `512`. The high-poly mesh always keeps up to 1M faces. In a benchmark of props from 100k to 1M faces, the size
 changed the GPU work by about a second and the bake by about 5 s per take, while 100k lost visible detail.
 
