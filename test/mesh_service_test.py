@@ -18,6 +18,16 @@ for line in sys.stdin:
     request = json.loads(line)
     out = Path(request['out'])
     out.parent.mkdir(parents=True, exist_ok=True)
+    if 'head_of' in request:
+        stem = Path(request['head_of'])
+        body = stem.with_suffix('.ply')
+        if Path(os.environ['LOADS']).read_text() == 'x':
+            body.write_text('half joined')
+            sys.exit(1)
+        assert body.read_text() == 'original'
+        stem.with_suffix('.json').write_text(json.dumps(dict(head=request['head'], open_edges={request['lows'][0]: 0})))
+        print(json.dumps({'done': str(out)}), flush=True)
+        continue
     if request['seed'] == 1: os.abort()
     if request['seed'] == 2 and Path(os.environ['LOADS']).read_text() == 'x': os.abort()
     if 'change_of' in request:
@@ -161,6 +171,16 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual(self.mesh('--change-of', self.root / 'mesh/original', '--was', self.root / 'original.png',
                                    '--marks', '[[0,0,0,0.1]]', '--triangles', 12000),
                          [{'open_edges': 3}, {'end': None}])
+
+    def test_retry_joins_a_head_to_the_original_body(self):
+        kept = self.root / 'guard-heads'
+        kept.mkdir()
+        for part in ('.ply', '.material.npy', '.grid.npz', '.json'):
+            (kept / f'body{part}').write_text('original')
+        result = self.ask('mesh', 'character', self.root / 'guard.png', self.root / 'new',
+                          '--seed', 42, '--build', 'character', '--head-of', self.root / 'guard', '--head', 3)
+        self.assertEqual(result, [{'open_edges': 0, 'head': 3}, {'end': None}])
+        self.assertEqual(self.loads(), 'xx')
 
     def test_a_game_mesh_knows_the_grid_it_was_rebuilt_on(self):
         image, stem = self.root / 'urn.png', self.root / 'mesh/take'

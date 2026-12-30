@@ -495,7 +495,8 @@ def change_head(kind, cutout, stem, triangles, build, head_of, head, image_scale
     kept = heads_of(head_of)
     copy_mesh(kept / "body", stem)
     with tempfile.TemporaryDirectory() as folder:
-        loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, head=head, out=Path(folder) / "head", lows=[triangles],
+        loaded.ask("trellis2", on_retry=lambda: copy_mesh(kept / "body", stem),
+                   head_of=stem, image=cutout, kept=kept, head=head, out=Path(folder) / "head", lows=[triangles],
                    low_resolution=rebuild_grid(kind, build), kind=kind, close_up=close_up_box(build, image_scale))
     if "head" not in json.loads(stem.with_name(f"{stem.name}.json").read_text()):
         raise ValueError("That head doesn't fit the body. Choose another one.")
@@ -547,7 +548,8 @@ def build_heads(kind, cutout, stem, seed, triangles, build, image_scale=1.):
             cut_out(drawings[0], kept / "picture.png", None)
         loaded.load("trellis2")
         step("Building its head several times")
-        loaded.ask("trellis2", head_of=stem, image=cutout, kept=kept, face=face,
+        loaded.ask("trellis2", on_retry=lambda: copy_mesh(kept / "body", stem),
+                   head_of=stem, image=cutout, kept=kept, face=face,
                    out=folder / "head", seed=seed, lows=[triangles], low_resolution=rebuild_grid(kind, build), kind=kind, close_up=box, crop_size=cs)
     tell_mesh(stem, triangles)
 
