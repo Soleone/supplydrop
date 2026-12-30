@@ -197,8 +197,12 @@ def fit(v, f, tail=None, line=None):
     apart = np.ptp([np.median(t[:, 1]) for t in T[2:]])
     keep &= (p[:, 2] > rump[2]) | (abs(p[:, 0] - rump[0]) < 0.25 * apart) | (p[:, 1] > hy + 0.4 * L)
     tl = p[keep]
-    far = tl[np.argmax(np.linalg.norm(tl - rump, axis=1))] if tail is None else \
-        p[np.argmin(np.linalg.norm(p - tail + [0, 0, z0], axis=1))]
+    away = np.linalg.norm(tl - rump, axis=1)
+    if tail is not None:
+        far = p[np.argmin(np.linalg.norm(p - tail + [0, 0, z0], axis=1))]
+    else:
+        # the fur around a stub is as far from the rump as its tip
+        far = tl[np.argmax(away if away.max() > 0.3 * H else tl[:, 1])]
     if line is None:
         l = centreline(p, far, rump, 0.03 * H)
     else:

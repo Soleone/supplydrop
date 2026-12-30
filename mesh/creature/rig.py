@@ -161,6 +161,11 @@ limb = np.array([line([bind[i, :3, 3] for i in ch] + [np.array([x, y, z0])])[0] 
     (x, y, _) in zip(legs, info['limbs'])])
 # the last half may end in a club or spikes, which nothing but the tail holds
 mine = (r < 1.1 * d1) & (far < limb.min(0)) & ((far < 0.09 * H) | (r < d2)) & (along > 0.12)
+# a bushy tail is thicker than that, and may hang closer to a hock than to its own middle
+hangs = along > 1
+if (hangs & (r < d2)).any():
+    thick = np.percentile(far[hangs & (r < d2)], 90)
+    mine |= hangs & (r < 1.1 * d1) & (r < reach) & (far < 1.5 * np.minimum(thick, limb.min(0)))
 owner[mine] = 4
 print('owned per limb scale', np.bincount(owner + 1, minlength=6).tolist(), 'of', n, 'tail d', round(d1, 3),
     round(d2, 3), round(d3, 3), 'unreached', int(np.isinf(r).sum()))
