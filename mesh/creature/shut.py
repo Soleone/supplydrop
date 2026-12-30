@@ -29,14 +29,15 @@ def gap(v, f, head):
         runs.append([(run[0], run[-1]) for run in np.split(inside, np.flatnonzero(np.diff(inside) > 1) + 1) if len(run) > 1])
     touch = lambda a, b: a[0] <= b[1] and a[1] >= b[0]
     def followed(divided):
-        """Each hole from place to place. Divided, a new one begins where flesh parts it in two."""
+        """Each hole from place to place. Divided, a new one begins on either side of what parts it in two, and what lies in front of that is left out."""
         holes = []
         for i, column in enumerate(runs):
             for run in column:
                 before = [r for r in (runs[i - 1] if i else []) if touch(r, run) and not (divided and sum(touch(r, other) for other in column) > 1)]
                 same = [h for h in holes if any((i - 1, *r) in h for r in before)]
                 holes = [h for h in holes if h not in same] + [sum(same, []) + [(i, *run)]]
-        return holes
+        parted = {(i, *run) for i, column in enumerate(runs[:-1]) for run in column if sum(touch(run, other) for other in runs[i + 1]) > 1}
+        return [h for h in holes if not (divided and parted & set(h))]
     # what is far taller than it is long lies below a horn, and what has no thin jaw below it lies between the chin and the chest
     def thick(h):
         front = sorted(h)[:max(len(h) // 3, 1)]
@@ -57,12 +58,12 @@ def gap(v, f, head):
         left, right = (skin.ray_cast(Vector((k * far, y, z)), Vector((-k, 0, 0)))[0] for k in (-1, 1))
         return right[0] - left[0] if left and right else 0
     def jaw_between(high, low):
-        # a tongue is thinner than a jaw, or much narrower than the snout above it
+        # a tongue is thinner than a jaw, or much narrower than the snout above it, but not as thick as a jaw with the throat below
         flesh = [(a - b - 1, wide(ys[i], zs[(a + b) // 2]), wide(ys[i], zs[min(top + 3, len(zs) - 1)])) for i, a, top in high for k, _, b in low if i == k and b < a]
         if not flesh:
             return False
         thick, own, snout = np.median(flesh, 0)
-        return thick * cell > 0.15 * L and own > 0.5 * snout
+        return thick * cell > 0.15 * L and own > 0.5 * snout or thick * cell > 0.5 * L
     mouth = max(holes, key=area)
     # through a whole jaw below the mouth there may be a larger gap, down to the chest
     for h in holes:
@@ -140,17 +141,24 @@ def jaws(v, f, head):
         beard[i] = chin[i].max() > 0 and below[i].max() < 2 * long
     chin[beard] = np.maximum(chin[beard], step((ahead[beard] / long - 0.35) / 0.15))
     jaw *= np.where(ahead > 0.2 * long, chin, step((deep - below) / (0.5 * deep)))
-    # a chest right below the chin is not part of it: a piece of skin that lies lower than the chin as a whole
+    # a chest or a collar right below the chin is not part of it: a piece of skin that lies lower than the chin as a whole, or a small one that mostly does
     hanging = below > np.interp(ahead, at, low)
     within = f[(jaw > 0)[f].all(1)]
     part = pieces(v, within) if len(within) else np.zeros(0, int)
+    whole = np.unique(within)
+    collar = np.zeros(len(v), bool)
     for k in set(part.tolist()):
         i = np.unique(within[part == k])
-        if hanging[i].all():
-            jaw[i] = 0
+        if hanging[i].all() or hanging[i].mean() > 0.5 and len(i) < 0.1 * len(whole):
+            collar[i] = True
     # a long tooth reaches over the middle, but goes with the jaw it grows on
     _, spot = np.unique(v.round(5), axis=0, return_inverse=True)
     spot = spot.ravel()
+    if collar.any():
+        # with the single points along its rim, which touch no other part of the jaw
+        main = np.setdiff1d(whole, np.flatnonzero(collar))
+        collar |= ~np.isin(spot, spot[f[np.isin(spot, spot[main])[f].any(1)]])
+    jaw[collar] = 0
     e = np.unique(np.sort(spot[np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])], 1), axis=0)
     open_ = np.degrees(under - over) / 2
     side = np.zeros(spot.max() + 1)
