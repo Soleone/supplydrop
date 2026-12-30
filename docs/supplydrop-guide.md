@@ -601,6 +601,32 @@ supplydrop import --vision codex:gpt-6-luna:medium --vision claude:claude-haiku-
 
 Claude runs headless in safe, restricted mode with only the Read tool, in a directory holding just the batch. An asset counts as analyzed once any configured provider labeled it, and its `analyzer` records which one did. `status` takes the same `--vision` flags and shows per-provider counts and pauses. Each provider pauses on its own usage limit while the other keeps going. Staging goes on while vision waits for a usage reset. The queue records pauses in SQLite. An unknown reset stops that lane for the run; another error is retried after 10 minutes, and the third in a row stops the lane. The next run tries a stopped lane again; `--retry-vision` also skips a known reset's wait, and `--no-wait` exits a lane rather than sleeping for one. Run without `--stage-worker` to do the steps for retained packs without Unreal.
 
+
+## Interactives shared by your games
+
+An interactive is a look, words and what it does, made once under **Interactives** and used by several games. The folder you choose there holds plain files: `things/<id>/thing.json`, and `abilities/<id>.json` for what things can do. An ability says in plain words what happens and which numbers it has. Adding one needs no code in Supplydrop.
+
+`supplydrop library create`, `set`, `ability` and `abilities` do the same as the form, and so does the agent in the app. `supplydrop --help` has their exact form.
+
+**To let a game use them,** give it a translator and name it in the game's `supplydrop.json`, relative to that file:
+
+```json
+{ "library": { "translator": "library/translate.mjs" } }
+```
+
+It is a Node program in the game's repository, written once per ability, not per thing. It runs in the game's folder, reads `{ "things": [...] }` from standard input and writes JSON to standard output:
+
+| Field | What it is |
+| --- | --- |
+| `can` | The abilities the game has, each with the moments it works at: `{ "heal": ["used"] }`. Everything else is shown as missing |
+| `ids` | What the game calls each thing: `{ "salve": "item.salve" }` |
+| `files` | The JSON files to write to the game's `data/library/`, by name |
+| `choices` | Optional: what a text can be in this game, and which options of a choice it has, such as `{ "loot.table": ["loot.common"], "boost.what": ["damage"] }` |
+
+It leaves out what the game can't do, and ends with an error message when a thing makes no sense there. [This one](../test/fixtures/translate.mjs) belongs to a game that counts health in hearts.
+
+The game keeps the copy it accepted in `library/base/` and its own changes in `library/things/`. `library accept` takes a thing in, `build` runs the translator, and `missing` lists the abilities the game lacks with a brief for the agent that builds them. To write Unreal data assets too, `library.assets` says which class and properties hold each value; see the comment in [library-assets.js](../src/library-assets.js).
+
 ## Development
 
 ```sh

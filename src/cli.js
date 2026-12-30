@@ -2,9 +2,10 @@
 // The server and the generators load where they run: they take longer to load than most commands take.
 import { parseArgs } from 'node:util';
 import { readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { nativePath } from './windows.js';
 import { analyze } from './analyzer.js';
 import { noteStore } from './interactives.js';
 import { addPicks, changeTags, coverage, defaultDb, ingest, kinds, motionSets, openCatalog, pickLists, picks, resolveAssetPaths, search, searchTextFields,
@@ -13,6 +14,9 @@ import { loadEmbedder } from './embeddings.js';
 import { addFolder, folders, removeFolder } from './folders.js';
 import { customPacks } from './custom-packs.js';
 import { collection } from './collection.js';
+import { buildAssets, planAssets } from './library-assets.js';
+import { buildLibrary, diffLibrary, readGame } from './library.js';
+import { acceptInto, changeThing, createAbility, createThing, doesFrom, fieldFrom, libraryFolder, listLibrary, missingFrom, patchFrom } from './library-tools.js';
 import { draftCommand, motionCommand } from './draft-cli.js';
 import { addProject, applyFetch, fabWorker, fetchChoices, findProject, parseMaxTextureSize, planFetch, planPackDownload, projectFile, projects, removeProject, setInProject } from './fetch.js';
 import { chosenLlms, visionsOf } from './labelers.js';
@@ -80,6 +84,10 @@ const help = `Usage:
                       [--apply [--stage-worker path --scratch dir --cache dir]] [--db path | --server port]
   supplydrop fetch --status [--server port]
   supplydrop config
+  supplydrop library [list | diff | accept <id> ... | build [--check | --unreal] | missing] [--project (name | path/Game.uproject)]
+  supplydrop library create <name> [--group word] [--description text] [--does "used: heal amount=40"] ... [--pack id --path asset [--picture]]
+  supplydrop library set <id> <field>=<value> ... [--project (name | path/Game.uproject)]
+  supplydrop library abilities | ability <name> --means text [--field "Lasts = 4 s"] ...
   supplydrop unreal-exporter
   supplydrop import [--redo step ... [--pack listingId]] [--no-stage | --stage-worker path --scratch dir --cache dir]
                        [--vision codex:gpt-6-luna:medium ...] [--min-free-gib 10] [--editors 1] [--no-wait] [--retry-vision] [--db path]
@@ -137,7 +145,15 @@ runs the import with the settings file's lanes and limits, shows its progress an
 Selection prints the latest browser selection (pack, path and name) from the running server, without saving a pick list.
 It uses the configured port or 4317 unless --server is given.
 Picks --add adds assets to a list (made on first use) and prints a link that opens the page showing only that list.
-Config prints the settings file, which can hold db, port, stageWorker, scratch, cache, unrealExe, audioModels, generatedSounds, generatePython and meshModels
+Library works on the interactives your games share: items, weapons, NPCs, traps, kept in the folder set as "library" in the settings file or chosen on the page, under Interactives.
+List shows them, or with --project the ones that game uses. Accept copies things into the game's library/ as they are now, diff
+shows what changed in the library since, and build has the game's own translator write its data/library/ from the accepted copies and the game's changes.
+Create makes a thing. Each --does is a moment, an ability and its values; values left out take the ability's start, and "as slash" at the end names one of several.
+Set changes fields, such as does.heal.values.amount=50 or group=Item; null takes one out. With --project it changes only that game's version.
+Abilities lists what things can do, and ability adds one: --means says in plain words what happens. Missing lists the abilities a game doesn't have yet, each with a brief for the agent that builds it there.
+Build --unreal also updates the game's data assets through Unreal, as its supplydrop.json says under "library", fetching
+missing meshes and sounds first, and reads sizes, speeds and photos for Blockout. Build --check writes nothing and fails when those files are out of date. Diff, accept, build and missing need --project.
+Config prints the settings file, which can hold db, port, stageWorker, scratch, cache, unrealExe, audioModels, generatedSounds, generatePython, meshModels and library
 (absolute paths), so commands need no flags for them; flags and SUPPLYDROP_DB win over it.
 Import does every step still missing: it reads the Fab library (a short editor window), brings in the listed folders, queues packs it hasn't seen
 or that Fab updated, downloads and exports them, renders models, animations and materials from their exported files in a
@@ -301,6 +317,57 @@ async function picksOnServer(port, list, { add, pack }) {
   return list ? { list, added, url, results } : { lists };
 }
 
+// A project's .uproject file, given that file or its name in the project list.
+async function gameProject(name, config) {
+  if (name.endsWith('.uproject')) return resolve(nativePath(name));
+  const port = config.port ?? 4317;
+  if (await fetchServerAvailable(port)) {
+    const listed = (await serverJson(port, 'projects')).projects.find(project => project.name === name);
+    if (!listed) throw new Error(`Unknown project ${name}`);
+    return nativePath(listed.file);
+  }
+  const db = openCatalog(resolve(config.db ?? defaultDb()));
+  try { return findProject(db, name).file; }
+  finally { db.close(); }
+}
+
+async function libraryCommand(args) {
+  const text = { type: 'string' };
+  const { values, positionals: [action = 'list', ...rest] } = parseArgs({ args, allowPositionals: true,
+    options: { project: text, check: { type: 'boolean' }, unreal: { type: 'boolean' }, group: text, description: text, does: { ...text, multiple: true },
+      pack: text, path: text, picture: { type: 'boolean' }, means: text, field: { ...text, multiple: true } } });
+  const { project: name, ...given } = values;
+  const takes = { list: [], diff: [], accept: [], build: ['check', 'unreal'], missing: [], create: ['group', 'description', 'does', 'pack', 'path', 'picture'], set: [],
+    abilities: [], ability: ['means', 'field'] };
+  const wanted = { accept: rest.length > 0, set: rest.length > 1, create: rest.length === 1, ability: rest.length === 1 && Boolean(values.means) }[action] ?? !rest.length;
+  if (!takes[action] || !wanted || Object.keys(given).some(flag => !takes[action].includes(flag)) || (values.check && values.unreal) || Boolean(values.pack) !== Boolean(values.path) || (values.picture && !values.pack)) {
+    throw new Error('Invalid arguments for library. See --help.');
+  }
+  if (['diff', 'accept', 'build', 'missing'].includes(action) && !name) throw new Error(`library ${action} needs --project`);
+  if (['create', 'ability', 'abilities'].includes(action) && name) throw new Error(`library ${action} works on the shared library, without --project`);
+  const config = readConfig(configFile());
+  const project = name && await gameProject(name, config);
+  const game = project && dirname(project);
+  if (values.unreal) {
+    for (const [pack, assets] of Map.groupBy(planAssets(project).missing, asset => asset.pack)) {
+      await fetchOnServer(config.port ?? 4317, { project: name, pack, path: assets.map(({ path }) => path) }, true);
+    }
+    return buildAssets(project);
+  }
+  switch (action) {
+    case 'build': return buildLibrary(game, values);
+    case 'accept': return acceptInto(game, rest);
+    case 'missing': return { missing: missingFrom(game, name.endsWith('.uproject') ? basename(name, '.uproject') : name) };
+    case 'create': return createThing({ name: rest[0], ...given, does: (values.does ?? []).map(doesFrom), ...(values.pack && { [values.picture ? 'picture' : 'mesh']: { pack: values.pack, path: values.path } }) });
+    case 'set': return changeThing(rest[0], patchFrom(rest.slice(1)), game).after;
+    case 'abilities': return { abilities: listLibrary().abilities };
+    case 'ability': return createAbility({ name: rest[0], means: values.means, fields: (values.field ?? []).map(fieldFrom) });
+    case 'diff': return { things: diffLibrary(libraryFolder(), game) };
+    default: return { things: game ? readGame(game).map(({ id, extends: from, changes, thing }) => ({ id, extends: from, name: thing.name, changes }))
+      : listLibrary().things.map(({ id, name: called, group, description, does = {} }) => ({ id, name: called, group, description, does: Object.values(does).map(({ when, ability }) => `${when}: ${ability}`) })) };
+  }
+}
+
 async function main([command, ...args]) {
   if (!command || command === '--help' || command === 'help' || args.includes('--help')) {
     console.log(help);
@@ -316,6 +383,10 @@ async function main([command, ...args]) {
   }
   if (command === 'generate' && args[0] === 'motion' && args[1] && !args[1].startsWith('--')) {
     console.log(JSON.stringify(await motionCommand(args.slice(1), readConfig(configFile()).port ?? 4317, serverJson), null, 2));
+    return;
+  }
+  if (command === 'library') {
+    console.log(JSON.stringify(await libraryCommand(args), null, 2));
     return;
   }
   if (command === 'draft') {

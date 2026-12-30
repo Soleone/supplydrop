@@ -4,12 +4,13 @@ import {
   ImageIcon,
   MessageSquareTextIcon,
   NotebookPen,
+  PackagePlus,
   Star,
   Tag,
   Wrench,
 } from "lucide-react";
 import type { ReactElement } from "react";
-import { type Asset, SHOWCASE, generatedMesh, generatedSound } from "@/api";
+import { type Asset, SHOWCASE, canBeItem, generatedMesh, generatedSound } from "@/api";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -31,6 +32,7 @@ export function AssetMenu({
   onRegenerate,
   onFix,
   onMoreLike,
+  onUseAsItem,
   children,
 }: {
   assets: Asset[];
@@ -44,6 +46,7 @@ export function AssetMenu({
   onRegenerate: (what: Regenerated[]) => void;
   onFix: (mesh: Asset) => void;
   onMoreLike: (sound: Asset) => void;
+  onUseAsItem: (asset: Asset) => void;
   children: ReactElement;
 }) {
   const applies = (what: Regenerated) => stepsFor([what], assets).length > 0;
@@ -66,6 +69,12 @@ export function AssetMenu({
           <Star />
           Add to {list}
         </ContextMenuItem>
+        {!SHOWCASE && only && canBeItem(only) && (
+          <ContextMenuItem onClick={() => onUseAsItem(only)}>
+            <PackagePlus />
+            Use as item…
+          </ContextMenuItem>
+        )}
         {!SHOWCASE && (
           <>
             <ContextMenuItem onClick={onTag}>

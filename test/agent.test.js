@@ -28,7 +28,8 @@ test('agent.tools: links lead back to the asset', async t => {
   const { db, file, previews } = fixture(t);
   const selection = { current: [{ pack: 'crypt', path: '/Game/SM_Oak_Door.SM_Oak_Door' }] };
   const tools = Object.fromEntries(catalogTools(db, previews, embedder, selection, making(db, file)).map(tool => [tool.name, tool.run]));
-  assert.deepEqual(Object.keys(tools), ['search_assets', 'get_selection', 'get_asset', 'list_packs', 'get_list', 'tag_assets', 'change_list', 'show_in_grid', 'propose_generation', 'get_generations']);
+  assert.deepEqual(Object.keys(tools), ['search_assets', 'get_selection', 'get_asset', 'list_packs', 'get_list', 'tag_assets', 'change_list', 'show_in_grid', 'propose_generation', 'get_generations',
+    'list_interactives', 'list_abilities', 'create_interactive', 'change_interactive', 'create_ability', 'accept_interactives', 'missing_abilities']);
   const options = { signal: new AbortController().signal };
 
   const { assets, nextOffset } = await tools.search_assets({ query: 'oak' }, options);

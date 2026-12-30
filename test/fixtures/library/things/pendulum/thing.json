@@ -1,0 +1,17 @@
+{
+  "id": "pendulum",
+  "name": "Swinging blade",
+  "group": "Trap",
+  "does": {
+    "swing": {
+      "when": "always",
+      "ability": "swing",
+      "values": {
+        "arm": 2.6,
+        "degrees": 58,
+        "seconds": 2.8,
+        "damage": 25
+      }
+    }
+  }
+}

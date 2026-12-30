@@ -13,6 +13,9 @@ import { addFolder, folders, removeFolder } from './folders.js';
 import { addProject, fetchChoices, findProject, planFetch, planPackDownload, projects, removeProject, setInProject, setProjectSettings } from './fetch.js';
 import { drawInteractives, noteStore, takeInteractives } from './interactives.js';
 import { planInteractives, usePlugin } from './game-interactives.js';
+import { planLibrary } from './library-assets.js';
+import { libraryPage, photoOf, saveAbility, saveGameThing, saveThing } from './library.js';
+import { acceptInto, libraryFolder, libraryGames } from './library-tools.js';
 import { groupsOfAsset, projectAssets, projectLabels, scanProject, shownScan } from './project-assets.js';
 import { planRemoval, removeAssets, restoreRemoval } from './project-removal.js';
 import { fetchJobs } from './fetch-jobs.js';
@@ -129,6 +132,7 @@ function listedProject(db, name) {
 }
 
 function fetchPlan(db, previewDir, input) {
+  if (input.library) return planLibrary(db, input);
   if (input.interactives) return planInteractives(db, input);
   const target = listedProject(db, input.project);
   return planFetch(db, fetchChoices(db, input, previewDir), target, input.nanite, input.update, {
@@ -136,6 +140,16 @@ function fetchPlan(db, previewDir, input) {
     meshOnly: Boolean(input.meshOnly),
     maxTex: input.maxTex,
   });
+}
+
+// The meshes and sounds the library's things use, by pack and path; null for one the catalog doesn't have.
+function libraryAssets(db, previewDir, { things, games }) {
+  const all = [...things, ...games.flatMap(game => game.things.map(({ thing }) => thing))];
+  const refs = all.flatMap(({ look, sounds }) => [look?.mesh, look?.picture, ...Object.values(sounds ?? {})].filter(Boolean));
+  return Object.fromEntries(refs.map(({ pack, path }) => {
+    try { return [`${pack}\n${path}`, forPage(assetAt(db, pack, path, previewDir))]; }
+    catch { return [`${pack}\n${path}`, null]; }
+  }));
 }
 
 const scanSummary = ({ revision, ids, uncataloged, groups }) => ({ revision, assets: ids.size, uncataloged,
@@ -356,6 +370,23 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
       : change.settings ? setProjectSettings(db, change.settings)
       : change.brief && briefs ? briefs.saveProject(change.brief) : projects(db);
     return sendJson(res, 200, { projects: listed, canApply: Boolean(fetching) });
+  }
+  if (url.pathname === '/api/library') {
+    const folder = libraryFolder();
+    if (!folder) return sendJson(res, 200, { things: [], abilities: [], games: [], assets: {} });
+    const { game, accept, was, thing, ability } = req.method === 'POST' ? await readJson(req) : {};
+    const target = game && dirname(listedProject(db, game));
+    if (accept) acceptInto(target, [accept]);
+    else if (ability) saveAbility(folder, ability);
+    else if (thing && target) saveGameThing(folder, target, was, thing);
+    else if (thing) saveThing(folder, was, thing);
+    const page = libraryPage(folder, libraryGames(db));
+    return sendJson(res, 200, { folder, ...page, assets: libraryAssets(db, previewDir, page) });
+  }
+  if (req.method === 'GET' && url.pathname === '/api/library/photo') {
+    const id = url.searchParams.get('id') ?? '';
+    if (!/^[\w.-]+$/.test(id)) return sendJson(res, 404, { error: 'Not found' });
+    return sendFile(res, photoOf(dirname(listedProject(db, url.searchParams.get('game'))), id), 'image/png', forever);
   }
   if (url.pathname === '/api/notes') {
     const notes = noteStore(db);

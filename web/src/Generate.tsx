@@ -17,6 +17,8 @@ export type GeneratePlace = {
   motion?: string;
   /** What the sound form starts with. A new one starts the form over. */
   sound?: Partial<GenerationInput> & { askedAt: number };
+  /** What the prop form is to be filled in with, once. */
+  picture?: Asset;
 };
 
 /** Takes Browse's place while visible: what to make on the left, its jobs and results on the right. */
@@ -33,6 +35,7 @@ export function Generate({
   sounds,
   onOpen,
   onAddToProject,
+  onUseAsItem,
   onBrowse,
   onChange,
 }: {
@@ -49,6 +52,7 @@ export function Generate({
   sounds?: ReturnType<typeof useSoundJobs>;
   onOpen: (asset: Asset) => void;
   onAddToProject: (asset: { pack: string; path: string }, label: string) => void;
+  onUseAsItem: (asset: Asset) => void;
   onBrowse: (pack: string, kind: string) => void;
   onChange: () => void;
 }) {
@@ -96,11 +100,14 @@ export function Generate({
             visible={visible && tab === kind}
             asset={asset}
             onAsset={(id) => onPlace({ asset: id })}
+            picture={place.picture}
+            onPicture={() => onPlace({ picture: undefined })}
             library={library}
             onSaveBrief={onSaveBrief}
             meshes={meshes}
             onOpen={onOpen}
             onAddToProject={onAddToProject}
+            onUseAsItem={onUseAsItem}
           />
         </TabsContent>
         {!SHOWCASE && (

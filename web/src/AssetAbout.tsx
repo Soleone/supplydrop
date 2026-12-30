@@ -1,4 +1,14 @@
-import { Bot, Check, Copy, File, Folder, FolderMinus, FolderPlus, Star } from "lucide-react";
+import {
+  Bot,
+  Check,
+  Copy,
+  File,
+  Folder,
+  FolderMinus,
+  FolderPlus,
+  PackagePlus,
+  Star,
+} from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   type Asset,
@@ -11,6 +21,7 @@ import {
   assetCopyPath,
   assetKey,
   canAddToProject,
+  canBeItem,
   generatedImage,
   generatedMesh,
   generatedMotion,
@@ -46,6 +57,8 @@ export type AssetHandlers = {
   onGroup: (id: string) => void;
   onAddToProject: (asset: Asset) => void;
   onRemoveFromProject: (asset: Asset) => void;
+  /** Starts a new interactive with this look. */
+  onUseAsItem: (asset: Asset) => void;
   /** Labels used in any project, the last used first, to suggest. */
   labels: string[];
   onLabel: (labels: NewLabel[]) => Promise<void>;
@@ -75,9 +88,16 @@ export function AssetActions({
   project,
   onAddToProject,
   onRemoveFromProject,
+  onUseAsItem,
 }: Pick<
   AssetHandlers,
-  "list" | "isPicked" | "onTogglePick" | "project" | "onAddToProject" | "onRemoveFromProject"
+  | "list"
+  | "isPicked"
+  | "onTogglePick"
+  | "project"
+  | "onAddToProject"
+  | "onRemoveFromProject"
+  | "onUseAsItem"
 > & { asset: Asset }) {
   // Which of the asset's path or text was copied last, so its button says so.
   const [copied, setCopied] = useState<string | null>(null);
@@ -103,6 +123,11 @@ export function AssetActions({
           onClick={() => onAddToProject(asset)}
         >
           <FolderPlus />
+        </IconButton>
+      )}
+      {!SHOWCASE && canBeItem(asset) && (
+        <IconButton label="Use as item" onClick={() => onUseAsItem(asset)}>
+          <PackagePlus />
         </IconButton>
       )}
       {!SHOWCASE && asset.inProject && (

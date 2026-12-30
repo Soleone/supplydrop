@@ -49,7 +49,7 @@ export function Facet({
   onChange,
   packActions,
 }: {
-  label: "Packs" | "Kinds" | "Search in";
+  label: "Packs" | "Kinds" | "Groups" | "Abilities" | "Search in";
   icon?: LucideIcon;
   items: Item[];
   countNote?: string;
@@ -263,7 +263,7 @@ export function Facet({
                   aria-label={
                     scope
                       ? `Search only ${name}`
-                      : `Show only ${name}${label === "Kinds" && count !== undefined ? ` (${format.format(count)})` : ""}`
+                      : `Show only ${name}${label !== "Packs" && count !== undefined ? ` (${format.format(count)})` : ""}`
                   }
                   title={thumbnailsOnly ? `${name} · thumbnails only` : name}
                   onClick={() => {

@@ -1,0 +1,18 @@
+{
+  "id": "freeze",
+  "name": "Freeze",
+  "icon": "snowflake",
+  "means": "Holds everyone in range still. Ends early when they take damage.",
+  "fields": {
+    "lasts": {
+      "name": "Lasts",
+      "unit": "s",
+      "start": 4
+    },
+    "range": {
+      "name": "Range",
+      "unit": "m",
+      "start": 3
+    }
+  }
+}

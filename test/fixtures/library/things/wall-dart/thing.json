@@ -1,0 +1,21 @@
+{
+  "id": "wall-dart",
+  "name": "Dart launcher",
+  "group": "Trap",
+  "does": {
+    "shoot": {
+      "when": "stepped on",
+      "ability": "shoot",
+      "values": {
+        "range": 9,
+        "speed": 14,
+        "plate": [
+          1.6,
+          0,
+          -0.9
+        ],
+        "damage": 25
+      }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "id": "draw",
+  "name": "Take time to draw",
+  "icon": "hourglass",
+  "means": "Can't be used until it is out.",
+  "fields": {
+    "lasts": {
+      "name": "Lasts",
+      "unit": "ms",
+      "start": 500
+    }
+  }
+}

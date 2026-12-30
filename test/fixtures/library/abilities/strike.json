@@ -1,0 +1,38 @@
+{
+  "id": "strike",
+  "name": "Strike",
+  "icon": "swords",
+  "means": "A swing you can see coming, the moment it hits, and the recovery after. Several at the same moment follow each other as a combo.",
+  "fields": {
+    "windup": {
+      "name": "Windup",
+      "unit": "ms",
+      "start": 450
+    },
+    "active": {
+      "name": "Hits for",
+      "unit": "ms",
+      "start": 150
+    },
+    "recovery": {
+      "name": "Recovery",
+      "unit": "ms",
+      "start": 400
+    },
+    "damage": {
+      "name": "Damage",
+      "unit": "health",
+      "start": 20
+    },
+    "stamina": {
+      "name": "Stamina",
+      "unit": "used",
+      "start": 25
+    },
+    "reach": {
+      "name": "Reach",
+      "unit": "m",
+      "start": 1.85
+    }
+  }
+}

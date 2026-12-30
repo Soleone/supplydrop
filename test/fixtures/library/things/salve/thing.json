@@ -1,0 +1,40 @@
+{
+  "id": "salve",
+  "name": "Salve",
+  "group": "Item",
+  "description": "A clay jar of salve. Rubbed on a wound, it eases the pain.",
+  "does": {
+    "heal": {
+      "when": "used",
+      "ability": "heal",
+      "values": {
+        "amount": 40
+      }
+    }
+  },
+  "look": {
+    "mesh": {
+      "pack": "c13bd0dc-ac4d-4595-b284-f81386b2e6ef",
+      "path": "/Game/MedievalDungeon/Meshes/Props/SM_Pot_B_Complete.SM_Pot_B_Complete"
+    },
+    "scale": 0.4,
+    "photo": {
+      "angle": [
+        -25,
+        35,
+        0
+      ],
+      "zoom": 1,
+      "shift": [
+        0,
+        0
+      ]
+    }
+  },
+  "sounds": {
+    "use": {
+      "pack": "D:\\data\\supplydrop\\generated/SoulsLoop",
+      "path": "someone-gulps-a-drink-from_2436159741.wav"
+    }
+  }
+}

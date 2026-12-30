@@ -1,12 +1,14 @@
 import { X } from "lucide-react";
-import { type SyntheticEvent, useState } from "react";
+import { type SyntheticEvent, useEffect, useEffectEvent, useState } from "react";
 import {
+  type Asset,
   type Draft,
   type DraftKind,
   type HumanAssembly,
   type ImageAspect,
   type MeshSnapshot,
   createDraft,
+  nameFromAsset,
 } from "@/api";
 import { BuildField } from "@/BuildField";
 import { BuildPreview } from "@/BuildPreview";
@@ -82,6 +84,8 @@ const aspects: { value: ImageAspect; label: string }[] = [
 /** Describes a new asset. It starts drawing at once and then waits in the list beside it. */
 export function AssetComposer({
   kind,
+  given,
+  onGiven,
   methods,
   method,
   onMethod,
@@ -92,6 +96,9 @@ export function AssetComposer({
   onChooseAgent,
 }: {
   kind: DraftKind;
+  /** An image to make this one from. It is taken over once. */
+  given?: Asset;
+  onGiven: () => void;
   /** Which ways to build are set up. */
   methods: Methods;
   method: Method;
@@ -216,6 +223,21 @@ export function AssetComposer({
     // A local painter was chosen on purpose, so OpenAI has to be too.
     setPictureUse(painter.id === "openai" ? "reference" : "as-is");
   };
+  const takeGiven = useEffectEvent(async () => {
+    if (!given) return;
+    const file = given.media.find(({ role }) => role === "texture")?.file ?? given.previews[0];
+    setError("");
+    setPrompt((typed) => typed || nameFromAsset(given.name));
+    onGiven();
+    try {
+      const image = await (await fetch(file)).blob();
+      setPicture(await readPicture(new File([image], given.name, { type: image.type })));
+      setPictureUse("as-is");
+    } catch (problem) {
+      setError((problem as Error).message);
+    }
+  });
+  useEffect(() => void takeGiven(), [given]);
   const takePicture = (event: SyntheticEvent, data: DataTransfer) => {
     // Text copied from an office app comes with a picture of itself.
     if (!data.files.length || data.types.includes("text/plain")) return;

@@ -1,0 +1,28 @@
+{
+  "id": "shoot",
+  "name": "Shoot a dart",
+  "icon": "move-right",
+  "means": "Fires straight ahead and hits the first one in the way.",
+  "fields": {
+    "range": {
+      "name": "Range",
+      "unit": "m",
+      "start": 9
+    },
+    "speed": {
+      "name": "Speed",
+      "unit": "m/s",
+      "start": 14
+    },
+    "damage": {
+      "name": "Damage",
+      "unit": "health",
+      "start": 25
+    },
+    "plate": {
+      "name": "Plate at",
+      "type": "place",
+      "optional": true
+    }
+  }
+}

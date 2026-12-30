@@ -100,6 +100,8 @@ export function fetchSummary(job: FetchJob) {
   }
   if (job.interactives && job.state === "failed")
     return `${job.interactives === "save" ? "Saving in" : "Reading"} ${job.project} failed`;
+  if (job.library && job.state === "done") return `Updated items and pictures in ${job.project}`;
+  if (job.library && job.state === "failed") return `Updating ${job.project} failed`;
   if (job.state === "done") {
     const files = job.result?.copied?.reduce((sum, entry) => sum + entry.files, 0) ?? 0;
     const imported = job.result?.imported?.length ?? 0;

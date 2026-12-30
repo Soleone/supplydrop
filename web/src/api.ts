@@ -1,4 +1,5 @@
 import { type Interactive, type Values } from "@soleone/interactives";
+import type { Ability, LibraryPage, Thing } from "@/library";
 export const SHOWCASE = import.meta.env.MODE === "showcase";
 
 export type Asset = {
@@ -743,6 +744,19 @@ export function generatedSound(asset: Asset): GeneratedSound | null {
   return { prompt: meta.prompt, duration: meta.duration, seed: meta.seed };
 }
 
+/** What a thing made from an asset is called: "Glass flask" for SM_GlassFlask_01. */
+export function nameFromAsset(asset: string) {
+  const words = asset
+    .replace(/^(SM|SK|SKM|T|UI|S)_/, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/[\s\d_-]+/)
+    .filter((word) => /^[a-z]{2,}$/i.test(word));
+  const name = words.join(" ").toLowerCase();
+  return name ? name[0].toUpperCase() + name.slice(1) : asset;
+}
+/** An image or a mesh, which an interactive can look like. */
+export const canBeItem = ({ kind }: Pick<Asset, "kind">) =>
+  ["static-mesh", "skeletal-mesh", "texture"].includes(kind);
 export const generatedImage = (asset: Pick<Asset, "kind" | "metadata">) => {
   const meta = asset.metadata.generated as
     | { kind?: string; prompt?: string; imageSeed?: number; aspect?: ImageAspect }
@@ -1008,6 +1022,8 @@ export type Projects = { projects: Project[]; canApply: boolean };
 
 /** The settings the page can change; the file can hold more. null takes one out. */
 type Settings = {
+  /** The folder of the things games share. */
+  library?: string;
   unrealExe?: string;
   metahumanProject?: string;
   /** Where Unreal projects are made for importing, and where Fab packs are downloaded to. */
@@ -1072,6 +1088,18 @@ export const pickFolder = () => api<{ folder: string | null }>("/api/setup/pick-
 export const showPlace = (place: SetupPlace) => api("/api/setup/show", { place });
 export const checkForUpdates = () => api("/api/setup/update", {});
 export const signInToHuggingFace = (token: string) => api("/api/setup/hugging-face", { token });
+export const loadLibrary = () => api<LibraryPage>("/api/library");
+/** With a game its version is saved, or else the shared one. was is what the page last read, null for a new thing. */
+export const saveThing = (change: { game?: string; was: Thing | null; thing: Thing }) =>
+  api<LibraryPage>("/api/library", change);
+export const saveAbility = (ability: Ability) => api<LibraryPage>("/api/library", { ability });
+export const acceptThing = (game: string, id: string) =>
+  api<LibraryPage>("/api/library", { game, accept: id });
+export const gamePhotoUrl = (game: string, { id, taken }: { id: string; taken: number }) =>
+  `/api/library/photo?${new URLSearchParams({ game, id, taken: String(taken) })}`;
+/** Has Unreal bring a game's items and pictures up to date. */
+export const updateGameAssets = (project: string) =>
+  api<{ job: FetchJob }>("/api/fetch", { project, library: true });
 export const listFolders = () => api<{ folders: Folder[] }>("/api/folders");
 
 /** found is false when the folder can't be reached, such as a network drive that is offline. */
@@ -1217,6 +1245,8 @@ export type FetchJob = {
   download?: string;
   /** It saves an interactive in the project, or only reads those it has. */
   interactives?: "save" | "read";
+  /** It brings the game's items and their pictures up to date with the library. */
+  library?: boolean;
   assets: number;
   packs: string[];
   picked: string[];
@@ -1240,6 +1270,8 @@ export type FetchJob = {
     /** How many interactives the project has, and the one that was saved. */
     interactives?: number;
     saved?: string;
+    /** The data assets that were saved. */
+    library?: string[];
     /** Skeletons whose clips the project's characters can play from now on. */
     linked?: string[];
     warning?: string;
