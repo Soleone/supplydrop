@@ -1,4 +1,4 @@
-"""Turn a generated GLB to face -Y with soles at Z=0, at the length every later step is tuned for.
+"""Turn a generated GLB to face -Y with soles at Z=0, at the length every later step is tuned for, with one tail.
 blender -b -P prep.py -- in.glb folder [wings]. Writes prep.blend and prep.npz, or reject.txt when the mesh is not worth rigging."""
 import bpy, sys, numpy as np
 from pathlib import Path
@@ -85,13 +85,18 @@ v[:, :2] = v[:, :2] @ np.array([[c, s], [-s, c]])
 mid = (v.min(0) + v.max(0)) / 2
 v -= [np.median(v[:, 0]), mid[1], v[:, 2].min()]
 v *= LENGTH / np.ptp(v, 0).max()
+if wings:
+    pluck.follow(as_loaded, v)
+try:
+    v, f, tail = pluck.one_tail(body, v, f)
+except Reject as reason:
+    (Path(out) / 'reject.txt').write_text(str(reason))
+    sys.exit()
 # without its wings it has holes, so pluck.py looked for those before
 if reason := (fused if wings else problem)(v, f):
     (Path(out) / 'reject.txt').write_text(reason)
     sys.exit()
 print('turned deg', round(float(np.degrees(-np.pi / 2 - a)), 1), 'mirror match', round(max(score), 2), 'toe offset',
     round(float(toe), 3), 'size', np.ptp(v, 0).round(3), len(v), len(f))
-np.savez(out + '/prep.npz', v=v, f=f)
-if wings:
-    pluck.follow(as_loaded, v)
+np.savez(out + '/prep.npz', v=v, f=f, **({} if tail is None else {'tail': tail}))
 save(body, v, out + '/prep.blend')

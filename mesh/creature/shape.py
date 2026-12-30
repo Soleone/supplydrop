@@ -5,6 +5,7 @@ import bpy, bmesh, sys, numpy as np
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from fit import fit, pieces
+from tail import STEP, Skin
 from weights import step
 out, *look = sys.argv[sys.argv.index('--') + 1:]
 look_legs, look_tail, look_droop = map(float, look)
@@ -28,6 +29,12 @@ body.data.calc_loop_triangles()
 v = np.array([w.co for w in body.data.vertices])
 f = np.array([t.vertices[:] for t in body.data.loop_triangles])
 J, info = fit(v, f)
+# one that hangs close to the legs is easily missed
+hangs_close = 'tail' in m and np.linalg.norm(m['tail'] - info['tail']) > 0.15
+if hangs_close:
+    skin = Skin(v, f)
+    hanging, away = skin.tail(m['tail'])
+    J, info = fit(v, f, line=hanging)
 z0 = v[:, 2].min()
 line = [J['b_Tail01_012'], J['b_Tail02_013'], J['b_Tail03_014'], np.array(info['tail'])]
 far = np.full(len(v), np.inf)
@@ -45,6 +52,8 @@ limb = np.min([np.hypot(v[:, 0] - x, v[:, 1] - y) + 9 * (v[:, 2] - z0 > top) for
 root = line[0]
 reach = ((far < 0.13 * H) | (v[:, 1] > root[1] + 0.08 * H) & (far < 0.35 * H)) & (limb > 0.05 * H) & (v[:, 1] >
     root[1] - 0.02 * H)
+if hangs_close:
+    reach = away[skin.spot] < len(hanging) * STEP
 # a tail drawn short already keeps its length: the ones in the pose pictures are half as long as the animal is high
 k = look_tail if look_tail >= 1 else min(1, look_tail * max(1, 0.5 * H / s))
 # Shorten along the tail so that it never folds back: full length at the root, easing to k; then thin it a little and let it hang.
@@ -74,6 +83,6 @@ if wings := bpy.data.objects.get('Wings'):
     # they come down with the back
     for w in wings.data.vertices:
         w.co.z += (k - 1) * (knee - foot)
-np.savez(out + '/shape.npz', v=tail, f=f, tail=tail[np.argmin(np.linalg.norm(v - info['tail'], axis=1))])
+np.savez(out + '/shape.npz', v=tail, f=f, tail=tail[np.argmin(np.linalg.norm(v - info['tail'], axis=1))], hangs_close=hangs_close)
 bpy.ops.wm.save_as_mainfile(filepath=out + '/shape.blend')
 print('shape crumbs removed', len(lost), 'height', round(H, 2), 'to', round(float(np.ptp(tail[:, 2])), 2))

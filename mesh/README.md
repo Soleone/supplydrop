@@ -151,7 +151,7 @@ and badgers, or one of its own for everything that isn't an ordinary animal on f
 
 | Script | What it does |
 | --- | --- |
-| `prep.py` | Turns the mesh to face -Y at 1.5 m, the length every later step is tuned for. `gate.py` refuses fused legs and large holes. |
+| `prep.py` | Turns the mesh to face -Y at 1.5 m, the length every later step is tuned for. Takes spare tails off. `gate.py` refuses fused legs and large holes. |
 | `shape.py` | Gives it the legs and tail of its build, since a pose picture gives every animal drawn over it the same ones. `BUILDS` in `make.py` lists them. |
 | `mouth.py` | Shuts the open mouth it was drawn with, see below. A mesh whose mouth came out closed gets a cut instead, with a lining, teeth and a tongue small enough to stay hidden. |
 | `rig.py` | Finds the joints from the surface (`fit.py`) and weights the skin (`weights.py`). |
@@ -165,6 +165,10 @@ the end. Then the picture and the mesh get real lips, teeth, a tongue and a thro
 the creature rests. Below a mouth there has to be a thin jaw: air above a tongue, a horn, a ruff or the chest is no mouth. Beards and
 dewlaps that hang from the chin turn with it, manes and ruffs stay with the neck. FLUX lets a tongue hang over the lower lip whatever the
 prompt says, so one that sticks out past the chin is pushed back behind it first.
+
+FLUX and TRELLIS like to give a bull two or three tails. `tail.py` follows each one along the skin from its tip, and the one that starts
+highest stays. The same line tells `shape.py` and `rig.py` where a tail is that hangs close to the legs. A bull's pose picture has ears
+but no horns, because horns in it come out the same on every bull, so their size and shape are the description's.
 
 Lizards and snakes share only `mouth.py` and `bake.py` with those. `straighten.py` finds the line through the middle of the
 body and lays it out straight, whatever curve it was drawn in; `reptile.py` puts a chain of joints along it, finds a

@@ -76,22 +76,30 @@ def cut(body, gone, more):
     other.data = body.data.copy()
     other.name = 'Wings'
     bpy.context.scene.collection.objects.link(other)
-    for thing, drop in ((body, gone | more), (other, ~gone)):
-        bm = bmesh.new()
-        bm.from_mesh(thing.data)
-        bmesh.ops.triangulate(bm, faces=bm.faces)
-        bm.faces.ensure_lookup_table()
-        lost = [bm.faces[i] for i in np.flatnonzero(drop)]
-        if thing is body:
-            # the mesh is split along the seams of its texture, which are no holes
-            bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
-            lost = [x for x in lost if x.is_valid]
-        rim = {v for x in lost for v in x.verts}
-        bmesh.ops.delete(bm, geom=lost, context='FACES')
-        if thing is body:
-            close(bm, {v for v in rim if v.is_valid})
-        bm.to_mesh(thing.data)
-        bm.free()
+    bm = bmesh.new()
+    bm.from_mesh(other.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.faces.ensure_lookup_table()
+    bmesh.ops.delete(bm, geom=[bm.faces[i] for i in np.flatnonzero(~gone)], context='FACES')
+    bm.to_mesh(other.data)
+    bm.free()
+    return trim(body, gone | more)
+
+def trim(body, gone):
+    """Removes these triangles and closes the holes. Returns what is left."""
+    bm = bmesh.new()
+    bm.from_mesh(body.data)
+    bmesh.ops.triangulate(bm, faces=bm.faces)
+    bm.faces.ensure_lookup_table()
+    lost = [bm.faces[i] for i in np.flatnonzero(gone)]
+    # the mesh is split along the seams of its texture, which are no holes
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    lost = [x for x in lost if x.is_valid]
+    rim = {v for x in lost for v in x.verts}
+    bmesh.ops.delete(bm, geom=lost, context='FACES')
+    close(bm, {v for v in rim if v.is_valid})
+    bm.to_mesh(body.data)
+    bm.free()
     return arrays(body)
 
 def close(bm, rim):

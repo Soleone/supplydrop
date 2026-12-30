@@ -130,8 +130,8 @@ def spine(p, y, cell):
     q = p[abs(p[:, 1] - y) < cell]
     return q
 
-def fit(v, f, tail=None):
-    """The joints, and what was measured on the way. tail: the tip of the tail if it is known, since a short one is easily missed."""
+def fit(v, f, tail=None, line=None):
+    """The joints, and what was measured on the way. tail: the tip of the tail if it is known, since a short one is easily missed. line: the middle of the whole tail."""
     p = surface_points(v, f)
     z0 = p[:, 2].min()
     p[:, 2] -= z0
@@ -199,7 +199,11 @@ def fit(v, f, tail=None):
     tl = p[keep]
     far = tl[np.argmax(np.linalg.norm(tl - rump, axis=1))] if tail is None else \
         p[np.argmin(np.linalg.norm(p - tail + [0, 0, z0], axis=1))]
-    l = centreline(p, far, rump, 0.03 * H)
+    if line is None:
+        l = centreline(p, far, rump, 0.03 * H)
+    else:
+        l = line - [0, 0, z0]
+        far = l[-1]
     u = np.r_[0, np.cumsum(np.linalg.norm(np.diff(l, axis=0), axis=1))]
     out['b_Tail01_012'], out['b_Tail02_013'], out['b_Tail03_014'] = (np.array([np.interp(k * u[-1], u, l[:, i]) for i
         in range(3)]) for k in (0, 0.4, 0.72))

@@ -9,6 +9,7 @@ folder, feet = sys.argv[sys.argv.index('--') + 1:]
 folder = Path(folder)
 sys.path.insert(0, str(Path(__file__).parent))
 from fit import fit
+from tail import Skin
 from weights import along as bone_shares, muscle
 F = np.load(Path(__file__).with_name('fox.npz'))
 half_human = not (folder / 'mouth.npz').exists()
@@ -18,7 +19,11 @@ names = [str(n) for n in F['names']]
 par = F['parents'].copy()
 old = F['bind'].astype(float)
 nf = len(names)
-J, info = fit(v, f) if half_human else fit(mesh['closed_v'], mesh['closed_f'], np.load(folder / 'shape.npz')['tail'])
+if half_human:
+    J, info = fit(v, f)
+else:
+    closed, shape = [mesh['closed_v'], mesh['closed_f']], np.load(folder / 'shape.npz')
+    J, info = fit(*closed, shape['tail'], Skin(*closed).tail(shape['tail'])[0] if shape['hangs_close'] else None)
 J['b_Jaw'] = J['b_Head_05'] if half_human else mesh['hinge']
 if feet == 'hooves':
     # what looks like the front knee of a horse is its wrist, halfway up the leg

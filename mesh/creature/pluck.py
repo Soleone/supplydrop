@@ -1,12 +1,13 @@
-"""Takes the wings and a mirrored second tail off a four-legged creature, so that the rest is an animal like any other. graft.py gives it new wings of the same size and colors."""
+"""Takes the wings and spare tails off a four-legged creature, so that the rest is an animal like any other. graft.py gives it new wings of the same size and colors."""
 import bpy, numpy as np
 from back import rounds, shave, sticks_out
-from body import cut, marked
+from body import cut, marked, trim
 from fit import surface_points
 from gate import torn
-from insect import SIZE, facing, tree_of
+from insect import SIZE, branches, bridged, facing, tree_of
 from perch import find_wing, joined
 from straighten import Reject
+from tail import STEP, Skin
 
 def off(body, v, f):
     """Moves both wings into an object of their own, called Wings. Returns what is left."""
@@ -79,6 +80,25 @@ def second_tail(p, wings):
         if tail is not None and at - edge > 0.15 and p[tail, 2].min() > 0.03:
             twin[tail] = True
     return twin
+
+def one_tail(body, v, f):
+    """The mesh model sometimes hangs two or three tails on an animal. Leaves it the one that starts highest, facing -Y. Returns what is left, and the tip of its tail if that is long and thin."""
+    skin = Skin(v, f)
+    p = bridged(surface_points(v, f, 60000))
+    ends = [tip for tip, *_ in branches(p) if tip[2] > 0.06 and tip[1] > 0.4 * v[:, 1].max()]
+    # a spike or a lock of fur is shorter
+    tails = sorted((x for x in map(skin.tail, ends) if len(x[0]) * STEP > 0.3), key=lambda x: -x[0][0, 2])
+    if not tails:
+        return v, f, None
+    (line, kept), *rest = tails
+    if rest:
+        nose, tip = skin.p[:, 1].argmin(), kept.argmin()
+        # up to where it forks off the one that stays, or grows out of the body
+        gone = np.any([away < min(len(x) * STEP, (away[tip] + away[nose] - kept[nose]) / 2) for x, away in rest], 0)
+        print('took off', len(rest), 'more tails')
+        body.data.vertices.foreach_set('co', v.astype(np.float32).ravel())
+        v, f = trim(body, gone[skin.spot][f].any(1))
+    return v, f, line[-1]
 
 def follow(was, now):
     """Moves the wings the way the body was moved."""
