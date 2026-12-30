@@ -1,9 +1,12 @@
+import { cutLimb, type Cut } from "./limb-cut";
 import { Matrix4, Bone, type Group, type Object3D, Quaternion, SkinnedMesh, Vector3 } from "three";
 
 const up = new Vector3(0, 1, 0);
 
 export type Part = {
   label: string;
+  cut?: Cut;
+  direction?: Quaternion;
   bone: Bone;
   property: "scale" | "quaternion";
   apply: (open: number) => void;
@@ -11,9 +14,10 @@ export type Part = {
   follow: (socket: Group) => void;
 };
 
-// Collapse a whole branch at its joint. The blended weights around the
-// shoulder or rump still cover the seam, and undo needs no mesh surgery.
-function limb(label: string, bone: Bone, next: Bone): Part {
+function limb(meshes: SkinnedMesh[], label: string, bone: Bone, next: Bone): Part {
+  const hosts = meshes.filter((m) => m.skeleton.bones.includes(bone));
+  const cut =
+    label !== "Tongue" && hosts.length === 1 ? cutLimb(hosts[0], bone, next.position) : undefined;
   const axis = next.position.clone().normalize();
   const direction = new Quaternion().setFromUnitVectors(up, axis);
   if (label === "Tail" && bone.position.lengthSq()) {
@@ -39,6 +43,8 @@ function limb(label: string, bone: Bone, next: Bone): Part {
     label,
     bone,
     property: "scale",
+    cut,
+    direction,
     apply() {
       scale.copy(bone.scale);
       bone.scale.setScalar(0.001);
@@ -125,18 +131,20 @@ export function anatomy(body: Object3D) {
     );
     if (!next) continue;
     if (/^(b_)?tail_?0?1(_\d+)?$|^tail$/.test(name)) {
-      parts.push(limb("Tail", bone, next));
+      parts.push(limb(meshes, "Tail", bone, next));
     } else if (/^tongue(_?0?1)?$/.test(name)) {
-      parts.push(limb("Tongue", bone, next));
+      parts.push(limb(meshes, "Tongue", bone, next));
     } else if (
       /^(left|right)(upper)?arm$|^upperarm_[lr]$/.test(name) &&
       !children.some((child) => /fan|tertial/i.test(child.name))
     ) {
       const side = name.startsWith("left") || name.endsWith("_l") ? "Left" : "Right";
       const claw = next.children.some((child) => /claw/i.test(child.name));
-      parts.push(limb(side + (claw ? " claw" : " arm"), bone, next));
+      parts.push(limb(meshes, side + (claw ? " claw" : " arm"), bone, next));
     } else if (/^b_(left|right)upperarm_\d+$/.test(name)) {
-      parts.push(limb(name.includes("left") ? "Left foreleg" : "Right foreleg", bone, next));
+      parts.push(
+        limb(meshes, name.includes("left") ? "Left foreleg" : "Right foreleg", bone, next),
+      );
     }
   }
   const jaw = bones.find((b) => /^(b_)?jaw$/i.test(b.name));

@@ -249,17 +249,23 @@ function skin(mode: Trial["mode"] | "Mounted", attack?: Attack, hooks = true) {
   mesh.name = attack ?? "Tendril";
   mesh.castShadow = true;
   mesh.frustumCulled = false;
+  const bones = armBones(count, attack);
+  mesh.add(bones[0]);
+  mesh.updateMatrixWorld();
+  mesh.bind(new Skeleton(bones));
+  return mesh;
+}
+
+export function armBones(count: number, attack?: Attack) {
   const bones: Bone[] = [];
   for (let i = 0; i < count; i++) {
     const bone = new Bone();
     bone.name = (attack ? attack + "_" : "Arm_0_") + i;
     if (i) bone.position.y = restLength / (count - 1);
-    (bones[i - 1] ?? mesh).add(bone);
+    if (i) bones[i - 1].add(bone);
     bones.push(bone);
   }
-  mesh.updateMatrixWorld();
-  mesh.bind(new Skeleton(bones));
-  return mesh;
+  return bones;
 }
 
 function payload({ shape, radius: r }: Trial) {
@@ -294,7 +300,7 @@ function payload({ shape, radius: r }: Trial) {
 
 export function makeArm(mode: Trial["mode"], attack?: Attack) {
   const arm = skin(mode, attack);
-  const bend = bendArm(arm);
+  const bend = bendArm(arm.skeleton.bones);
   function pose(
     path: Vector3[],
     frame: number,
@@ -328,12 +334,10 @@ export function makeArm(mode: Trial["mode"], attack?: Attack) {
 }
 
 export function mountedArm(tongue: boolean) {
-  const arm = skin("Mounted", undefined, !tongue);
-  return { arm, bend: bendArm(arm) };
+  return skin("Mounted", undefined, !tongue);
 }
 
-function bendArm(arm: SkinnedMesh) {
-  const bones = arm.skeleton.bones;
+export function bendArm(bones: Bone[]) {
   const tangent = new Vector3(),
     prior = new Vector3(),
     rotation = new Quaternion(),

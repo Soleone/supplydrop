@@ -1,6 +1,7 @@
 import {
   AnimationClip,
   AnimationMixer,
+  Color,
   Group,
   type Intersection,
   type KeyframeTrack,
@@ -11,16 +12,26 @@ import {
   Object3D,
   PropertyBinding,
   QuaternionKeyframeTrack,
+  Quaternion,
   Triangle,
   Vector3,
   VectorKeyframeTrack,
 } from "three";
 import type { Part } from "./anatomy";
 import { fps, restLength } from "./pursuit";
-import { mountedArm } from "./pursuit-rig";
+import { graft } from "./graft";
+import { armBones, bendArm, mountedArm } from "./pursuit-rig";
 
-export type Growth = { motion: "Curl" | "Burst"; length: number; width: number; twist: number };
-type Tendril = NonNullable<ReturnType<typeof attach>>;
+export type Growth = {
+  motion: "Curl" | "Burst";
+  length: number;
+  width: number;
+  twist: number;
+  tint?: string;
+  roughness: number;
+  metalness: number;
+};
+type Tendril = ReturnType<typeof makeTendril>;
 
 // Save the hit in the triangle, not in world space or relative to the nearest
 // bone. Vertices may blend several bones and morph targets at once.
@@ -32,7 +43,7 @@ export function attach(hit: Intersection, id: number) {
     y = new Vector3(),
     z = new Vector3();
   const basis = new Matrix4();
-  return makeTendril(id, (socket) => {
+  const follow = (socket: Group) => {
     const { a, b, c } = triangle;
     object.getVertexPosition(face.a, a).applyMatrix4(object.matrixWorld);
     object.getVertexPosition(face.b, b).applyMatrix4(object.matrixWorld);
@@ -47,25 +58,71 @@ export function attach(hit: Intersection, id: number) {
     x.subVectors(b, a).normalize();
     z.crossVectors(x, y);
     socket.quaternion.setFromRotationMatrix(basis.makeBasis(x, y, z));
-  });
+  };
+  const anchoredOn = (part: Part) =>
+    part.cut?.mesh === object && part.cut.removes(face.a, face.b, face.c);
+  return makeTendril(id, follow, undefined, anchoredOn);
 }
 
 export function replacePart(part: Part, id: number) {
   return makeTendril(id, part.follow, part);
 }
 
-function makeTendril(id: number, follow: (socket: Group) => void, part?: Part) {
+function makeTendril(
+  id: number,
+  follow: (socket: Group) => void,
+  part?: Part,
+  anchoredOn?: (part: Part) => boolean,
+) {
   const tongue = part?.label === "Tongue";
   const tail = part?.label === "Tail";
-  const { arm, bend } = mountedArm(tongue);
+  const cut = part?.cut;
   const socket = new Group();
   socket.name = "Growth_" + id;
-  arm.name = socket.name + "_Skin";
-  socket.add(arm);
-  const path = arm.skeleton.bones.map((bone, i) => {
+  const arm = cut ? undefined : mountedArm(tongue);
+  const bones = arm?.skeleton.bones ?? armBones(25);
+  const bend = bendArm(bones);
+  if (arm) {
+    arm.name = socket.name + "_Skin";
+    socket.add(arm);
+  } else if (cut) {
+    socket.add(bones[0]);
+    socket.position.copy(cut.center);
+    socket.quaternion.copy(part.direction!);
+  }
+  const lead = cut?.normal.clone().applyQuaternion(socket.quaternion.clone().invert());
+  const align = new Quaternion();
+  if (lead) {
+    const up = new Vector3(0, 1, 0);
+    lead.lerp(up, 0.15).normalize();
+    socket.quaternion.multiply(align.setFromUnitVectors(up, lead));
+    align.invert();
+  }
+  const path = bones.map((bone, i) => {
     bone.name = socket.name + "_" + i;
     return new Vector3();
   });
+  const original = arm?.geometry.attributes.color.clone();
+  let last: Growth | undefined;
+  function finish(growth: Growth) {
+    if (!arm || !original || last === growth) return;
+    last = growth;
+    arm.material.roughness = growth.roughness;
+    arm.material.metalness = growth.metalness;
+    const attr = arm.geometry.attributes.color;
+    const tint = growth.tint && new Color(growth.tint);
+    const color = new Color();
+    for (let i = 0; i < attr.count; i++) {
+      color.fromBufferAttribute(original, i);
+      if (tint) {
+        const light = 0.5 + color.r * 0.75;
+        color.copy(tint).multiplyScalar(light);
+      }
+      attr.setXYZ(i, color.r, color.g, color.b);
+    }
+    attr.needsUpdate = true;
+  }
+  const scale = new Vector3();
   // A golden angle between neighbours avoids a synchronized fan.
   const offset = (id * 0.381966) % 1;
   function extension(phase: number, motion: Growth["motion"]) {
@@ -78,18 +135,26 @@ function makeTendril(id: number, follow: (socket: Group) => void, part?: Part) {
     return MathUtils.smoothstep(t, 0.16, 0.26) * (1 - MathUtils.smoothstep(t, 0.58, 0.86));
   }
   const pose = (phase: number, size: number, growth: Growth) => {
-    follow(socket);
+    if (!cut) follow(socket);
+    finish(growth);
     const burst = growth.motion === "Burst";
     const out = extension(phase, growth.motion);
     const angle = (phase + offset) * Math.PI * 2;
     const width = growth.width / 100;
-    socket.scale.setScalar(
-      ((size * growth.length) / 100 / restLength) * width * Math.max(0.001, out),
-    );
-    // Start inside the skin. Integrate a travelling bend along the length
-    // so the cross-section can change without changing the reach.
-    path[0].set(0, -0.12, 0);
-    const step = restLength / (path.length - 1) / width;
+    const reach = (size * growth.length) / 100;
+    let step = restLength / (path.length - 1) / width;
+    if (cut) {
+      // The root is part of the shoulder. Leave a rounded stump when
+      // retracted and keep thickness independent of requested reach.
+      const radius = cut.radius * part.bone.getWorldScale(scale).x;
+      const shrink = 0.08 + 0.92 * out;
+      socket.scale.setScalar(6 * cut.radius * shrink);
+      step = (reach * out + radius * (1 - out)) / (6 * radius * shrink * (path.length - 1));
+      path[0].set(0, 0, 0);
+    } else {
+      socket.scale.setScalar((reach / restLength) * width * Math.max(0.001, out));
+      path[0].set(0, -0.12, 0);
+    }
     const turn = MathUtils.degToRad(growth.twist) + (tail ? 0 : offset * 2 * Math.PI);
     for (let i = 1; i < path.length; i++) {
       const u = i / (path.length - 1);
@@ -100,14 +165,17 @@ function makeTendril(id: number, follow: (socket: Group) => void, part?: Part) {
       // Leave the rump before curling the tip back toward the body.
       if (tail) tilt = 0.24 * Math.sin(u * 2.7) + curl * u ** 1.5;
       if (tongue) tilt = MathUtils.smoothstep(u, 0.18, 0.65) * (curl + 0.45 + 5.2 * (1 - out) * u);
-      path[i]
-        .set(Math.cos(yaw) * Math.sin(tilt), Math.cos(tilt), Math.sin(yaw) * Math.sin(tilt))
-        .multiplyScalar(step)
-        .add(path[i - 1]);
+      path[i].set(Math.cos(yaw) * Math.sin(tilt), Math.cos(tilt), Math.sin(yaw) * Math.sin(tilt));
+      if (lead)
+        path[i]
+          .lerp(lead, 1 - MathUtils.smoothstep(u, 0, 0.28))
+          .normalize()
+          .applyQuaternion(align);
+      path[i].multiplyScalar(step).add(path[i - 1]);
     }
     bend(path);
   };
-  return { id, socket, arm, pose, part, extension };
+  return { id, socket, bones, pose, part, extension, anchoredOn };
 }
 
 export type Placed = { tendril: Tendril; growth: Growth };
@@ -119,21 +187,40 @@ export function performanceFor(body: Object3D, clip?: AnimationClip) {
   const cycle = clip?.duration || 4;
   const duration = Math.max(1, Math.round(4 / cycle)) * cycle;
   const changed: Part[] = [];
+  let mounted: Placed[] | undefined;
+  let undo: (() => void)[] = [];
+  function mount(placed: Placed[]) {
+    if (mounted === placed) return;
+    undo.forEach((restore) => restore());
+    mounted = placed;
+    const groups = Map.groupBy(
+      placed.filter((p) => p.tendril.part?.cut),
+      (p) => p.tendril.part!.cut!.mesh,
+    );
+    undo = Array.from(groups, ([mesh, items]) => graft(mesh, items));
+  }
   function restore() {
     for (const part of changed) part.restore();
     changed.length = 0;
   }
   function pose(time: number, size: number, placed: Placed[]) {
     restore();
+    mount(placed);
     action?.play();
     mixer.setTime(time);
     for (const { tendril, growth } of placed) {
-      if (!tendril.part) continue;
+      if (!tendril.part || tendril.part.cut) continue;
       tendril.part.apply(tendril.extension(time / duration, growth.motion));
       changed.push(tendril.part);
     }
     body.updateMatrixWorld(true);
-    for (const { tendril, growth } of placed) tendril.pose(time / duration, size, growth);
+    for (const { tendril, growth } of placed)
+      if (tendril.part?.cut) {
+        tendril.pose(time / duration, size, growth);
+        tendril.socket.updateMatrixWorld(true);
+      }
+    for (const { tendril, growth } of placed)
+      if (!tendril.part?.cut) tendril.pose(time / duration, size, growth);
   }
   return {
     pose,
@@ -141,6 +228,7 @@ export function performanceFor(body: Object3D, clip?: AnimationClip) {
     clip,
     stop: () => {
       restore();
+      mount([]);
       mixer.stopAllAction();
     },
   };
@@ -188,14 +276,18 @@ export function recordHybrid(
     if (node instanceof Object3D) record(node, propertyName);
   }
   for (const {
-    tendril: { socket, arm, part },
+    tendril: { socket, bones, part },
   } of placed) {
-    if (part && !tracks.some((track) => track.name === part.bone.uuid + "." + part.property))
+    if (
+      part &&
+      !part.cut &&
+      !tracks.some((track) => track.name === part.bone.uuid + "." + part.property)
+    )
       record(part.bone, part.property);
     record(socket, "position");
     record(socket, "quaternion");
     record(socket, "scale");
-    for (const bone of arm.skeleton.bones) {
+    for (const bone of bones) {
       record(bone, "position");
       record(bone, "quaternion");
     }
@@ -205,4 +297,29 @@ export function recordHybrid(
     for (const write of sample) write(i);
   });
   return new AnimationClip(take.clip?.name || "Tendrils", take.duration, tracks).optimize();
+}
+
+// GLTFExporter assumes joint zero is the root. A character can list its
+// helpers first, with a shared parent that isn't itself a weighted bone.
+export function setSkinRoots({
+  nodes,
+  skins = [],
+}: {
+  nodes: { children?: number[] }[];
+  skins?: { joints: number[]; skeleton?: number }[];
+}) {
+  const parent = new Map<number, number>();
+  nodes.forEach((node, i) => node.children?.forEach((child) => parent.set(child, i)));
+  function ancestors(joint: number) {
+    const path = [joint];
+    while (parent.has(joint)) {
+      joint = parent.get(joint)!;
+      path.push(joint);
+    }
+    return path;
+  }
+  for (const skin of skins) {
+    const paths = skin.joints.map(ancestors);
+    skin.skeleton = paths[0].find((id) => paths.every((path) => path.includes(id)));
+  }
 }

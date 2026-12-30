@@ -3,6 +3,8 @@ import {
   AnimationMixer,
   Bone,
   BufferGeometry,
+  CylinderGeometry,
+  MeshStandardMaterial,
   Float32BufferAttribute,
   Group,
   NumberKeyframeTrack,
@@ -15,7 +17,14 @@ import {
 } from "three";
 import { expect, test } from "vite-plus/test";
 import { anatomy } from "./anatomy";
-import { replacePart, attach, type Growth, performanceFor, recordHybrid } from "./tendril";
+import {
+  setSkinRoots,
+  replacePart,
+  attach,
+  type Growth,
+  performanceFor,
+  recordHybrid,
+} from "./tendril";
 
 // The clicked triangle bends at a joint and morphs at the same time.
 function fixture() {
@@ -52,7 +61,14 @@ function fixture() {
   return { body, clip, hit, mesh, tip };
 }
 
-const growth: Growth = { motion: "Curl", length: 50, width: 50, twist: 0 };
+const growth: Growth = {
+  motion: "Curl",
+  length: 50,
+  width: 50,
+  twist: 0,
+  roughness: 0.3,
+  metalness: 0,
+};
 
 test("generate.tendrils: the root and its outward direction follow skinning, morphs and the host transform", () => {
   const { body, clip, hit } = fixture();
@@ -79,7 +95,7 @@ test("generate.tendrils: baked body, curl and retracting strand play together wi
   ];
   const take = performanceFor(body, clip);
   const baked = recordHybrid(body, take, 2, placed);
-  const tip = () => a.arm.skeleton.bones.at(-1)!.getWorldPosition(new Vector3());
+  const tip = () => a.bones.at(-1)!.getWorldPosition(new Vector3());
   const rest = tip();
   const hidden = b.socket.scale.x;
   take.pose(1.5, 2, placed);
@@ -149,4 +165,125 @@ test("generate.tendrils: the jaw opens with the tongue and closes after it rolls
   take.pose(3.9, 2, placed);
   expect(tip.quaternion.angleTo(closed)).toBeCloseTo(0);
   expect(tendril.socket.scale.x).toBeLessThan(extended * 0.01);
+});
+
+// A cylinder with split vertices at the UV seam. The lower half belongs
+// to the torso, the upper half to the animated shoulder and elbow.
+function sleeve(textured = false) {
+  const source = new CylinderGeometry(0.18, 0.2, 2, 16, 12);
+  if (!textured) source.deleteAttribute("uv");
+  const material = new MeshStandardMaterial({ color: 0x327484, roughness: 0.7 });
+  const mesh: SkinnedMesh = new SkinnedMesh(source, material);
+  const torso = new Bone(),
+    shoulder = new Bone(),
+    elbow = new Bone();
+  shoulder.name = "upperarm_l";
+  elbow.position.y = 0.8;
+  mesh.add(torso);
+  torso.add(shoulder);
+  shoulder.add(elbow);
+  const indices: number[] = [],
+    weights: number[] = [];
+  const pos = source.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    indices.push(y > 0.7 ? 2 : y > 0 ? 1 : 0, 0, 0, 0);
+    weights.push(1, 0, 0, 0);
+  }
+  source.setAttribute("skinIndex", new Uint16BufferAttribute(indices, 4));
+  source.setAttribute("skinWeight", new Float32BufferAttribute(weights, 4));
+  const skeleton = new Skeleton([torso, shoulder, elbow]);
+  mesh.bind(skeleton);
+  const body = new Group().add(mesh);
+  const [part] = anatomy(body);
+  const tendril = replacePart(part, 1);
+  const take = performanceFor(
+    body,
+    new AnimationClip("Raise", 1, [
+      new VectorKeyframeTrack("upperarm_l.position", [0, 0.5, 1], [0, 0, 0, 0.25, 0, 0, 0, 0, 0]),
+    ]),
+  );
+  return { source, skeleton, material, mesh, body, part, tendril, take };
+}
+
+test("generate.tendrils: a fused arm shares the shoulder border and moves with the rig, including after baking", () => {
+  const { source, skeleton, material, mesh, body, part, tendril, take } = sleeve();
+  const placed = [{ growth, tendril }];
+  expect(part.cut?.tint.getHex()).toBe(material.color.getHex());
+  const clip = recordHybrid(body, take, 2, placed);
+  const { geometry } = mesh;
+  const [host, arm] = geometry.groups;
+  const index = geometry.index!.array;
+  const hostVertices = new Set(index.slice(0, host.count));
+  const armVertices = new Set(index.slice(arm.start));
+  const shared = [...hostVertices].filter((v) => armVertices.has(v));
+  expect(shared.length).toBeGreaterThanOrEqual(16);
+  expect([...hostVertices].every((v) => source.attributes.position.getY(v) < 0.7)).toBe(true);
+  expect(mesh.skeleton.bones).toContain(tendril.bones.at(-1));
+  const point = (v: number) => mesh.getVertexPosition(v, new Vector3());
+  const before = point(shared[0]);
+  take.pose(0.5, 2, placed);
+  const end = index.at(-1)!;
+  const curled = point(end);
+  expect(point(shared[0]).x - before.x).toBeCloseTo(0.25);
+  expect(part.bone.scale.x).toBe(1);
+  const player = new AnimationMixer(body);
+  player.clipAction(clip).play();
+  player.setTime(0.5);
+  body.updateMatrixWorld(true);
+  expect(point(end).distanceTo(curled)).toBeLessThan(1e-5);
+  player.stopAllAction();
+  take.pose(0.5, 2, []);
+  expect(mesh.geometry).toBe(source);
+  expect(mesh.skeleton).toBe(skeleton);
+  expect(mesh.material).toBe(material);
+  expect(tendril.socket.parent).toBeNull();
+  take.stop();
+});
+
+test("generate.tendrils: a custom finish fades from the host without recoloring its skin", () => {
+  const { mesh, material, take, tendril } = sleeve(true);
+  take.pose(0, 2, [
+    { tendril, growth: { ...growth, tint: "#ff0000", metalness: 0.68, roughness: 0.23 } },
+  ]);
+  const { groups, index, attributes } = mesh.geometry;
+  const at = groups[1].start;
+  const rim = index!.getX(at),
+    tip = index!.array.at(-1)!;
+  expect(attributes.color.getY(rim)).toBeCloseTo(material.color.g);
+  expect(attributes.color.getY(tip)).toBe(0);
+  expect(attributes.color.getX(tip)).toBeGreaterThan(0.5);
+  expect(attributes.uv.getY(rim)).toBe(0);
+  expect(attributes.uv.getY(tip)).toBe(1);
+  const finish = (mesh.material as MeshStandardMaterial[])[1];
+  const packed = finish.roughnessMap!.image as { data: Uint8Array };
+  expect(packed.data[1] / 255).toBeCloseTo(material.roughness);
+  expect(packed.data.at(-3)! / 255).toBeCloseTo(0.23);
+  expect(packed.data.at(-2)! / 255).toBeCloseTo(0.68);
+  const w = attributes.skinWeight;
+  let worst = 0;
+  for (let i = 0; i < w.count; i++)
+    worst = Math.max(worst, Math.abs(w.getX(i) + w.getY(i) + w.getZ(i) + w.getW(i) - 1));
+  expect(worst).toBeLessThan(1e-6);
+  take.stop();
+});
+
+test("generate.tendrils: only an extra arm on the removed section prevents the cut", () => {
+  const { mesh, part } = sleeve();
+  const hit = (height: number) => {
+    const ray = new Raycaster(new Vector3(0, height, 2), new Vector3(0, 0, -1));
+    return attach(ray.intersectObject(mesh)[0], 2)!;
+  };
+  expect(hit(0.85).anchoredOn?.(part)).toBe(true);
+  expect(hit(-0.6).anchoredOn?.(part)).toBe(false);
+});
+
+test("generate.tendrils: the exported rig includes sibling helper joints and nested tentacles", () => {
+  const nodes = [{ children: [1, 2] }, {}, { children: [3] }, { children: [4] }, {}];
+  const skins = [
+    { joints: [1, 2, 4], skeleton: 1 },
+    { joints: [3, 4], skeleton: 3 },
+  ];
+  setSkinRoots({ nodes, skins });
+  expect(skins.map((s) => s.skeleton)).toEqual([0, 3]);
 });

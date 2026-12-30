@@ -19,6 +19,7 @@ import {
   type Placed,
   performanceFor,
   recordHybrid,
+  setSkinRoots,
   replacePart,
 } from "./tendril";
 import { ViewerErrorBoundary } from "./ViewerErrorBoundary";
@@ -130,7 +131,14 @@ export default function TendrilStudio({ model, motion }: { model?: string; motio
   );
 }
 
-const initial: Growth = { motion: "Curl", length: 48, width: 58, twist: 0 };
+const initial: Growth = {
+  motion: "Curl",
+  length: 48,
+  width: 58,
+  twist: 0,
+  roughness: 0.29,
+  metalness: 0.22,
+};
 const limit = 8;
 
 function Editor({ host: { scene, animations } }: { host: GLTF }) {
@@ -155,6 +163,8 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
   function add(event: ThreeEvent<MouseEvent>) {
     event.stopPropagation();
     if (event.delta > 4 || event.button !== 0 || placed.length >= limit || saving) return;
+    if (event.face?.materialIndex && placed.some((p) => p.tendril.part?.cut?.mesh === event.object))
+      return;
     const tendril = attach(event, nextId.current++);
     if (!tendril) return;
     setPlaced([...placed, { tendril, growth: current?.growth ?? initial }]);
@@ -163,11 +173,25 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
   function replace(part: Part) {
     const present = placed.find((p) => p.tendril.part === part);
     if (present) return setSelected(present.tendril.id);
+    const attached = placed.findIndex((p) => p.tendril.anchoredOn?.(part));
+    if (attached >= 0) {
+      setSelected(placed[attached].tendril.id);
+      setError(
+        `Arm ${attached + 1} is attached here. Remove it before replacing the ${part.label.toLowerCase()}.`,
+      );
+      return;
+    }
+    setError("");
     const tendril = replacePart(part, nextId.current++);
     const tongue = part.label === "Tongue";
     const growth: Growth = tongue
-      ? { motion: "Burst", length: 62, width: 26, twist: 0 }
-      : { ...initial, width: 80 };
+      ? { ...initial, motion: "Burst", length: 62, width: 26 }
+      : {
+          ...initial,
+          width: 80,
+          roughness: part.cut?.roughness ?? initial.roughness,
+          metalness: part.cut?.metalness ?? initial.metalness,
+        };
     setPlaced([...placed, { tendril, growth }]);
     setSelected(tendril.id);
     if (tongue && held !== null) setHeld(0.45);
@@ -178,6 +202,7 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
     );
   }
   function remove() {
+    setError("");
     const other = placed.filter((p) => p !== current);
     setPlaced(other);
     setSelected(other.at(-1)?.tendril.id ?? 0);
@@ -190,7 +215,14 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
       if (!group.current) return;
       const clip = recordHybrid(scene, take, size, placed);
       group.current.updateMatrixWorld(true);
-      const data = await new GLTFExporter().parseAsync(group.current, {
+      const exporter = new GLTFExporter();
+      exporter.register((writer) => ({
+        afterParse: () =>
+          setSkinRoots(
+            (writer as typeof writer & { json: Parameters<typeof setSkinRoots>[0] }).json,
+          ),
+      }));
+      const data = await exporter.parseAsync(group.current, {
         binary: true,
         animations: [clip],
       });
@@ -217,9 +249,11 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
             <Fit refit={scene.uuid}>
               <group ref={group}>
                 <primitive object={scene} onClick={add} />
-                {placed.map(({ tendril }) => (
-                  <Arm key={tendril.id} tendril={tendril} />
-                ))}
+                {placed
+                  .filter((p) => !p.tendril.part?.cut)
+                  .map(({ tendril }) => (
+                    <Arm key={tendril.id} tendril={tendril} />
+                  ))}
               </group>
             </Fit>
             <Play
@@ -321,6 +355,13 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
         )}
         {current && (
           <>
+            {current.tendril.part && current.tendril.part.label !== "Tongue" && (
+              <p className="text-xs text-muted-foreground">
+                {current.tendril.part.cut
+                  ? "Fused into the body mesh."
+                  : "Separate attachment. No single usable border found."}
+              </p>
+            )}
             <Segments
               label={current.tendril.part?.label ?? "Arm motion"}
               value={current.growth.motion}
@@ -354,6 +395,54 @@ function Editor({ host: { scene, animations } }: { host: GLTF }) {
                 />
               </div>
             ))}
+            <details>
+              <summary className="cursor-pointer font-medium">Material</summary>
+              <div className="mt-3 grid gap-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-2">
+                    <input
+                      type="color"
+                      className="size-7 cursor-pointer"
+                      value={
+                        current.growth.tint ??
+                        "#" + (current.tendril.part?.cut?.tint.getHexString() ?? "c42644")
+                      }
+                      onChange={(event) => edit({ tint: event.target.value })}
+                    />
+                    Tint
+                  </label>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      const host = current.tendril.part?.cut;
+                      edit({
+                        tint: undefined,
+                        roughness: host?.roughness ?? initial.roughness,
+                        metalness: host?.metalness ?? initial.metalness,
+                      });
+                    }}
+                  >
+                    {current.tendril.part?.cut ? "Match body" : "Reset"}
+                  </Button>
+                </div>
+                {(["roughness", "metalness"] as const).map((key) => (
+                  <div key={key} className="grid gap-2">
+                    <div className="flex justify-between capitalize">
+                      <span>{key}</span>
+                      <span className="tabular-nums">{Math.round(current.growth[key] * 100)}%</span>
+                    </div>
+                    <Slider
+                      aria-label={key}
+                      min={0}
+                      max={100}
+                      value={[current.growth[key] * 100]}
+                      onValueChange={(v) => edit({ [key]: [v].flat()[0] / 100 })}
+                    />
+                  </div>
+                ))}
+              </div>
+            </details>
             <Button variant="outline" onClick={remove}>
               {current.tendril.part
                 ? "Restore " + current.tendril.part.label.toLowerCase()
@@ -385,7 +474,9 @@ function Arm({ tendril }: Pick<Placed, "tendril">) {
 // Keep the marker out of the exported hierarchy, even while a burst is hidden.
 function Pin({ placed, number }: { placed: Placed; number: number }) {
   const marker = useRef<Group>(null);
-  useFrame(() => marker.current?.position.copy(placed.tendril.socket.position));
+  useFrame(() => {
+    if (marker.current) placed.tendril.socket.getWorldPosition(marker.current.position);
+  });
   return (
     <group ref={marker}>
       <Html center pointerEvents="none" zIndexRange={[1, 0]}>
