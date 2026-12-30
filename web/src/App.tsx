@@ -100,7 +100,7 @@ import { type Regenerated, regenerateOutcome, stepsFor } from "@/regenerate";
 import { ViewMenu } from "@/ViewMenu";
 import { TagFilter, TagsDialog } from "@/Tags";
 import { IconButton, Tip } from "@/Tip";
-import type { InteractivesPlace } from "@/Interactives";
+import type { InteractivesPlace, ThingDrafts } from "@/Interactives";
 import { ThemePicker } from "@/components/soleone/theme-picker";
 
 const AssetDetail = lazy(() => import("@/AssetDetail").then((m) => ({ default: m.AssetDetail })));
@@ -263,7 +263,10 @@ export function App() {
   const [interactivesPlace, setInteractivesPlace] = useState<InteractivesPlace>({
     game: params.get("game") ?? undefined,
     thing: params.get("thing") ?? undefined,
+    own: params.get("own") ? "1" : undefined,
   });
+  const [thingDrafts, setThingDrafts] = useState<ThingDrafts>({});
+  const [libraryRevision, setLibraryRevision] = useState(0);
   const [settings, setSettings] = useState(!SHOWCASE && params.get("view") === "settings");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("agent");
   // Generate stays mounted from its first visit on, so its forms and unpicked sounds survive browsing.
@@ -576,7 +579,7 @@ export function App() {
         clipPack: character?.clip?.pack ?? "",
         side: character?.side ?? "",
         view: settings ? "settings" : area === "browse" ? "" : area,
-        ...(area === "interactives" && interactivesPlace),
+        ...(area === "interactives" && (interactivesPlace as Record<string, string>)),
       }).filter(([, v]) => v),
     );
     const url = p.size ? `?${p}`.replaceAll("%2F", "/") : location.pathname;
@@ -742,6 +745,14 @@ export function App() {
       void refreshPicks();
       if (showPicks && event.list === list) void load();
       return;
+    }
+    if (event.type === "interactives") {
+      setLibraryRevision((revision) => revision + 1);
+      if (!event.thing) return;
+      setInteractivesPlace(({ game }) => ({ game, thing: event.thing }));
+      keepPlace();
+      setArea("interactives");
+      return setSettings(false);
     }
     setOpen(null);
     browseAnew();
@@ -1449,6 +1460,10 @@ export function App() {
                 onPlace={setInteractivesPlace}
                 project={activeProject}
                 jobs={jobs}
+                drafts={thingDrafts}
+                onDrafts={setThingDrafts}
+                revision={libraryRevision}
+                onGenerate={() => openGenerate({ tab: "prop", asset: undefined })}
               />
             </Suspense>
           )}

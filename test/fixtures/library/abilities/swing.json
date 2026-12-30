@@ -1,0 +1,28 @@
+{
+  "id": "swing",
+  "name": "Swing on an arm",
+  "icon": "axe",
+  "means": "Swings back and forth from where it hangs, and hits whoever is in its way.",
+  "fields": {
+    "arm": {
+      "name": "Arm",
+      "unit": "m",
+      "start": 2.6
+    },
+    "degrees": {
+      "name": "Swing",
+      "unit": "° each way",
+      "start": 58
+    },
+    "seconds": {
+      "name": "Back and forth",
+      "unit": "s",
+      "start": 2.8
+    },
+    "damage": {
+      "name": "Damage",
+      "unit": "health",
+      "start": 25
+    }
+  }
+}

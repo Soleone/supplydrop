@@ -1,5 +1,5 @@
 import { type Interactive, type Values } from "@soleone/interactives";
-import type { Changes, LibraryPage, Thing } from "@/library";
+import type { Ability, LibraryPage, Thing } from "@/library";
 export const SHOWCASE = import.meta.env.MODE === "showcase";
 
 export type Asset = {
@@ -1070,13 +1070,13 @@ export const showPlace = (place: SetupPlace) => api("/api/setup/show", { place }
 export const checkForUpdates = () => api("/api/setup/update", {});
 export const signInToHuggingFace = (token: string) => api("/api/setup/hugging-face", { token });
 export const loadLibrary = () => api<LibraryPage>("/api/library");
-/** A game only takes what it changes. Without one the shared thing is saved. was is what the page last read. */
-export const saveToLibrary = (
-  change: { was: Thing; value: Thing } | { game: string; id: string; was: Changes; value: Changes },
-) => api<LibraryPage>("/api/library", change);
+/** With a game its version is saved, or else the shared one. was is what the page last read, null for a new thing. */
+export const saveThing = (change: { game?: string; was: Thing | null; thing: Thing }) =>
+  api<LibraryPage>("/api/library", change);
+export const saveAbility = (ability: Ability) => api<LibraryPage>("/api/library", { ability });
 export const acceptThing = (game: string, id: string) =>
   api<LibraryPage>("/api/library", { game, accept: id });
-export const gamePhotoUrl = (game: string, id: string, taken: number) =>
+export const gamePhotoUrl = (game: string, { id, taken }: { id: string; taken: number }) =>
   `/api/library/photo?${new URLSearchParams({ game, id, taken: String(taken) })}`;
 /** Has Unreal bring a game's items and pictures up to date. */
 export const updateGameAssets = (project: string) =>

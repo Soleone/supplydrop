@@ -1,0 +1,13 @@
+{
+  "id": "heal",
+  "name": "Heal",
+  "icon": "heart",
+  "means": "Gives health back, never above the maximum.",
+  "fields": {
+    "amount": {
+      "name": "Amount",
+      "unit": "health",
+      "start": 40
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "id": "alive",
+  "name": "Be alive",
+  "icon": "heart-pulse",
+  "means": "Has health, takes up room, and dies when the health runs out.",
+  "fields": {
+    "health": {
+      "name": "Health",
+      "start": 50
+    },
+    "height": {
+      "name": "Height",
+      "unit": "m",
+      "start": 1.8
+    },
+    "radius": {
+      "name": "Radius",
+      "unit": "m",
+      "start": 0.34
+    }
+  }
+}

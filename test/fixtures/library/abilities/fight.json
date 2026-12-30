@@ -1,0 +1,13 @@
+{
+  "id": "fight",
+  "name": "Fight",
+  "icon": "sword",
+  "means": "Goes after whoever it sees and attacks from this far, with what it uses.",
+  "fields": {
+    "distance": {
+      "name": "Attacks from",
+      "unit": "m",
+      "start": 1.7
+    }
+  }
+}

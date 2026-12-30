@@ -1,19 +1,28 @@
 import { fromViewer, pointToViewer } from "@soleone/interactives";
 import { type Box3, Matrix4, Quaternion, Vector3 } from "three";
+import type { Asset } from "@/api";
 
 /** What it takes to point at an asset in the catalog. */
 type AssetRef = { pack: string; path: string };
-export type Attack = {
-  windup: number;
-  active: number;
-  recovery: number;
-  damage?: number;
-  stamina?: number;
-  reach: number;
+/** What a thing can set about an ability. Without a type it is a number. */
+export type Field = {
+  name: string;
+  type?: "number" | "text" | "choice" | "thing" | "place";
+  unit?: string;
+  start?: unknown;
+  options?: string[];
+  optional?: boolean;
 };
-export type Trap =
-  | { motion: "swing"; arm: number; degrees: number; seconds: number; damage: number }
-  | { motion: "dart"; range: number; speed: number; damage: number; plate?: number[] };
+/** Something things can do. Any game can learn it. */
+export type Ability = {
+  id: string;
+  name: string;
+  icon?: string;
+  /** What happens, in plain words. */
+  means: string;
+  fields?: Record<string, Field>;
+};
+export type Does = { when: string; ability: string; values?: Record<string, unknown> };
 /** How the inventory's picture looks at a thing: pitch, yaw and roll in Unreal's degrees. Zoom 1 fits it in, and shift moves it to
  * the right and up, in parts of the picture's width. */
 export type Photo = {
@@ -21,148 +30,168 @@ export type Photo = {
   zoom: number;
   shift: [number, number];
 };
-/** An item, weapon, NPC or trap, as the library keeps it. src/library.js checks it. */
+/** An interactive as the library keeps it. src/library.js checks it. */
 export type Thing = {
   id: string;
   name: string;
+  /** A free word for finding it. */
+  group?: string;
   description?: string;
-  rules?: Record<string, unknown>;
-  attacks?: Record<string, Attack>;
+  /** By a name of its own, so a game can change one. */
+  does?: Record<string, Does>;
   look?: { mesh: AssetRef; scale?: number; photo?: Photo };
   sounds?: Record<string, AssetRef>;
-  trap?: Trap;
   /** Assets a game uses instead of the library's, by property. */
   unreal?: Record<string, string>;
 };
-/** Objects go into the thing's own, anything else replaces, and null takes it out. */
-export type Changes = { extends: string } & Record<string, unknown>;
 export type GameThing = {
   id: string;
   extends: string;
+  /** The shared one as the game accepted it. */
   base: Thing;
-  changes: Changes;
+  /** The same with the game's own changes. */
+  thing: Thing;
   /** What the library changed since the game accepted it. */
   news: { field: string; before?: unknown; after?: unknown }[];
-  /** When the game's picture of it was taken. */
-  photo?: number;
+  /** The game takes a picture of it for the inventory. */
+  pictured?: boolean;
+  /** That picture. */
+  photo?: { id: string; taken: number };
   /** The picture was taken before its angle was last changed. */
   behind?: boolean;
 };
-export type LibraryGame = { name: string; tables: string[]; things: GameThing[]; error?: string };
-export type LibraryPage = { folder?: string; things: Thing[]; games: LibraryGame[] };
+export type LibraryGame = {
+  name: string;
+  /** The abilities it has, with the moments each works at. */
+  can: Record<string, string[]>;
+  /** What a text can be in this game, such as its loot tables, by "ability.field". */
+  choices: Record<string, string[]>;
+  things: GameThing[];
+  toBuild: { ability: string; whens: string[]; things: string[]; brief: string }[];
+  error?: string;
+};
+export type LibraryPage = {
+  folder?: string;
+  things: Thing[];
+  abilities: Ability[];
+  games: LibraryGame[];
+  /** The meshes and sounds they use, by assetKey. Null when the catalog doesn't have one. */
+  assets: Record<string, Asset | null>;
+};
 
 export type Path = string[];
-type Fields = Record<string, unknown>;
+type Values = Record<string, unknown>;
 
 export const defaultPhoto: Photo = { angle: [-25, 35, 0], zoom: 1, shift: [0, 0] };
 export const zoomRange = [0.5, 4] as const;
 export const farthestShift = 2;
 
-const isFields = (value: unknown): value is Fields =>
+export const photoPath = ["look", "photo"];
+
+const isValues = (value: unknown): value is Values =>
   Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** The same values, in whatever order. */
+export function same(a: unknown, b: unknown): boolean {
+  if (!isValues(a) || !isValues(b)) return JSON.stringify(a) === JSON.stringify(b);
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every((key) => same(a[key], b[key]));
+}
 
-export const kindOf = (id: string) => id.split(".")[0];
+/** The game has an angle of its own for its picture. */
+export const framedItself = ({ base, thing }: GameThing) =>
+  !same(base.look?.photo, thing.look?.photo);
+
+/** The id a name gets, as src/library.js makes it. */
+export const slug = (name: string) =>
+  name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^[^a-z]+|-$/g, "");
 export const valueAt = (from: unknown, path: Path): unknown =>
-  path.reduce<unknown>((value, key) => (isFields(value) ? value[key] : undefined), from);
+  path.reduce<unknown>((value, key) => (isValues(value) ? value[key] : undefined), from);
 
-/** The same as merge in src/library.js, which builds the game's files. */
-function merge(base: unknown, change: unknown): unknown {
-  if (!isFields(change)) return change;
-  const merged: Fields = isFields(base) ? { ...base } : {};
-  for (const [key, value] of Object.entries(change)) {
-    if (value === null) delete merged[key];
-    else merged[key] = merge(merged[key], value);
-  }
-  return merged;
-}
-
-const ownChanges = (changes: Changes): Fields =>
-  Object.fromEntries(Object.entries(changes).filter(([key]) => key !== "extends"));
-
-export function merged({ id, base, changes }: Pick<GameThing, "id" | "base" | "changes">) {
-  const own = ownChanges(changes);
-  return { ...(merge(base, own) as Thing), id };
-}
-
-/** A copy with one value set, or taken out along with what it leaves empty. */
+/** A copy with one value set, or taken out when it is undefined. */
 export function withValue<From extends object>(from: From, [key, ...rest]: Path, value: unknown) {
-  const copy = { ...from } as Fields;
-  const next =
-    rest.length && (value !== undefined || isFields(copy[key]))
-      ? withValue((copy[key] ?? {}) as object, rest, value)
-      : value;
-  if (next === undefined || (value === undefined && isFields(next) && !Object.keys(next).length))
-    delete copy[key];
+  const copy = { ...from } as Values;
+  const next = rest.length ? withValue((copy[key] ?? {}) as object, rest, value) : value;
+  if (next === undefined) delete copy[key];
   else copy[key] = next;
   return copy as From;
 }
 
-/** A game's changes after setting a value. One that is the shared value again is no change. */
-export function changed(base: Thing, changes: Changes, path: Path, value: unknown) {
-  const shared = valueAt(base, path);
-  return withValue(
-    changes,
-    path,
-    same(shared, value) ? undefined : value === undefined ? null : value,
+const capital = (words: string) => words[0].toUpperCase() + words.slice(1);
+export const inWords = (id: string) => capital(id.replaceAll("-", " "));
+export const whenInWords = (when: string) => (when === "always" ? "Always" : `When ${when}`);
+const moments = [
+  "used",
+  "used hard",
+  "it hits",
+  "it lands",
+  "touched",
+  "held",
+  "worn",
+  "opened",
+  "broken",
+  "killed",
+  "always",
+];
+/** The usual moments, and those the library's things use already. */
+export const whensOf = (things: Thing[]) => [
+  ...new Set([
+    ...moments,
+    ...things.flatMap(({ does = {} }) => Object.values(does).map(({ when }) => when)),
+  ]),
+];
+
+export const startsWith = ({ fields = {} }: Ability) =>
+  Object.fromEntries(
+    Object.entries(fields)
+      .filter(([, { start }]) => start !== undefined)
+      .map(([id, { start }]) => [id, start]),
   );
+/** A name for one more entry, free in what the thing does. */
+export function freeName(does: Record<string, Does>, name: string) {
+  let free = name;
+  for (let count = 2; free in does; count++) free = `${name}-${count}`;
+  return free;
 }
 
-/** How many values a game changes. */
-export function countChanges(changes: Changes) {
-  const own = ownChanges(changes);
-  const count = (value: unknown): number =>
-    isFields(value) ? Object.values(value).reduce<number>((sum, each) => sum + count(each), 0) : 1;
-  // How a picture is framed is one choice.
-  return count(valueAt(own, ["look", "photo"]) ? withValue(own, ["look", "photo"], 1) : own);
+/** The ids of the abilities a thing uses that the game doesn't have, or not at that moment. */
+export const unbuilt = ({ does = {} }: Thing, { can }: LibraryGame) => [
+  ...new Set(
+    Object.values(does)
+      .filter(({ ability, when }) => !can[ability]?.includes(when))
+      .map(({ ability }) => ability),
+  ),
+];
+
+/** A changed value's place, such as "Heal, amount" for does › heal › values › amount. */
+export function fieldInWords(field: string, thing: Thing, abilities: Ability[]) {
+  const path = field.split(" › ");
+  if (path[0] !== "does") return path[1] === "photo" ? "Inventory picture" : capital(path.at(-1)!);
+  const ability = abilities.find(({ id }) => id === thing.does?.[path[1]]?.ability);
+  const name = ability && ability.id !== path[1] ? inWords(path[1]) : (ability?.name ?? path[1]);
+  if (path.length === 2) return name;
+  const value = path[2] === "values" ? path[3] : path[2];
+  return `${name}, ${(ability?.fields?.[value]?.name ?? value).toLowerCase()}`;
 }
 
-const known: Record<string, [label: string, unit?: string]> = {
-  heals: ["Heals", "health"],
-  draw: ["Draw time", "ms"],
-  health: ["Health"],
-  sight: ["Sees", "cm"],
-  view: ["View", "°"],
-  range: ["Attacks from", "cm"],
-  arm: ["Arm", "m"],
-  degrees: ["Swing", "° each way"],
-  seconds: ["One full swing", "s"],
-  damage: ["Damage"],
-  speed: ["Dart speed", "m/s"],
-};
-const inWords = (name: string) => {
-  const words = name.replace(/([A-Z])/g, " $1").toLowerCase();
-  return words[0].toUpperCase() + words.slice(1);
-};
-
-/** The numbers of a thing one can set, whatever rules its game has. */
-export function numbersOf(thing: Thing) {
-  const section = thing.trap ? "trap" : "rules";
-  return Object.entries(thing[section] ?? {}).flatMap(([name, value]) => {
-    if (typeof value !== "number") return [];
-    const [label, unit] =
-      section === "trap" && name === "range" ? ["Range", "m"] : (known[name] ?? [inWords(name)]);
-    return [{ path: [section, name], label, unit, value }];
+const quoted = (text: string) => `"${text.replace(/["\\$`]/g, "\\$&")}"`;
+/** The command that makes the same thing, as `supplydrop library create` takes it. */
+export function commandOf({ name, group, description, does = {}, look }: Thing) {
+  const parts = Object.entries(does).map(([id, { when, ability, values = {} }]) => {
+    const set = Object.entries(values).map(
+      ([field, value]) =>
+        ` ${field}=${typeof value === "string" && !/\s/.test(value) ? value : JSON.stringify(value)}`,
+    );
+    return `--does ${quoted(`${when}: ${ability}${set.join("")}${id === ability ? "" : ` as ${id}`}`)}`;
   });
-}
-
-/** The attacks a weapon has, or an NPC makes with its weapon and how often. */
-export function attacksOf(thing: Thing, weapons: Thing[]) {
-  const named = (weapon: Thing, [id, attack]: [string, Attack]) => {
-    const own = id.replace(`attack.${weapon.id.split(".")[1]}-`, "").replace("attack.", "");
-    return { id, name: inWords(own.replaceAll("-", " ")), attack, weight: undefined };
-  };
-  if (thing.attacks) return Object.entries(thing.attacks).map((each) => named(thing, each));
-  const weapon = weapons.find(({ id }) => id === thing.rules?.weapon);
-  const moves = thing.rules?.moves as Record<string, { weight?: number }> | undefined;
-  if (!weapon?.attacks || !moves) return [];
-  const total = Object.values(moves).reduce((sum, { weight = 1 }) => sum + weight, 0);
-  return Object.entries(weapon.attacks)
-    .filter(([id]) => id in moves)
-    .map((each) => ({
-      ...named(weapon, each),
-      weight: `${moves[each[0]].weight ?? 1} in ${total}`,
-    }));
+  return [
+    `supplydrop library create ${quoted(name)}`,
+    ...(group ? [`--group ${quoted(group)}`] : []),
+    ...(description ? [`--description ${quoted(description)}`] : []),
+    ...parts,
+    ...(look ? [`--pack ${quoted(look.mesh.pack)} --path ${quoted(look.mesh.path)}`] : []),
+  ].join(" \\\n  ");
 }
 
 const FIELD_OF_VIEW = 30;

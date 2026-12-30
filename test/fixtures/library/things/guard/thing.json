@@ -1,0 +1,55 @@
+{
+  "id": "guard",
+  "name": "Guard",
+  "group": "NPC",
+  "does": {
+    "alive": {
+      "when": "always",
+      "ability": "alive",
+      "values": {
+        "health": 50,
+        "height": 1.82,
+        "radius": 0.34
+      }
+    },
+    "see": {
+      "when": "always",
+      "ability": "see",
+      "values": {
+        "distance": 6.5,
+        "view": 120
+      }
+    },
+    "fight": {
+      "when": "it sees someone",
+      "ability": "fight",
+      "values": {
+        "distance": 1.7
+      }
+    },
+    "slash": {
+      "when": "in reach",
+      "ability": "use-thing",
+      "values": {
+        "thing": "sword",
+        "part": "slash",
+        "chances": 3
+      }
+    },
+    "heavy": {
+      "when": "in reach",
+      "ability": "use-thing",
+      "values": {
+        "thing": "sword",
+        "part": "heavy",
+        "chances": 1
+      }
+    }
+  },
+  "look": {
+    "mesh": {
+      "pack": "bb39bae4-7f7a-4127-b07e-151cf52db0f6",
+      "path": "/Game/Dungeon/Character/Meshes/SK_Priest.SK_Priest"
+    }
+  }
+}

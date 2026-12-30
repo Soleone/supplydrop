@@ -1,0 +1,13 @@
+{
+  "id": "throw",
+  "name": "Throw",
+  "icon": "move-up-right",
+  "means": "Leaves the hand in an arc and lands.",
+  "fields": {
+    "speed": {
+      "name": "Speed",
+      "unit": "m/s",
+      "start": 12
+    }
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "see",
+  "name": "See",
+  "icon": "eye",
+  "means": "Notices whoever is in its view and not behind something.",
+  "fields": {
+    "distance": {
+      "name": "Distance",
+      "unit": "m",
+      "start": 8
+    },
+    "view": {
+      "name": "View",
+      "unit": "°",
+      "start": 120
+    }
+  }
+}

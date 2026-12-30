@@ -1,0 +1,20 @@
+{
+  "id": "use-thing",
+  "name": "Use something it carries",
+  "icon": "hand",
+  "means": "Does one thing of what it carries. With several, those with more chances come up more often.",
+  "fields": {
+    "thing": {
+      "name": "What",
+      "type": "thing"
+    },
+    "part": {
+      "name": "Does",
+      "type": "text"
+    },
+    "chances": {
+      "name": "Chances",
+      "start": 1
+    }
+  }
+}

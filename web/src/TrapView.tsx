@@ -1,4 +1,14 @@
-import type { Trap } from "@/library";
+import type { Does } from "@/library";
+
+type Trap =
+  | { motion: "swing"; arm: number; degrees: number; seconds: number }
+  | { motion: "dart"; range: number; speed: number; plate?: number[] };
+
+/** The motion of an ability that has one, at the numbers it is set to. */
+export function motionOf({ ability, values }: Does): Trap | undefined {
+  if (ability === "swing") return { motion: "swing", ...values } as Trap;
+  if (ability === "shoot") return { motion: "dart", ...values } as Trap;
+}
 
 const DROP = 40;
 const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -22,7 +32,7 @@ export function TrapView({ trap }: { trap: Trap }) {
 }
 
 function Swing({ arm, degrees, seconds }: Extract<Trap, { motion: "swing" }>) {
-  const length = Math.min(250, arm * 78);
+  const length = Math.min(180, arm * 62);
   const end = (angle: number) =>
     `${200 + length * Math.sin((angle * Math.PI) / 180)} ${DROP + length * Math.cos((angle * Math.PI) / 180)}`;
   const arc = `${end(-degrees)}A${length} ${length} 0 ${degrees > 90 ? 1 : 0} 0 ${end(degrees)}`;

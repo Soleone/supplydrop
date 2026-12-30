@@ -1,113 +1,102 @@
-import { useCallback, useEffect, useEffectEvent, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import {
   acceptThing,
   type Asset,
   assetKey,
   changeSettings,
   type FetchJob,
-  gamePhotoUrl,
-  loadAsset,
   loadLibrary,
-  saveToLibrary,
+  saveAbility,
+  saveThing,
   updateGameAssets,
 } from "@/api";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectGroup, SelectItem, SelectValue } from "@/components/ui/select";
+import { AnchoredSelectContent, FixedSelectTrigger } from "@/components/variants/select";
 import {
-  changed,
-  type Changes,
-  countChanges,
-  type GameThing,
-  kindOf,
-  type LibraryGame,
+  framedItself,
   type LibraryPage,
-  merged,
+  type Photo,
+  photoPath,
+  same,
+  slug,
   type Thing,
-  valueAt,
   withValue,
 } from "@/library";
 import { FolderButton, SetupProblem } from "@/SettingRows";
-import type { Editing } from "@/ThingFields";
-import { ThingPage } from "@/ThingPage";
-import { Thumb } from "@/Thumb";
-import { TrapView } from "@/TrapView";
+import { ThingForm } from "@/ThingForm";
+import { type Listed, noFilters, ThingList } from "@/ThingList";
 
-/** Which game's version is shown, or the shared one, and which thing is open. */
-export type InteractivesPlace = { game?: string; thing?: string };
+/** Which thing is open, the game whose state is shown, and whether that game's own version is being edited. */
+export type InteractivesPlace = { thing?: string; game?: string; own?: "1" };
+/** Unsaved things, by whose version and id, so looking at something else doesn't lose them. */
+export type ThingDrafts = Record<string, Thing>;
 
-const kinds = [
-  { value: "", label: "All" },
-  { value: "item", label: "Items" },
-  { value: "weapon", label: "Weapons" },
-  { value: "npc", label: "NPCs" },
-  { value: "trap", label: "Traps" },
-];
-const SHARED = "shared";
-/** A thing as the chosen game has it, or as it is shared. */
-type Shown = { thing: Thing; shared: Thing; used?: GameThing };
-const photoPath = ["look", "photo"];
+/** The thing being made. No id has a space. */
+const NEW_THING = "a new one";
+const blank: Thing = { id: "", name: "", does: {} };
 
-/** The things games share: items, weapons, NPCs and traps, each made from assets, and what every game changes. */
+/** The things games share, each a look, words and what it does, and what every game makes of them. */
 export function Interactives({
   place,
   onPlace,
   project,
   jobs,
+  drafts,
+  onDrafts,
+  revision,
+  onGenerate,
 }: {
   place: InteractivesPlace;
   onPlace: (change: InteractivesPlace) => void;
-  /** The one chosen in Browse, shown first. */
+  /** The one chosen in Browse, whose state is shown first. */
   project: string;
   jobs: FetchJob[];
+  /** Kept outside, so they survive a visit to Generate. */
+  drafts: ThingDrafts;
+  onDrafts: (change: (drafts: ThingDrafts) => ThingDrafts) => void;
+  /** Changes when the agent changed the library. */
+  revision: number;
+  onGenerate: () => void;
 }) {
   const [page, setPage] = useState<LibraryPage>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
-  const [kind, setKind] = useState("");
-  // Unsaved edits by game and thing, so looking at another thing doesn't lose them.
-  const [drafts, setDrafts] = useState<Record<string, Thing | Changes>>({});
+  const [filters, setFilters] = useState(noFilters);
+  const [within, setWithin] = useState<string[]>([]);
   const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [picked, setPicked] = useState<Record<string, Asset>>({});
+  const listedTo = useRef(0);
   const read = useCallback(async (request: Promise<LibraryPage>) => {
     try {
-      setPage(await request);
+      const next = await request;
+      setPage(next);
       setError("");
-      return true;
+      return next;
     } catch (failed) {
       setError((failed as Error).message);
-      return false;
     }
   }, []);
-  useEffect(() => void read(loadLibrary()), [read]);
+  useEffect(() => void read(loadLibrary()), [read, revision]);
+  // A thing opens at its top, and the list comes back where it was.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => scrollTo(0, place.thing ? 0 : listedTo.current));
+    return () => cancelAnimationFrame(frame);
+  }, [place.thing]);
 
-  const names = page?.games.map(({ name }) => name) ?? [];
-  const gameName = place.game ?? (names.includes(project) ? project : (names[0] ?? SHARED));
-  const game = page?.games.find(({ name }) => name === gameName);
+  const games = page?.games ?? [];
+  const game =
+    games.find(({ name }) => name === place.game) ??
+    games.find(({ name }) => name === project) ??
+    games[0];
   const job = jobs.find((each) => each.library && each.project === game?.name);
+  const done = job?.endedAt;
   const updated = useEffectEvent(async () => {
     const taken = job?.state === "done";
     if ((await read(loadLibrary())) && taken) setPreviews({});
   });
-  const done = job?.endedAt;
   useEffect(() => {
     if (done) void updated();
   }, [done]);
-
-  const things: Shown[] = [
-    ...(page?.things ?? []).map((shared) => {
-      const used = game?.things.find(({ id }) => id === shared.id);
-      return { thing: used ? merged(used) : shared, shared, used };
-    }),
-    // A game can also make things of its own from a shared one.
-    ...(game?.things ?? [])
-      .filter(({ id }) => !page?.things.some((shared) => shared.id === id))
-      .map((used) => ({ thing: merged(used), shared: used.base, used })),
-  ];
-  const assets = useAssets(
-    things.flatMap(({ thing }) => [
-      ...(thing.look ? [thing.look.mesh] : []),
-      ...Object.values(thing.sounds ?? {}),
-    ]),
-  );
-  const open = things.find(({ thing }) => thing.id === place.thing);
 
   if (!page)
     return (
@@ -122,7 +111,7 @@ export function Interactives({
           Make a thing once, use it in every game
         </h1>
         <p className="max-w-prose text-sm text-muted-foreground">
-          Items, weapons, NPCs and traps are assets with rules: what a salve heals, how a sword
+          Items, weapons, NPCs and traps are assets that do something: a salve heals, a sword
           swings. Choose the folder that keeps them.
         </p>
         <FolderButton
@@ -134,218 +123,160 @@ export function Interactives({
         <SetupProblem>{error}</SetupProblem>
       </main>
     );
+
+  const things: Listed[] = [
+    ...page.things.map((thing) => ({
+      thing,
+      used: game?.things.find(({ id }) => id === thing.id),
+    })),
+    // A game can also make things of its own from a shared one.
+    ...(game?.things ?? [])
+      .filter(({ id }) => !page.things.some((thing) => thing.id === id))
+      .map((used) => ({ thing: used.thing, used, own: true })),
+  ].sort((a, b) => a.thing.name.localeCompare(b.thing.name, undefined, { numeric: true }));
+  const isNew = place.thing === NEW_THING;
+  const open = isNew ? { thing: blank } : things.find(({ thing }) => thing.id === place.thing);
+  const go = (thing?: string, own = false) =>
+    onPlace({ thing, game: place.game, ...(own && { own: "1" }) });
+
   return (
-    <main className="flex flex-1 flex-col gap-4 p-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {open ? <span /> : <Choice label="Kind" items={kinds} value={kind} onChange={setKind} />}
-        <Choice
-          label="Whose version"
-          items={[
-            { value: SHARED, label: "Shared" },
-            ...names.map((name) => ({ value: name, label: name })),
-          ]}
-          value={game?.name ?? SHARED}
-          onChange={(next) => onPlace({ ...place, game: next })}
-        />
-      </div>
-      <SetupProblem>{error || game?.error}</SetupProblem>
-      {open ? (
-        opened(open)
-      ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-3">
-          {things
-            .filter(({ thing }) => !kind || kindOf(thing.id) === kind)
-            .map((each) => (
-              <Tile
-                key={each.thing.id}
-                {...each}
-                game={game}
-                games={page.games}
-                asset={each.thing.look && assets[assetKey(each.thing.look.mesh)]}
-                onOpen={() => {
-                  onPlace({ game: gameName, thing: each.thing.id });
-                  scrollTo(0, 0);
-                }}
-              />
-            ))}
-        </ul>
+    <>
+      {!open && (error || game?.error || games.length > 1) && (
+        <div className="flex flex-wrap items-center gap-3 px-4 pt-4">
+          {games.length > 1 && (
+            <Select
+              value={game?.name}
+              onValueChange={(next) => onPlace({ ...place, game: next as string })}
+            >
+              <FixedSelectTrigger aria-label="Game">
+                <SelectValue />
+              </FixedSelectTrigger>
+              <AnchoredSelectContent>
+                <SelectGroup>
+                  {games.map(({ name }) => (
+                    <SelectItem key={name} value={name}>
+                      {name}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </AnchoredSelectContent>
+            </Select>
+          )}
+          <SetupProblem>{error || game?.error}</SetupProblem>
+        </div>
       )}
-    </main>
+      {open ? (
+        form(open)
+      ) : (
+        <main className="flex flex-1 flex-col gap-4 p-4">
+          <ThingList
+            things={things}
+            page={page}
+            game={game}
+            filters={filters}
+            onFilters={setFilters}
+            onNew={() => go(NEW_THING)}
+            onOpen={(id, listed) => {
+              listedTo.current = scrollY;
+              setWithin(listed);
+              go(id);
+            }}
+          />
+        </main>
+      )}
+    </>
   );
 
-  function opened({ thing, shared, used }: Shown) {
-    const key = `${gameName}|${thing.id}`;
-    const draft = drafts[key];
-    const changes = (draft as Changes | undefined) ?? used?.changes;
-    const shown = used ? merged({ ...used, changes: changes! }) : ((draft as Thing) ?? thing);
-    const edit = (next: Thing | Changes) => setDrafts((all) => ({ ...all, [key]: next }));
-    const withPath = (path: string[], value: unknown) =>
-      used ? changed(used.base, changes!, path, value) : withValue(shown, path, value);
-    const editing: Editing = {
-      thing: shown,
-      shared: used?.base,
-      isChanged: (path) => Boolean(used) && valueAt(changes, path) !== undefined,
-      set: (path, value) => edit(withPath(path, value)),
-      reset: (path) => edit(withValue(changes!, path, undefined)),
-    };
-    const saved = used?.changes ?? shared;
-    const value = draft ?? saved;
-    const save = async (next: Thing | Changes) => {
+  function form({ thing: listed, used, own: onlyThere }: Listed) {
+    const own = Boolean(used && (onlyThere || place.own));
+    const saved = own ? used!.thing : listed;
+    const key = `${own ? game!.name : ""}|${isNew ? NEW_THING : saved.id}`;
+    const thing = drafts[key] ?? saved;
+    const at = within.indexOf(saved.id);
+    const forget = () => onDrafts(({ [key]: _saved, ...rest }) => rest);
+    const save = async (next: Thing, its = own, was = saved) => {
       setSaving(true);
-      const ok = await read(
-        used
-          ? saveToLibrary({
-              game: gameName,
-              id: used.id,
-              was: used.changes,
-              value: next as Changes,
-            })
-          : saveToLibrary({ was: shared, value: next as Thing }),
+      const saw = await read(
+        saveThing({ ...(its && { game: game!.name }), was: isNew ? null : was, thing: next }),
       );
-      if (ok) setDrafts(({ [key]: _, ...rest }) => rest);
+      if (saw) forget();
       setSaving(false);
-      return ok;
+      return saw;
+    };
+    const accept = async () => {
+      setSaving(true);
+      const saw = await read(acceptThing(game!.name, used?.extends ?? saved.id));
+      setSaving(false);
+      return saw;
     };
     const take = async () => {
       try {
-        await updateGameAssets(gameName);
+        await updateGameAssets(game!.name);
         setError("");
       } catch (failed) {
         setError((failed as Error).message);
       }
     };
     return (
-      <ThingPage
+      <ThingForm
         key={key}
-        editing={editing}
-        used={used}
-        game={game}
-        weapons={things.map((each) => each.thing)}
-        asset={shown.look && assets[assetKey(shown.look.mesh)]}
-        sounds={Object.entries(shown.sounds ?? {}).map(([name, sound]) => ({
-          name,
-          asset: assets[assetKey(sound)],
-        }))}
-        preview={previews[key]}
-        job={job}
-        unsaved={JSON.stringify(value) !== JSON.stringify(saved)}
-        saving={saving}
-        onSave={() => void save(value)}
-        onAccept={async () => {
-          setSaving(true);
-          await read(acceptThing(gameName, shared.id));
-          setSaving(false);
+        editing={{
+          thing,
+          shared: own ? used!.base : undefined,
+          set: (path, value) =>
+            onDrafts((all) => ({ ...all, [key]: withValue(all[key] ?? saved, path, value) })),
         }}
-        onPose={async (photo, preview) => {
-          const next = withPath(photoPath, photo) as Thing | Changes;
-          if (!used) return edit(next);
-          if (!(await save(next))) return;
-          setPreviews((all) => ({ ...all, [key]: preview }));
+        page={page!}
+        things={things.map((each) => each.thing)}
+        game={game}
+        used={used}
+        own={own}
+        isNew={isNew}
+        picked={picked}
+        position={at < 0 ? undefined : { at, of: within.length }}
+        preview={previews[saved.id]}
+        job={job}
+        unsaved={!same(thing, saved)}
+        saving={saving}
+        problem={error}
+        onStep={(by) => go(within[at + by])}
+        onBack={() => go()}
+        onSave={async () => {
+          const name = thing.name.trim();
+          const next = { ...thing, name, id: isNew ? slug(name) : thing.id };
+          if ((await save(next)) && isNew) go(next.id);
+        }}
+        onDiscard={() => {
+          forget();
+          if (isNew) go();
+        }}
+        onAbility={async (ability) => {
+          try {
+            setPage(await saveAbility(ability));
+          } catch (failed) {
+            return (failed as Error).message;
+          }
+        }}
+        onPickAsset={(asset) => setPicked((all) => ({ ...all, [assetKey(asset)]: asset }))}
+        onGenerate={onGenerate}
+        onAccept={() => void accept()}
+        onOwn={(next) => go(saved.id, next)}
+        onPose={async (photo: Photo, preview) => {
+          // Without a game to take it, or with other edits open, the angle waits to be saved with them.
+          if (!used || drafts[key])
+            return onDrafts((all) => ({ ...all, [key]: withValue(thing, photoPath, photo) }));
+          // The picture is the game's. When its angle is too, that is the one that changes.
+          const its = own || framedItself(used);
+          const was = its ? used.thing : saved;
+          const wasCurrent = its || !used.news.length;
+          if (!(await save(withValue(was, photoPath, photo), its, was)) || !wasCurrent) return;
+          // Asking for the game's picture is asking the game to take the new angle.
+          if (!its && !(await accept())) return;
+          setPreviews((all) => ({ ...all, [saved.id]: preview }));
           await take();
         }}
         onTake={() => void take()}
-        onOpen={(id) => onPlace({ game: gameName, thing: id })}
-        onBack={() => onPlace({ game: gameName })}
       />
     );
   }
-}
-
-/** The catalog's assets by key, null for one it doesn't have. */
-function useAssets(refs: { pack: string; path: string }[]) {
-  const [assets, setAssets] = useState<Record<string, Asset | null>>({});
-  const wanted = JSON.stringify([...new Set(refs.map(assetKey))].sort());
-  useEffect(() => {
-    let current = true;
-    for (const key of JSON.parse(wanted) as string[]) {
-      const [pack, path] = key.split("\n");
-      void loadAsset(pack, path)
-        .catch(() => null)
-        .then((asset) => current && setAssets((all) => ({ ...all, [key]: asset })));
-    }
-    return () => {
-      current = false;
-    };
-  }, [wanted]);
-  return assets;
-}
-
-function Choice({
-  label,
-  items,
-  value,
-  onChange,
-}: {
-  label: string;
-  items: { value: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <Tabs value={value} onValueChange={(next) => onChange(next as string)}>
-      <TabsList aria-label={label}>
-        {items.map((item) => (
-          <TabsTrigger key={item.value} value={item.value}>
-            {item.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
-    </Tabs>
-  );
-}
-
-function Tile({
-  thing,
-  shared,
-  used,
-  game,
-  games,
-  asset,
-  onOpen,
-}: Shown & {
-  game?: LibraryGame;
-  games: LibraryGame[];
-  asset?: Asset | null;
-  onOpen: () => void;
-}) {
-  const changes = used ? countChanges(used.changes) : 0;
-  const users = games.filter(({ things }) => things.some((each) => each.extends === shared.id));
-  const [note, marked] = !game
-    ? [users.map(({ name }) => name).join(", ") || "Not in a game yet", false]
-    : !used
-      ? ["Not in this game", false]
-      : used.news.length
-        ? ["The library has a newer version", true]
-        : changes
-          ? [`${changes} ${changes === 1 ? "change" : "changes"} in this game`, true]
-          : ["Same as shared", false];
-  return (
-    <li>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex w-full flex-col overflow-hidden rounded-lg border bg-card text-left hover:border-ring"
-      >
-        <span className="block aspect-square w-full overflow-hidden bg-muted">
-          {thing.trap ? (
-            <TrapView trap={thing.trap} />
-          ) : game && used?.photo ? (
-            <img
-              src={gamePhotoUrl(game.name, thing.id, used.photo)}
-              alt=""
-              className="size-full object-contain"
-            />
-          ) : (
-            asset && <Thumb asset={asset} />
-          )}
-        </span>
-        <span className="px-3 py-2 text-sm">
-          <span className="block font-medium">{thing.name}</span>
-          <span className={`block text-xs ${marked ? "text-primary" : "text-muted-foreground"}`}>
-            {note}
-          </span>
-        </span>
-      </button>
-    </li>
-  );
 }

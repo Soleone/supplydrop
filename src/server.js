@@ -14,7 +14,8 @@ import { addProject, fetchChoices, findProject, planFetch, planPackDownload, pro
 import { drawInteractives, noteStore, takeInteractives } from './interactives.js';
 import { planInteractives, usePlugin } from './game-interactives.js';
 import { planLibrary } from './library-assets.js';
-import { acceptThings, buildLibrary, libraryPage, photoOf, readJson as readJsonFile, saveChanges, saveThing } from './library.js';
+import { libraryPage, photoOf, saveAbility, saveGameThing, saveThing } from './library.js';
+import { acceptInto, libraryFolder, libraryGames } from './library-tools.js';
 import { groupsOfAsset, projectAssets, projectLabels, scanProject, shownScan } from './project-assets.js';
 import { planRemoval, removeAssets, restoreRemoval } from './project-removal.js';
 import { fetchJobs } from './fetch-jobs.js';
@@ -34,7 +35,6 @@ import { agentModels } from './agent-models.js';
 import { chosenLlms, visionsOf } from './labelers.js';
 import { appVersion, computer, editedSettings, pickFolder, showFolder, shownSettings, signInToHuggingFace, storageOf } from './setup.js';
 import { runBackup, verifyBackup } from './backup.js';
-import { nativePath } from './windows.js';
 import { archiveGenerated, cleanStorage, compactStorage, storageSummary } from './storage.js';
 import { factoryBlueprints, factoryPrompt } from './factory-blueprints.js';
 
@@ -142,12 +142,14 @@ function fetchPlan(db, previewDir, input) {
   });
 }
 
-// A game takes things from the library once its supplydrop.json says where they go.
-function libraryGames(db) {
-  return projects(db).flatMap(({ name, file }) => {
-    const settings = join(dirname(file), 'supplydrop.json');
-    return existsSync(settings) && readJsonFile(settings).library ? [{ name, folder: dirname(file) }] : [];
-  });
+// The meshes and sounds the library's things use, by pack and path; null for one the catalog doesn't have.
+function libraryAssets(db, previewDir, { things, games }) {
+  const all = [...things, ...games.flatMap(game => game.things.map(({ thing }) => thing))];
+  const refs = all.flatMap(({ look, sounds }) => [...(look ? [look.mesh] : []), ...Object.values(sounds ?? {})]);
+  return Object.fromEntries(refs.map(({ pack, path }) => {
+    try { return [`${pack}\n${path}`, forPage(assetAt(db, pack, path, previewDir))]; }
+    catch { return [`${pack}\n${path}`, null]; }
+  }));
 }
 
 const scanSummary = ({ revision, ids, uncataloged, groups }) => ({ revision, assets: ids.size, uncataloged,
@@ -370,17 +372,16 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
     return sendJson(res, 200, { projects: listed, canApply: Boolean(fetching) });
   }
   if (url.pathname === '/api/library') {
-    const { library } = readConfig(configFile());
-    if (!library) return sendJson(res, 200, { things: [], games: [] });
-    const folder = nativePath(library);
-    const { game, accept, id, was, value } = req.method === 'POST' ? await readJson(req) : {};
+    const folder = libraryFolder();
+    if (!folder) return sendJson(res, 200, { things: [], abilities: [], games: [], assets: {} });
+    const { game, accept, was, thing, ability } = req.method === 'POST' ? await readJson(req) : {};
     const target = game && dirname(listedProject(db, game));
-    if (accept) {
-      acceptThings(folder, target, [accept]);
-      buildLibrary(target);
-    } else if (target) saveChanges(target, id, was, value);
-    else if (value) saveThing(folder, was, value);
-    return sendJson(res, 200, { folder, ...libraryPage(folder, libraryGames(db)) });
+    if (accept) acceptInto(target, [accept]);
+    else if (ability) saveAbility(folder, ability);
+    else if (thing && target) saveGameThing(folder, target, was, thing);
+    else if (thing) saveThing(folder, was, thing);
+    const page = libraryPage(folder, libraryGames(db));
+    return sendJson(res, 200, { folder, ...page, assets: libraryAssets(db, previewDir, page) });
   }
   if (req.method === 'GET' && url.pathname === '/api/library/photo') {
     const id = url.searchParams.get('id') ?? '';

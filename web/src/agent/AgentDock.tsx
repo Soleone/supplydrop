@@ -18,6 +18,8 @@ export type AgentEvent =
       results: Pick<Asset, "pack" | "path" | "userTags" | "labels" | "text">[];
     }
   | { type: "list"; list: string }
+  /** The library changed, and which thing was made or changed. */
+  | { type: "interactives"; thing?: string }
   | {
       type: "show";
       query: { q: string; kind: string; pack: string; tag: string; ids: string };

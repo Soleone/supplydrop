@@ -1,10 +1,16 @@
 {
-  "id": "item.salve",
+  "id": "salve",
   "name": "Salve",
+  "group": "Item",
   "description": "A clay jar of salve. Rubbed on a wound, it eases the pain.",
-  "rules": {
-    "kind": "consumable",
-    "heals": 40
+  "does": {
+    "heal": {
+      "when": "used",
+      "ability": "heal",
+      "values": {
+        "amount": 40
+      }
+    }
   },
   "look": {
     "mesh": {

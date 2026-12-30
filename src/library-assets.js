@@ -2,13 +2,13 @@ import { copyFileSync, existsSync, globSync, mkdirSync, readFileSync, rmSync } f
 import { basename, dirname, join } from 'node:path';
 import { applyFetch, findProject, planFetch, projectAsset } from './fetch.js';
 import { runPython } from './game-interactives.js';
-import { buildLibrary, readGame, readJson, write } from './library.js';
+import { buildLibrary, gameSettings, readGame, readJson, translate, write } from './library.js';
 import { windowsPath } from './ue-metahuman.js';
 
 const script = new URL('../unreal/library_assets.py', import.meta.url);
 
-// A game says in its supplydrop.json under "library", by kind, which data asset shows a thing. "class" and "id", the
-// property that holds the thing's id, find it. "write" names the property for each value of the thing, such as
+// A game says in its supplydrop.json under library.assets which data asset shows a thing, by the first part of the id
+// the game gives it, such as "item" of item.salve. "class" and "id", the property that holds that id, find it. "write" names the property for each value of the thing, such as
 // "look.mesh": "Mesh"; a kind without it is only read. "folder" is where a new one goes, and
 // a kind without it only updates those that are there. "read" names the properties
 // Blockout needs: "size" a static mesh, "photo" a texture, "speed" in cm/s. "after" is an editor Python expression to
@@ -16,12 +16,18 @@ const script = new URL('../unreal/library_assets.py', import.meta.url);
 // which goes before the library's.
 const valueAt = (thing, path) => path.split('.').reduce((value, key) => value?.[key], thing);
 
+const withGameIds = game => {
+  const things = readGame(game).map(({ thing }) => thing);
+  const { ids } = translate(game, things);
+  return things.filter(({ id }) => ids[id]).map(thing => ({ id: ids[thing.id], thing }));
+};
+
 /** What to write, and the library assets the game doesn't have yet. */
 export function planAssets(project) {
   const game = dirname(project);
-  const kinds = readJson(join(game, 'supplydrop.json')).library;
-  if (!kinds) throw new Error(`${join(game, 'supplydrop.json')} has no "library" that says which data assets things go in`);
-  const things = readGame(game);
+  const kinds = gameSettings(game)?.assets;
+  if (!kinds) throw new Error(`${join(game, 'supplydrop.json')} has no library.assets that says which data assets things go in`);
+  const things = withGameIds(game);
   const missing = [];
   const planned = Object.entries(kinds).map(([name, kind]) => ({ ...kind, things: Object.fromEntries(!kind.write ? [] : things
     .filter(({ id }) => id.startsWith(`${name}.`)).map(({ id, thing }) => [id, Object.fromEntries(Object.entries(kind.write).flatMap(([path, property]) => {
@@ -41,7 +47,7 @@ export async function buildAssets(project, options = {}) {
   const { kinds, missing } = planAssets(project);
   if (missing.length) throw new Error(`Fetch these into the game first: ${missing.map(({ path }) => path).join(', ')}`);
   const game = dirname(project);
-  const framed = Object.fromEntries(readGame(game).map(({ id, thing }) => [id, thing.look?.photo]));
+  const framed = Object.fromEntries(withGameIds(game).map(({ id, thing }) => [id, thing.look?.photo]));
   const out = join(game, 'Saved', 'Supplydrop', 'library');
   rmSync(out, { recursive: true, force: true });
   const plan = { kinds, after: [...new Set(kinds.flatMap(({ after }) => after ?? []))], out: windowsPath(out).replaceAll('\\', '/') };
@@ -58,7 +64,7 @@ export async function buildAssets(project, options = {}) {
     const [from, to] = [join(out, name), join(photos, name)];
     if (!existsSync(to) || !readFileSync(from).equals(readFileSync(to))) copyFileSync(from, to);
   }
-  return { saved: saved.map(path => basename(path).split('.')[0]), files: buildLibrary(game) };
+  return { saved: saved.map(path => basename(path).split('.')[0]), ...buildLibrary(game) };
 }
 
 /** The same as a job of the page, with the assets the game doesn't have yet fetched first. */

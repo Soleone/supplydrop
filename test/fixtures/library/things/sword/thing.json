@@ -1,0 +1,81 @@
+{
+  "id": "sword",
+  "name": "Sword",
+  "group": "Weapon",
+  "description": "A watchman's sword, plain and well kept.",
+  "does": {
+    "draw": {
+      "when": "taken in hand",
+      "ability": "draw",
+      "values": {
+        "lasts": 500
+      }
+    },
+    "slash": {
+      "when": "used",
+      "ability": "strike",
+      "values": {
+        "windup": 450,
+        "active": 150,
+        "recovery": 400,
+        "damage": 20,
+        "stamina": 25,
+        "reach": 1.85
+      }
+    },
+    "return": {
+      "when": "used",
+      "ability": "strike",
+      "values": {
+        "windup": 350,
+        "active": 150,
+        "recovery": 400,
+        "damage": 18,
+        "stamina": 20,
+        "reach": 1.85
+      }
+    },
+    "finish": {
+      "when": "used",
+      "ability": "strike",
+      "values": {
+        "windup": 600,
+        "active": 150,
+        "recovery": 550,
+        "damage": 28,
+        "stamina": 30,
+        "reach": 1.95
+      }
+    },
+    "heavy": {
+      "when": "used hard",
+      "ability": "strike",
+      "values": {
+        "windup": 700,
+        "active": 150,
+        "recovery": 500,
+        "damage": 40,
+        "stamina": 35,
+        "reach": 1.95
+      }
+    }
+  },
+  "look": {
+    "mesh": {
+      "pack": "90881d01-946a-402e-a3b4-e8d661ab912c",
+      "path": "/Game/Medieval_Sewer_Dungeon/Static_Meshes/Props/SM_Sword_1.SM_Sword_1"
+    },
+    "photo": {
+      "angle": [
+        0,
+        78,
+        43
+      ],
+      "zoom": 1,
+      "shift": [
+        0,
+        0
+      ]
+    }
+  }
+}

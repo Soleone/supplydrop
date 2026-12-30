@@ -1,74 +1,109 @@
 import { Box3, PerspectiveCamera, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
-import salve from "../../test/fixtures/library/item/salve/thing.json";
-import guard from "../../test/fixtures/library/npc/guard/thing.json";
-import dart from "../../test/fixtures/library/trap/wall-dart/thing.json";
-import sword from "../../test/fixtures/library/weapon/sword/thing.json";
+import freeze from "../../test/fixtures/library/abilities/freeze.json";
+import strike from "../../test/fixtures/library/abilities/strike.json";
+import throwing from "../../test/fixtures/library/abilities/throw.json";
+import salve from "../../test/fixtures/library/things/salve/thing.json";
+import sword from "../../test/fixtures/library/things/sword/thing.json";
 import {
-  attacksOf,
-  changed,
-  countChanges,
+  type Ability,
+  commandOf,
   defaultPhoto,
   dragged,
+  fieldInWords,
+  framedItself,
+  freeName,
+  type GameThing,
+  type LibraryGame,
   moved,
-  merged,
-  numbersOf,
   type Photo,
   photoCamera,
   photoLens,
+  same,
+  startsWith,
   type Thing,
+  unbuilt,
+  whensOf,
   withValue,
   zoomed,
 } from "./library";
+import { filterThings, noFilters } from "./ThingList";
 
-const things = { salve, guard, dart, sword } as unknown as Record<string, Thing>;
+const things = { salve, sword } as unknown as Record<string, Thing>;
+const abilities = [freeze, strike, throwing] as Ability[];
+const bomb: Thing = {
+  id: "frost-bomb",
+  name: "Frost bomb",
+  group: "Item",
+  does: {
+    throw: { when: "used", ability: "throw", values: { speed: 12 } },
+    freeze: { when: "it lands", ability: "freeze", values: { lasts: 4, range: 3 } },
+  },
+};
+const game = {
+  can: { throw: ["used"], freeze: ["it hits"], heal: ["used"] },
+} as unknown as LibraryGame;
 
-test("interactives.change: a game's value is marked until it is the shared one again", () => {
-  const start = { extends: "item.salve" };
-  const less = changed(things.salve, start, ["rules", "heals"], 25);
-  expect(less).toEqual({ extends: "item.salve", rules: { heals: 25 } });
-  expect(merged({ id: "item.salve", base: things.salve, changes: less }).rules).toEqual({
-    kind: "consumable",
-    heals: 25,
-  });
-  expect(changed(things.salve, less, ["rules", "heals"], 40)).toEqual(start);
-  // Taking out what the library has is a change too.
-  const silent = changed(things.salve, start, ["description"], undefined);
-  expect(merged({ id: "item.salve", base: things.salve, changes: silent }).description).toBe(
-    undefined,
+test("interactives.abilities: a value set back to what it was is no change, in any order", () => {
+  const path = ["does", "heal", "values", "amount"];
+  const less = withValue(things.salve, path, 25);
+  expect(same(less, things.salve)).toBe(false);
+  expect(same(withValue(less, path, 40), things.salve)).toBe(true);
+  expect(same({ a: 1, b: { c: 2, d: 3 } }, { b: { d: 3, c: 2 }, a: 1 })).toBe(true);
+  expect(Object.keys(withValue(things.sword, ["does", "heavy"], undefined).does!)).not.toContain(
+    "heavy",
   );
-  const looted = changed(things.guard, { extends: "npc.guard" }, ["rules", "loot"], "loot.common");
-  expect(countChanges(looted)).toBe(1);
-  expect(changed(things.guard, looted, ["rules", "loot"], undefined)).toEqual({
-    extends: "npc.guard",
-  });
 });
 
-test("interactives.photo: how a picture is framed counts as one change", () => {
-  const photo = { angle: [-10, 20, 0], zoom: 2, shift: [0, 0.1] };
-  expect(countChanges(withValue({ extends: "item.salve" }, ["look", "photo"], photo))).toBe(1);
-});
-
-test("interactives.numbers: every number of the rules can be set, also ones only that game knows", () => {
-  const labels = (thing: Thing) => numbersOf(thing).map(({ label }) => label);
-  expect(labels(things.salve)).toEqual(["Heals"]);
-  expect(labels({ ...things.salve, rules: { warmsFor: 20 } })).toEqual(["Warms for"]);
-  expect(labels(things.dart)).toEqual(["Range", "Dart speed", "Damage"]);
-});
-
-test("interactives.attacks: an NPC shows the attacks it makes with its weapon, and how often", () => {
-  expect(attacksOf(things.sword, []).map(({ name }) => name)).toEqual([
-    "Slash",
-    "Return",
-    "Finish",
-    "Heavy",
-  ]);
-  expect(attacksOf(things.guard, [things.sword]).map(({ name, weight }) => [name, weight])).toEqual(
-    [
-      ["Slash", "3 in 4"],
-      ["Heavy", "1 in 4"],
-    ],
+test("interactives.abilities: an added one starts at its own numbers, under a free name", () => {
+  expect(startsWith(freeze as Ability)).toEqual({ lasts: 4, range: 3 });
+  expect(freeName({}, "strike")).toBe("strike");
+  expect(freeName({ strike: bomb.does!.throw, "strike-2": bomb.does!.throw }, "strike")).toBe(
+    "strike-3",
   );
+  expect(whensOf([things.sword])).toContain("taken in hand");
+});
+
+test("interactives.game: an ability works in a game only at the moments it knows", () => {
+  expect(unbuilt(bomb, game)).toEqual(["freeze"]);
+  expect(unbuilt(things.salve, game)).toEqual([]);
+});
+
+test("interactives.game: what changed is said in the ability's own words", () => {
+  const say = (field: string) => fieldInWords(field, things.sword, abilities);
+  expect(say("does › slash › values › active")).toBe("Slash, hits for");
+  expect(say("look › photo › angle")).toBe("Inventory picture");
+  expect(say("description")).toBe("Description");
+});
+
+test("interactives.command: the command makes the same thing", () => {
+  // test/library.test.js runs one in this form.
+  expect(commandOf({ ...bomb, description: 'Cold. "Colder" to stand by.' })).toBe(
+    `supplydrop library create "Frost bomb" \\
+  --group "Item" \\
+  --description "Cold. \\"Colder\\" to stand by." \\
+  --does "used: throw speed=12" \\
+  --does "it lands: freeze lasts=4 range=3"`,
+  );
+  expect(commandOf(things.sword)).toContain('reach=1.85 as slash"');
+});
+
+test("interactives.photo: a game's own angle is told from the shared one", () => {
+  const used = { base: things.salve, thing: things.salve } as GameThing;
+  expect(framedItself(used)).toBe(false);
+  const thing = withValue(things.salve, ["look", "photo", "zoom"], 2);
+  expect(framedItself({ ...used, thing })).toBe(true);
+});
+
+test("interactives.find: words match names and abilities, and filters narrow it down", () => {
+  const all = [bomb, things.salve, things.sword].map((thing) => ({ thing }));
+  const found = (filters: Partial<typeof noFilters>) =>
+    filterThings(all, { ...noFilters, ...filters }, abilities, game).map(({ thing }) => thing.id);
+  expect(found({})).toHaveLength(3);
+  expect(found({ q: "freeze bomb" })).toEqual(["frost-bomb"]);
+  expect(found({ group: "Item,Trap" })).toEqual(["frost-bomb", "salve"]);
+  expect(found({ ability: "strike,throw" })).toEqual(["frost-bomb", "sword"]);
+  expect(found({ unbuilt: true })).toEqual(["frost-bomb", "sword"]);
 });
 
 const box = new Box3(new Vector3(-0.1, 0, -0.3), new Vector3(0.1, 0.5, 0.3));
