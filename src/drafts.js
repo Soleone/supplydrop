@@ -366,7 +366,7 @@ export function draftStore(root) {
       }
       return built;
     },
-    async finish(draft, dir, { run, estimateSize }) {
+    async finish(draft, dir, { run, estimateSize, refinish }) {
       const mesh = picked(draft, 'mesh');
       const { triangles, glow, underside, assembly, match = false, glassy = false, opens, build, heads = 1, parts = [] } = draft.settings;
       const mode = draft.kind === 'character' ? (assembly || 'freeform') : undefined;
@@ -382,7 +382,7 @@ export function draftStore(root) {
         save({ ...latest, size, settings: { ...latest.settings, pivot } });
       }
       pivot ??= 'stands';
-      const done = draft.takes.finish.find(take => take.from === mesh.id && take.triangles === triangles && take.size === size
+      const done = !refinish && draft.takes.finish.findLast(take => take.from === mesh.id && !take.animated && take.triangles === triangles && take.size === size
         && take.build === build && (take.heads ?? 1) === heads && sameGlow(glow, take.glow) && (take.underside || '') === (underside || '') && (take.match ?? false) === match && (take.glassy ?? false) === glassy && sameLid(opens, take.opens) && (take.pivot ?? 'stands') === pivot
         && (draft.kind !== 'character' || (take.assembly || 'freeform') === mode));
       if (done) return [done];

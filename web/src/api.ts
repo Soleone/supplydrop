@@ -566,6 +566,8 @@ export const touchMesh = (id: string, mode: TouchMode, marks: Mark[]) =>
   draftAction({ action: "touch", id, mode, marks });
 /** Paints the picked mesh again, as another take of the same shape. */
 export const paintMesh = (id: string) => draftAction({ action: "paint", id });
+/** Makes the game mesh again with the same settings, as another take. */
+export const refinishMesh = (id: string) => draftAction({ action: "refinish", id });
 /** Draws one part of the picked picture as an asset of its own, that fits the others. */
 export const createPart = (partOf: string, prompt: string) =>
   draftAction({ action: "new", partOf, prompt });

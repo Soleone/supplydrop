@@ -37,6 +37,7 @@ import {
   stopMesh,
   swapHead,
   paintMesh,
+  refinishMesh,
   touchMesh,
   takeUrl,
   giveCutout,
@@ -590,6 +591,21 @@ export function AssetPage({
                 <p className="text-xs text-muted-foreground">
                   Gives the same shape new colors, when they came out patchy. The result is another
                   take on the Mesh step, so this one stays.
+                </p>
+              </div>
+            )}
+            {step === "finish" && draft.pick.mesh && current && !current.animated && !SHOWCASE && (
+              <div className="flex flex-col gap-2 rounded-xl border bg-card p-4">
+                <Button
+                  variant="outline"
+                  disabled={locked}
+                  onClick={() => void act(() => refinishMesh(draft.id))}
+                >
+                  Finish it again
+                </Button>
+                <p className="text-xs text-muted-foreground">
+                  Makes this game mesh again from the same mesh, for one made before an update of
+                  Supplydrop. The result is another version, so this one stays.
                 </p>
               </div>
             )}
