@@ -1,3 +1,21 @@
+import {
+  type Behavior,
+  type Person,
+  dropOf,
+  snapPart,
+  coverOf,
+  type Interactive,
+  meshSlots,
+  type Values,
+  boundsFromViewer,
+  CUBE,
+  fromViewer,
+  type Place,
+  pointToViewer,
+  vector,
+  rotator,
+  toViewer,
+} from "@soleone/interactives";
 import { Line, useGLTF } from "@react-three/drei";
 import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import {
@@ -26,22 +44,9 @@ import {
   Vector3,
 } from "three";
 import { type Scene, loadScene } from "@/api";
-import type { Behavior, Person } from "@/interactives/behavior";
 import { behaviors } from "@/interactives/behaviors";
 import { motionGuide } from "@/interactives/motion";
 import { InteractiveStage, travelBounds } from "./InteractiveStage";
-import { dropOf, snapPart } from "@/interactives/moving-part";
-import { coverOf, type Interactive, meshSlots, type Values } from "@/interactives/settings";
-import {
-  boundsFromViewer,
-  CUBE,
-  fromViewer,
-  type Place,
-  pointToViewer,
-  vector,
-  rotator,
-  toViewer,
-} from "@/interactives/unreal";
 import { bowlShape } from "@/viewers/bowl";
 import { type Materials, usePinGltf, WithMaterials } from "@/viewers/ModelView";
 import type { Physics } from "@/viewers/physics";

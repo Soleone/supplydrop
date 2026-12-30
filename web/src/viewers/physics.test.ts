@@ -1,10 +1,8 @@
+import { movingPart, defaultValues, type Interactive, pointToViewer } from "@soleone/interactives";
 import { Box3, Group, Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
-import catalog from "@/interactives/fixtures/catalog.json";
-import recorded from "@/interactives/fixtures/recordings.json";
-import { movingPart } from "@/interactives/moving-part";
-import { defaultValues, type Interactive } from "@/interactives/settings";
-import { pointToViewer } from "@/interactives/unreal";
+import catalog from "@soleone/interactives/catalog.json";
+import recorded from "@soleone/interactives/recordings.json";
 import { startPhysics } from "@/viewers/physics";
 
 test("preview.interactive-ball: a ball in the bowl rests on the trapdoor, and falls to the floor once it opens", async () => {

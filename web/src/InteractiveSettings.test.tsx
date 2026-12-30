@@ -1,14 +1,10 @@
+import { defaultValues, type Interactive, type Values } from "@soleone/interactives";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, test, vi } from "vite-plus/test";
 import { TooltipProvider } from "@/components/soleone/tooltip/tooltip";
 import { InteractiveSettings } from "./InteractiveSettings";
-import catalog from "./interactives/fixtures/catalog.json";
-import {
-  changedValues,
-  defaultValues,
-  type Interactive,
-  type Values,
-} from "./interactives/settings";
+import catalog from "@soleone/interactives/catalog.json";
+import { changedValues } from "./interactives/settings";
 
 function inspector(name: string, edits: Values = {}) {
   const thing = catalog.assets.find((asset) => asset.name === name)!.metadata

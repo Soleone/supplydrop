@@ -1,7 +1,7 @@
+import { type Interactive } from "@soleone/interactives";
 import { expect, test, vi } from "vite-plus/test";
 import { draftKey, keepDraft, startTuning, tune } from "./tuning";
-import { type Interactive } from "./settings";
-import catalog from "./fixtures/catalog.json";
+import catalog from "@soleone/interactives/catalog.json";
 
 const bridge = catalog.assets.find(({ name }) => name === "BP_HangingBridge")!.metadata
   .interactive as unknown as Interactive;

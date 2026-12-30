@@ -1,6 +1,5 @@
+import { type Values, pointToViewer } from "@soleone/interactives";
 import { Box3, Vector3 } from "three";
-import type { Values } from "@/interactives/settings";
-import { pointToViewer } from "@/interactives/unreal";
 
 /** Preview scenery only. These never become game components or collision bodies. */
 export function InteractiveStage({ type, values }: { type: string; values: Values }) {

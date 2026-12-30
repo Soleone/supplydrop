@@ -1,13 +1,9 @@
+import { type Interactive, type Values } from "@soleone/interactives";
 import { useState } from "react";
 import { type Asset, type FetchTarget, planFetch, startFetch } from "@/api";
 import { fetchSummary } from "@/FetchActivity";
 import { FilterSelect } from "@/FilterSelect";
-import {
-  type Interactive,
-  presetEdits,
-  saveDestination,
-  type Values,
-} from "@/interactives/settings";
+import { presetEdits, saveDestination } from "@/interactives/settings";
 import { useFetchJobs } from "@/server-events";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

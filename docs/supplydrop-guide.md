@@ -408,15 +408,7 @@ Compare `before` with the current Blueprint before applying `settings`. A note o
 
 - **A different look or tuning**. Save a child of the closest example. A sliding wall, for instance, can use the same moving part as a door. Read the game again after changing it in Unreal.
 - **A game class with familiar movement**. The plugin README shows how to declare `Interactive="MovingPart"` and mark the frame and moving mesh. The existing preview can then drive it.
-- **New behavior**. Implement it in Unreal and export an example and a named motion recording using the plugin's `Tools/export_preview.py`. In Supplydrop, register the exported type in `web/src/interactives/behaviors.ts`. Specify the action label, walking and ball support, and settings that only work in Unreal. Until then the asset is listed without a live preview.
-
-From the Supplydrop checkout, compare the exports before updating the fixtures. Replace the example path with your plugin checkout.
-
-```sh
-node scripts/check-interactives.mjs ../Interactives
-```
-
-Review each difference. Copy the intended catalog and recordings from `Plugins/Interactives/Preview/` into `web/src/interactives/fixtures/`. Rerun the comparison and `pnpm check`. The comparison catches outdated inputs. The web tests check motion against the recorded samples.
+- **New behavior**. Implement it in Unreal and export an example and a named motion recording using the plugin's `Tools/export_preview.py`. Then write how it moves in the [`@soleone/interactives`](https://www.npmjs.com/package/@soleone/interactives) library, which Supplydrop shares with other apps, with its action label, walking and ball support, and settings that only work in Unreal. The library's tests compare it with the recording. Until Supplydrop uses that version, the asset is listed without a live preview.
 
 ### Manage packs and inspect storage
 

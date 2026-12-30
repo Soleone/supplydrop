@@ -1,7 +1,5 @@
+import { type Person, type Values, pointToViewer } from "@soleone/interactives";
 import { CubicBezierCurve3, MathUtils, Vector3 } from "three";
-import type { Person } from "@/interactives/behavior";
-import type { Values } from "@/interactives/settings";
-import { pointToViewer } from "@/interactives/unreal";
 import { inspection, joints, swing, watchCurve, type Attack } from "@/viewers/pursuit";
 import { makeArm } from "@/viewers/pursuit-rig";
 

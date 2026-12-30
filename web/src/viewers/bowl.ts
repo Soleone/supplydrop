@@ -1,5 +1,5 @@
+import { pointToViewer } from "@soleone/interactives";
 import { type Box3, Vector3 } from "three";
-import { pointToViewer } from "@/interactives/unreal";
 
 /** A bowl around a hatch that leads what falls in onto it, as triangles in the viewer. */
 export function bowlShape(box: Box3) {

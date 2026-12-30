@@ -1,7 +1,5 @@
+import { partTransform, partBounds, type Values, rotator, vector } from "@soleone/interactives";
 import { Box3, Vector3 } from "three";
-import { partTransform, partBounds } from "./moving-part";
-import type { Values } from "./settings";
-import { rotator, vector } from "./unreal";
 
 export type MotionPreset = "Swing" | "Slide" | "Lift";
 

@@ -1,5 +1,6 @@
+import { defaultValues, type Interactive, type Values } from "@soleone/interactives";
 import { assetKey, type Asset } from "@/api";
-import { changedValues, defaultValues, type Interactive, type Values } from "./settings";
+import { changedValues } from "./settings";
 
 type Tuning = {
   past: Values[];

@@ -1,6 +1,5 @@
+import { type Interactive, type Values } from "@soleone/interactives";
 export const SHOWCASE = import.meta.env.MODE === "showcase";
-
-import type { Interactive, Values } from "@/interactives/settings";
 
 export type Asset = {
   pack: string;

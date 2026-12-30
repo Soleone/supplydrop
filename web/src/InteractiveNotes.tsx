@@ -1,12 +1,8 @@
+import { defaultValues, type Interactive, type Values } from "@soleone/interactives";
 import { Check, Eye } from "lucide-react";
 import { useEffect, useState } from "react";
 import { addNote, type Asset, finishNote, loadNotes, type Note } from "@/api";
-import {
-  defaultValues,
-  incompatibleSettings,
-  type Interactive,
-  type Values,
-} from "@/interactives/settings";
+import { incompatibleSettings } from "@/interactives/settings";
 import { IconButton } from "@/Tip";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";

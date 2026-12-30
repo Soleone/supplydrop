@@ -1,3 +1,4 @@
+import { type Behavior, type Place, toViewer } from "@soleone/interactives";
 import RAPIER from "@dimforge/rapier3d-compat";
 import {
   type Box3,
@@ -11,8 +12,6 @@ import {
   SphereGeometry,
   Vector3,
 } from "three";
-import type { Behavior } from "@/interactives/behavior";
-import { type Place, toViewer } from "@/interactives/unreal";
 import { bowlShape } from "@/viewers/bowl";
 
 const RADIUS = 0.13;

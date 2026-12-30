@@ -1,22 +1,21 @@
+import {
+  defaultValues,
+  type Interactive,
+  inUse,
+  meshSlots,
+  type Placed,
+  placedSettings,
+  presetSetting,
+  type Value,
+  type Values,
+} from "@soleone/interactives";
 import { useState } from "react";
 import { RotateCcw } from "lucide-react";
 import { Color } from "three";
 import { FilterSelect } from "@/FilterSelect";
 import { motionKind, type MotionPreset } from "@/interactives/motion";
 import { unseen } from "@/interactives/behaviors";
-import {
-  defaultValues,
-  type Interactive,
-  inUse,
-  inputNumber,
-  meshSlots,
-  type Placed,
-  placedSettings,
-  presetNames,
-  presetSetting,
-  type Value,
-  type Values,
-} from "@/interactives/settings";
+import { inputNumber, presetNames } from "@/interactives/settings";
 import { MeshChoice } from "@/MeshChoice";
 import { IconButton, Tip } from "@/Tip";
 import { Button } from "@/components/ui/button";

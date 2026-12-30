@@ -1,12 +1,11 @@
+import { defaultValues, type Interactive, CUBE } from "@soleone/interactives";
 import { Vector3 } from "three";
 import { expect, test } from "vite-plus/test";
 import { behaviors } from "@/interactives/behaviors";
-import catalog from "@/interactives/fixtures/catalog.json";
+import catalog from "@soleone/interactives/catalog.json";
 import samples from "@/interactives/fixtures/snare.csv?raw";
-import { defaultValues, type Interactive } from "@/interactives/settings";
 import example from "@/interactives/snare.json";
 import { makeSnare } from "@/interactives/tentacle-snare";
-import { CUBE } from "@/interactives/unreal";
 
 const thing = catalog.assets.find((asset) => asset.name === "BP_TentacleSnare")!.metadata
   .interactive as unknown as Interactive;

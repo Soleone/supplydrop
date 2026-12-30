@@ -1,3 +1,4 @@
+import { defaultValues } from "@soleone/interactives";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
 import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -13,7 +14,6 @@ import {
 } from "three";
 import { type Scene, loadScene } from "@/api";
 import { behaviors } from "@/interactives/behaviors";
-import { defaultValues } from "@/interactives/settings";
 import { fitClip } from "@/viewers/fit-clip";
 import { InteractiveModel } from "@/viewers/InteractiveModel";
 import {

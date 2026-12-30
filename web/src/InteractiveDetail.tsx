@@ -1,3 +1,4 @@
+import { defaultValues, type Interactive, meshSlots, type Values } from "@soleone/interactives";
 import { CircleDot, Maximize, PersonStanding, Redo2, RotateCcw, Trash2, Undo2 } from "lucide-react";
 import { OrbitControls } from "@react-three/drei";
 import { Canvas } from "@react-three/fiber";
@@ -11,14 +12,7 @@ import { InteractiveSettings } from "@/InteractiveSettings";
 import snareExample from "@/interactives/snare.json";
 import { applyMotion, clearFrame } from "@/interactives/motion";
 import { behaviors } from "@/interactives/behaviors";
-import {
-  changedValues,
-  defaultValues,
-  type Interactive,
-  interactiveOf,
-  meshSlots,
-  type Values,
-} from "@/interactives/settings";
+import { changedValues, interactiveOf } from "@/interactives/settings";
 import { draftKey, keepDraft, startTuning, tune } from "@/interactives/tuning";
 import { Thumb } from "@/Thumb";
 import { IconButton } from "@/Tip";
