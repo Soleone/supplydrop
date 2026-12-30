@@ -32,6 +32,7 @@ import {
 import { PhotoEditor } from "@/PhotoEditor";
 import { type Editing, Shared } from "@/ThingFields";
 import { ThingInGame } from "@/ThingInGame";
+import { Thumb } from "@/Thumb";
 import { IconButton } from "@/Tip";
 import { ViewerErrorBoundary } from "@/viewers/ViewerErrorBoundary";
 import { WordPicker } from "@/WordPicker";
@@ -93,7 +94,8 @@ export function ThingForm({
   onDiscard: () => void;
   onAbility: (ability: Ability) => Promise<string | undefined>;
   onPickAsset: (asset: Asset) => void;
-  onGenerate: () => void;
+  /** With a picture to make the model from, if it has one. */
+  onGenerate: (picture?: Asset) => void;
   onAccept: () => void;
   onOwn: (own: boolean) => void;
   /** With what the preview shows at that angle. */
@@ -110,6 +112,7 @@ export function ThingForm({
   const assetOf = (ref?: { pack: string; path: string }) =>
     ref && (picked[assetKey(ref)] ?? page.assets[assetKey(ref)]);
   const model = assetOf(thing.look?.mesh);
+  const drawn = assetOf(thing.look?.picture);
   const sound = assetOf(thing.sounds?.use);
   const updating = Boolean(job && !job.endedAt);
   const add = (ability: Ability) => {
@@ -225,16 +228,17 @@ export function ThingForm({
           ) : (
             <>
               <Stage
-                look={thing.look?.mesh.path}
+                look={thing.look?.mesh?.path}
                 model={model}
+                picture={drawn}
                 onPick={(asset) => {
                   onPickAsset(asset);
                   editing.set(["look", "mesh"], { pack: asset.pack, path: asset.path });
                 }}
-                onGenerate={onGenerate}
+                onGenerate={() => onGenerate(drawn ?? undefined)}
               />
               <Shared label="the model" path={["look", "mesh"]} editing={editing} />
-              {thing.look && (!used || used.pictured) && (
+              {thing.look?.mesh && (!used || used.pictured) && (
                 <Aside
                   icon={
                     picture() ? (
@@ -447,11 +451,14 @@ export function ThingForm({
 function Stage({
   look,
   model,
+  picture,
   onPick,
   onGenerate,
 }: {
   look?: string;
   model?: Asset | null;
+  /** Shown until there is a model. */
+  picture?: Asset | null;
   onPick: (asset: Asset) => void;
   onGenerate: () => void;
 }) {
@@ -463,6 +470,8 @@ function Stage({
             <ModelView asset={model} neighbours={NO_NEIGHBOURS} />
           </Suspense>
         </ViewerErrorBoundary>
+      ) : !look && picture ? (
+        <Thumb asset={picture} />
       ) : (
         <div className="flex aspect-square flex-col items-center justify-center gap-3 bg-muted px-6 text-center text-sm text-muted-foreground">
           <ImagePlus className="size-8" strokeWidth={1.5} />
@@ -476,7 +485,7 @@ function Stage({
           {look ? "Change model" : "Choose a model"}
         </AssetPicker>
         <Button variant="outline" onClick={onGenerate}>
-          Generate one
+          {!look && picture ? "Make one from it" : "Generate one"}
         </Button>
       </div>
     </div>

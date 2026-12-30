@@ -101,8 +101,11 @@ function checkThing(thing, where) {
     if (does.values !== undefined && !isObject(does.values)) fail(`does.${name}.values must be an object`);
   }
   if (thing.look) {
-    only('look', thing.look, ['mesh', 'scale', 'photo']);
-    asset('look.mesh', thing.look.mesh);
+    only('look', thing.look, ['mesh', 'picture', 'scale', 'photo']);
+    // The picture stands in until there is a model, and one can be made from it.
+    if (!thing.look.mesh && !thing.look.picture) fail('look needs a mesh or a picture');
+    if (thing.look.mesh) asset('look.mesh', thing.look.mesh);
+    if (thing.look.picture) asset('look.picture', thing.look.picture);
     if (thing.look.photo) checkPhoto(thing.look.photo, check);
     if (thing.look.scale !== undefined && !(thing.look.scale > 0)) fail('look.scale must be a number above 0');
   }

@@ -96,6 +96,10 @@ export function ThingList({
   onOpen: (id: string, within: string[]) => void;
 }) {
   const set = (change: Partial<ThingFilters>) => onFilters({ ...filters, ...change });
+  const assetOf = ({ look }: Thing) => {
+    const ref = look?.mesh ?? look?.picture;
+    return ref && assets[assetKey(ref)];
+  };
   const found = filterThings(things, useDeferredValue(filters), abilities, game);
   const count = (test: (thing: Thing) => boolean) =>
     things.filter(({ thing }) => test(thing)).length;
@@ -172,7 +176,7 @@ export function ThingList({
               {...each}
               game={game}
               abilities={abilities}
-              asset={each.thing.look && assets[assetKey(each.thing.look.mesh)]}
+              asset={assetOf(each.thing)}
               onOpen={() =>
                 onOpen(
                   each.thing.id,

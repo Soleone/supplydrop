@@ -147,6 +147,8 @@ test('the commands make, change and take in a thing', async t => {
   assert.ok((await run('abilities')).abilities.some(({ id }) => id === 'turn-to-stone'));
   assert.ok((await run('missing', ...project)).missing.some(({ ability }) => ability === 'throw'));
   await assert.rejects(run('create', 'Jar', '--does', 'used: sing'), /No ability sing/);
+  const scroll = await run('create', 'Scroll', '--pack', 'mine', '--path', 'scroll.png', '--picture');
+  assert.deepEqual(scroll.look, { picture: { pack: 'mine', path: 'scroll.png' } });
   await assert.rejects(run('build'), /needs --project/);
   await assert.rejects(run('set', 'salve'), /Invalid arguments/);
 });

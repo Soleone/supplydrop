@@ -2,14 +2,23 @@ import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react"
 import {
   acceptThing,
   type Asset,
-  assetKey,
   changeSettings,
   type FetchJob,
   loadLibrary,
+  nameFromAsset,
   saveAbility,
   saveThing,
   updateGameAssets,
 } from "@/api";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { AnchoredDialogContent } from "@/components/variants/dialog";
 import { Select, SelectGroup, SelectItem, SelectValue } from "@/components/ui/select";
 import { AnchoredSelectContent, FixedSelectTrigger } from "@/components/variants/select";
 import {
@@ -33,7 +42,9 @@ export type ThingDrafts = Record<string, Thing>;
 
 /** The thing being made. No id has a space. */
 const NEW_THING = "a new one";
+const newKey = `|${NEW_THING}`;
 const blank: Thing = { id: "", name: "", does: {} };
+const lookOf = ({ kind }: Asset) => (kind === "texture" ? "picture" : "mesh");
 
 /** The things games share, each a look, words and what it does, and what every game makes of them. */
 export function Interactives({
@@ -43,7 +54,11 @@ export function Interactives({
   jobs,
   drafts,
   onDrafts,
+  picked,
+  onPicked,
   revision,
+  from,
+  onFrom,
   onGenerate,
 }: {
   place: InteractivesPlace;
@@ -54,9 +69,16 @@ export function Interactives({
   /** Kept outside, so they survive a visit to Generate. */
   drafts: ThingDrafts;
   onDrafts: (change: (drafts: ThingDrafts) => ThingDrafts) => void;
+  /** Assets chosen since the page was read, by assetKey. Kept with the drafts that use them. */
+  picked: Record<string, Asset>;
+  onPicked: (asset: Asset) => void;
   /** Changes when the agent changed the library. */
   revision: number;
-  onGenerate: () => void;
+  /** An image or mesh to make a new thing of. */
+  from?: Asset;
+  /** It has been used, or not after all. */
+  onFrom: () => void;
+  onGenerate: (picture?: Asset) => void;
 }) {
   const [page, setPage] = useState<LibraryPage>();
   const [error, setError] = useState("");
@@ -64,7 +86,6 @@ export function Interactives({
   const [filters, setFilters] = useState(noFilters);
   const [within, setWithin] = useState<string[]>([]);
   const [previews, setPreviews] = useState<Record<string, string>>({});
-  const [picked, setPicked] = useState<Record<string, Asset>>({});
   const listedTo = useRef(0);
   const read = useCallback(async (request: Promise<LibraryPage>) => {
     try {
@@ -82,6 +103,31 @@ export function Interactives({
     const frame = requestAnimationFrame(() => scrollTo(0, place.thing ? 0 : listedTo.current));
     return () => cancelAnimationFrame(frame);
   }, [place.thing]);
+
+  const waiting = drafts[newKey];
+  // One being made that has no such look yet gets it. Any other isn't changed without asking.
+  const clash =
+    from && (waiting?.look?.mesh ?? waiting?.look?.[lookOf(from)]) ? waiting : undefined;
+  const fits = !clash?.look?.mesh || (from && lookOf(from) === "mesh");
+  const make = (asset: Asset, thing: Thing) => {
+    const { pack, path } = asset;
+    onPicked(asset);
+    onDrafts((all) => ({
+      ...all,
+      [newKey]: withValue(
+        { ...thing, name: thing.name || nameFromAsset(asset.name), group: thing.group ?? "Item" },
+        ["look", lookOf(asset)],
+        { pack, path },
+      ),
+    }));
+    onPlace({ game: place.game, thing: NEW_THING });
+    onFrom();
+  };
+  const ready = Boolean(page?.folder);
+  const start = useEffectEvent(() => {
+    if (from && ready && !clash) make(from, waiting ?? blank);
+  });
+  useEffect(() => start(), [from, ready]);
 
   const games = page?.games ?? [];
   const game =
@@ -141,6 +187,29 @@ export function Interactives({
 
   return (
     <>
+      {from && clash && (
+        <Dialog open onOpenChange={(stays) => stays || onFrom()}>
+          <AnchoredDialogContent>
+            <DialogHeader>
+              <DialogTitle>{clash.name || "Another one"} isn't saved yet</DialogTitle>
+              <DialogDescription>
+                {fits
+                  ? `Give it this ${lookOf(from) === "mesh" ? "model" : "picture"} instead, or drop it and start a new one.`
+                  : "It has a model, so it doesn't need a picture. Drop it and start a new one?"}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="ghost" onClick={onFrom}>
+                Cancel
+              </Button>
+              <Button variant="outline" onClick={() => make(from, blank)}>
+                Drop it, start new
+              </Button>
+              {fits && <Button onClick={() => make(from, clash)}>Give it this look</Button>}
+            </DialogFooter>
+          </AnchoredDialogContent>
+        </Dialog>
+      )}
       {!open && (error || game?.error || games.length > 1) && (
         <div className="flex flex-wrap items-center gap-3 px-4 pt-4">
           {games.length > 1 && (
@@ -257,7 +326,7 @@ export function Interactives({
             return (failed as Error).message;
           }
         }}
-        onPickAsset={(asset) => setPicked((all) => ({ ...all, [assetKey(asset)]: asset }))}
+        onPickAsset={onPicked}
         onGenerate={onGenerate}
         onAccept={() => void accept()}
         onOwn={(next) => go(saved.id, next)}

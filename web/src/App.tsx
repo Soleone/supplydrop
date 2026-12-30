@@ -266,6 +266,8 @@ export function App() {
     own: params.get("own") ? "1" : undefined,
   });
   const [thingDrafts, setThingDrafts] = useState<ThingDrafts>({});
+  const [thingAssets, setThingAssets] = useState<Record<string, Asset>>({});
+  const [itemFrom, setItemFrom] = useState<Asset>();
   const [libraryRevision, setLibraryRevision] = useState(0);
   const [settings, setSettings] = useState(!SHOWCASE && params.get("view") === "settings");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("agent");
@@ -299,6 +301,13 @@ export function App() {
     keepPlace();
     goInGenerate(change);
     setArea("generate");
+    setSettings(false);
+  };
+  const startItem = (asset: Asset) => {
+    keepPlace();
+    setOpen(null);
+    setItemFrom(asset);
+    setArea("interactives");
     setSettings(false);
   };
   const toggleSettings = () => {
@@ -948,6 +957,7 @@ export function App() {
     },
     onAddToProject: (asset) => addToProject({ pack: asset.pack, path: asset.path }, asset.name),
     onRemoveFromProject: (asset) => setRemoving([asset]),
+    onUseAsItem: startItem,
     labels: catalog.labels,
     onLabel: relabel,
     tags: catalog.tags,
@@ -1462,8 +1472,14 @@ export function App() {
                 jobs={jobs}
                 drafts={thingDrafts}
                 onDrafts={setThingDrafts}
+                picked={thingAssets}
+                onPicked={(asset) =>
+                  setThingAssets((all) => ({ ...all, [assetKey(asset)]: asset }))
+                }
                 revision={libraryRevision}
-                onGenerate={() => openGenerate({ tab: "prop", asset: undefined })}
+                from={itemFrom}
+                onFrom={() => setItemFrom(undefined)}
+                onGenerate={(picture) => openGenerate({ tab: "prop", asset: undefined, picture })}
               />
             </Suspense>
           )}
@@ -1482,6 +1498,7 @@ export function App() {
                 sounds={soundOpened ? sounds : undefined}
                 onOpen={(asset) => void openAsset(asset)}
                 onAddToProject={addToProject}
+                onUseAsItem={startItem}
                 onBrowse={browseGenerated}
                 onChange={refreshGenerated}
               />
@@ -1529,6 +1546,7 @@ export function App() {
             onRegenerate={(what) => void regenerate(what)}
             onFix={(mesh) => void fixMesh(mesh)}
             onMoreLike={assetHandlers.onGenerate}
+            onUseAsItem={startItem}
           >
             <main
               ref={cards}

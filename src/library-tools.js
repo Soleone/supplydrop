@@ -38,10 +38,10 @@ function named(does, abilities) {
   return entries;
 }
 
-export function createThing({ name, group, description, does = [], mesh, scale }) {
+export function createThing({ name, group, description, does = [], mesh, picture, scale }) {
   const folder = chosenFolder();
   const thing = { id: slug(name), name, ...(group && { group }), ...(description && { description }),
-    does: named(does, readLibrary(folder).abilities), ...(mesh && { look: { mesh, ...(scale && { scale }) } }) };
+    does: named(does, readLibrary(folder).abilities), ...((mesh || picture) && { look: { ...(mesh && { mesh }), ...(picture && { picture }), ...(scale && { scale }) } }) };
   saveThing(folder, null, thing);
   return thing;
 }
@@ -141,9 +141,10 @@ export function interactiveTools(db, linked) {
       inputSchema: { type: 'object', additionalProperties: false, required: ['name', 'does'], properties: {
         name: { type: 'string' }, group: { type: 'string', description: 'One word for finding it, such as Item, Weapon or Trap. Reuse one.' },
         description: { type: 'string', description: 'What the player reads about it, one or two short sentences.' },
-        does: doesSchema, model: { type: 'string', description: 'The asset: link of the mesh it looks like.' } } },
-      run({ model, ...about }, { notify }) {
-        const { id } = createThing({ ...about, ...(model && { mesh: linked(model) }) });
+        does: doesSchema, model: { type: 'string', description: 'The asset: link of the mesh it looks like.' },
+        picture: { type: 'string', description: 'The asset: link of an image of it, when there is no mesh yet. One can be made from it.' } } },
+      run({ model, picture, ...about }, { notify }) {
+        const { id } = createThing({ ...about, ...(model && { mesh: linked(model) }), ...(picture && { picture: linked(picture) }) });
         changed(notify, id);
         return `Made ${id}. The page shows it now.`;
       },

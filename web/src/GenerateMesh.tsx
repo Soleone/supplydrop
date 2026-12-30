@@ -20,27 +20,35 @@ export function GenerateMesh({
   visible,
   asset,
   onAsset,
+  picture,
+  onPicture,
   library,
   onSaveBrief,
   meshes: { state, error: offline, refresh },
   onOpen,
   onAddToProject,
+  onUseAsItem,
 }: {
   kind: DraftKind;
   visible: boolean;
   asset?: string;
   onAsset: (id?: string) => void;
+  /** One to fill the form in with. */
+  picture?: Asset;
+  onPicture: () => void;
   library: Library;
   onSaveBrief: (layer: Layer, draft: Brief) => Promise<void>;
   meshes: ReturnType<typeof useMeshJobs>;
   onOpen: (asset: Asset) => void;
   onAddToProject: (asset: { pack: string; path: string }, label: string) => void;
+  onUseAsItem: (asset: Asset) => void;
 }) {
   const [error, setError] = useState("");
   const [choice, setChoice] = useState<"one" | "set" | "tentacles">("one");
   const [form, setForm] = useState(tentacleForms[0]);
   const [chosenMethod, setMethod] = useState(lastMethod);
   const [choosing, setChoosing] = useState(false);
+  if (picture && choice !== "one") setChoice("one");
   if (!state) return offline && <p role="alert">{offline}</p>;
   const isImage = kind === "image";
   const drawn = isImage
@@ -75,6 +83,7 @@ export function GenerateMesh({
           onOther={onAsset}
           onOpen={onOpen}
           onAddToProject={onAddToProject}
+          onUseAsItem={onUseAsItem}
         />
       )}
       {/* Stays while an asset is open, so what was typed or planned isn't lost. */}
@@ -108,6 +117,8 @@ export function GenerateMesh({
               <AssetComposer
                 key={kind}
                 kind={kind}
+                given={picture}
+                onGiven={onPicture}
                 methods={methods}
                 method={method}
                 onMethod={setMethod}

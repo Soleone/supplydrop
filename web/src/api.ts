@@ -744,6 +744,19 @@ export function generatedSound(asset: Asset): GeneratedSound | null {
   return { prompt: meta.prompt, duration: meta.duration, seed: meta.seed };
 }
 
+/** What a thing made from an asset is called: "Glass flask" for SM_GlassFlask_01. */
+export function nameFromAsset(asset: string) {
+  const words = asset
+    .replace(/^(SM|SK|SKM|T|UI|S)_/, "")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .split(/[\s\d_-]+/)
+    .filter((word) => /^[a-z]{2,}$/i.test(word));
+  const name = words.join(" ").toLowerCase();
+  return name ? name[0].toUpperCase() + name.slice(1) : asset;
+}
+/** An image or a mesh, which an interactive can look like. */
+export const canBeItem = ({ kind }: Pick<Asset, "kind">) =>
+  ["static-mesh", "skeletal-mesh", "texture"].includes(kind);
 export const generatedImage = (asset: Pick<Asset, "kind" | "metadata">) => {
   const meta = asset.metadata.generated as
     | { kind?: string; prompt?: string; imageSeed?: number; aspect?: ImageAspect }

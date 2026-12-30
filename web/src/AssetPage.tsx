@@ -127,6 +127,7 @@ export function AssetPage({
   onOther,
   onOpen,
   onAddToProject,
+  onUseAsItem,
 }: {
   draft: Draft;
   state: MeshSnapshot;
@@ -138,6 +139,7 @@ export function AssetPage({
   onOther: (id: string) => void;
   onOpen: (asset: Asset) => void;
   onAddToProject: (asset: { pack: string; path: string }, label: string) => void;
+  onUseAsItem: (asset: Asset) => void;
 }) {
   const job = state.jobs.find((entry) => entry.draft === draft.id && !entry.endedAt);
   const working = job?.step && job.step !== "save" ? job.step : undefined;
@@ -190,8 +192,8 @@ export function AssetPage({
     setChosen(null);
     void act(() => runDraft(draft.id, from, auto));
   };
-  const browse = ({ pack, path }: { pack: string; path: string }) =>
-    void loadAsset(pack, path).then(onOpen, (problem: Error) => setError(problem.message));
+  const open = ({ pack, path }: { pack: string; path: string }, how: (asset: Asset) => void) =>
+    void loadAsset(pack, path).then(how, (problem: Error) => setError(problem.message));
   const takes = draft.takes[step];
   const current = pickedTake(draft, step);
   // Takes made from an earlier pick aren't choices now; picking that one again brings them back.
@@ -490,7 +492,7 @@ export function AssetPage({
             locked={locked}
             onPick={(take) => void act(() => pickTake(draft.id, "image", take))}
             onRun={() => run()}
-            onOpen={browse}
+            onOpen={(asset) => open(asset, onOpen)}
           />
         ) : (
           <aside className="flex min-w-0 flex-col gap-4">
@@ -551,7 +553,10 @@ export function AssetPage({
                     <Button size="lg" onClick={() => onAddToProject(saved, draftTitle(draft))}>
                       Add to project
                     </Button>
-                    <Button size="lg" variant="outline" onClick={() => browse(saved)}>
+                    <Button size="lg" variant="outline" onClick={() => open(saved, onUseAsItem)}>
+                      Use as item
+                    </Button>
+                    <Button size="lg" variant="outline" onClick={() => open(saved, onOpen)}>
                       Open in Browse
                     </Button>
                   </div>

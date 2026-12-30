@@ -39,7 +39,12 @@ export type Thing = {
   description?: string;
   /** By a name of its own, so a game can change one. */
   does?: Record<string, Does>;
-  look?: { mesh: AssetRef; scale?: number; photo?: Photo };
+  look?: {
+    mesh?: AssetRef;
+    /** Shows it until it has a model. */ picture?: AssetRef;
+    scale?: number;
+    photo?: Photo;
+  };
   sounds?: Record<string, AssetRef>;
   /** Assets a game uses instead of the library's, by property. */
   unreal?: Record<string, string>;
@@ -185,12 +190,17 @@ export function commandOf({ name, group, description, does = {}, look }: Thing) 
     );
     return `--does ${quoted(`${when}: ${ability}${set.join("")}${id === ability ? "" : ` as ${id}`}`)}`;
   });
+  const shown = look?.mesh ?? look?.picture;
   return [
     `supplydrop library create ${quoted(name)}`,
     ...(group ? [`--group ${quoted(group)}`] : []),
     ...(description ? [`--description ${quoted(description)}`] : []),
     ...parts,
-    ...(look ? [`--pack ${quoted(look.mesh.pack)} --path ${quoted(look.mesh.path)}`] : []),
+    ...(shown
+      ? [
+          `--pack ${quoted(shown.pack)} --path ${quoted(shown.path)}${look?.mesh ? "" : " --picture"}`,
+        ]
+      : []),
   ].join(" \\\n  ");
 }
 

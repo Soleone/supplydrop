@@ -145,7 +145,7 @@ function fetchPlan(db, previewDir, input) {
 // The meshes and sounds the library's things use, by pack and path; null for one the catalog doesn't have.
 function libraryAssets(db, previewDir, { things, games }) {
   const all = [...things, ...games.flatMap(game => game.things.map(({ thing }) => thing))];
-  const refs = all.flatMap(({ look, sounds }) => [...(look ? [look.mesh] : []), ...Object.values(sounds ?? {})]);
+  const refs = all.flatMap(({ look, sounds }) => [look?.mesh, look?.picture, ...Object.values(sounds ?? {})].filter(Boolean));
   return Object.fromEntries(refs.map(({ pack, path }) => {
     try { return [`${pack}\n${path}`, forPage(assetAt(db, pack, path, previewDir))]; }
     catch { return [`${pack}\n${path}`, null]; }

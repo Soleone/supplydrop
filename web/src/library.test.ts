@@ -27,6 +27,7 @@ import {
   withValue,
   zoomed,
 } from "./library";
+import { nameFromAsset } from "./api";
 import { filterThings, noFilters } from "./ThingList";
 
 const things = { salve, sword } as unknown as Record<string, Thing>;
@@ -93,6 +94,20 @@ test("interactives.photo: a game's own angle is told from the shared one", () =>
   expect(framedItself(used)).toBe(false);
   const thing = withValue(things.salve, ["look", "photo", "zoom"], 2);
   expect(framedItself({ ...used, thing })).toBe(true);
+});
+
+test("interactives.from-asset: an asset's file name becomes a name", () => {
+  expect(nameFromAsset("SM_GlassFlask_01")).toBe("Glass flask");
+  expect(nameFromAsset("rusty-iron-lantern_2436159741")).toBe("Rusty iron lantern");
+  expect(nameFromAsset("T_ML_Aluminum01")).toBe("Ml aluminum");
+  expect(nameFromAsset("T_01")).toBe("T_01");
+});
+
+test("interactives.command: an image is said to be one", () => {
+  const look = { picture: { pack: "p", path: "scroll.png" } };
+  expect(commandOf({ id: "scroll", name: "Scroll", look })).toContain(
+    '--path "scroll.png" --picture',
+  );
 });
 
 test("interactives.find: words match names and abilities, and filters narrow it down", () => {
