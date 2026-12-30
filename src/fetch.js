@@ -11,6 +11,7 @@ import { motionSet, packageOf, picks, resolveAssetPaths } from './catalog.js';
 import { checkSpace, editorLock } from './queue.js';
 import { setPackPreference } from './pack-management.js';
 import { discardRetainedPack, fabId, packRevision, pruneRetainedPacks, retainPack, retainedPack, touchRetainedPack } from './retained-packs.js';
+import { pruneLeftovers } from './scratch.js';
 import { connectPython } from './unreal-mcp.js';
 import { media } from './direction.js';
 import { reviewUpdate, updateGenerated } from './mesh-update.js';
@@ -602,8 +603,10 @@ async function applyPacks(plan, { db, worker, scratch, cache, catalog, signal, o
     signal?.throwIfAborted();
     if (plan.download) plan = planPackDownload(db, plan.download, { scratch });
     mkdirSync(scratch, { recursive: true });
-    try { await pruneRetainedPacks(db, scratch); }
-    catch (error) { onProgress?.(`could not clean the fetch cache: ${error.message}`); }
+    try {
+      await pruneRetainedPacks(db, scratch);
+      await pruneLeftovers(db, scratch);
+    } catch (error) { onProgress?.(`could not clean the fetch cache: ${error.message}`); }
     const bundled = realpathSync(worker) === realpathSync(fabWorker);
     if (bundled) await exec(...workerCommand(worker, ['close-fetch-editors', scratch]));
     return await copyPacks(plan, { db, worker, scratch, cache, signal, onProgress, onPhase, bundled, limits, minFreeGib });
@@ -696,20 +699,7 @@ async function copyFiles(files, from, to, signal) {
   signal?.throwIfAborted();
 }
 
-async function pruneStaleFetchWorkspaces(scratch, { maxAgeMs = 24 * 3600_000 } = {}) {
-  if (!existsSync(scratch)) return;
-  const cutoff = Date.now() - maxAgeMs;
-  for (const entry of readdirSync(scratch, { withFileTypes: true })) {
-    if (!entry.isDirectory() || !entry.name.startsWith('fetch-') || entry.name === 'fetch-cache') continue;
-    const dir = join(scratch, entry.name);
-    try {
-      if (statSync(dir).mtimeMs < cutoff) await rm(dir, { recursive: true, force: true });
-    } catch { /* best-effort cleanup of stale failed fetch workspaces */ }
-  }
-}
-
 async function copyPacks(plan, { db, worker, scratch, cache, signal, onProgress, onPhase, bundled, limits, minFreeGib }) {
-  await pruneStaleFetchWorkspaces(scratch);
   const copied = [];
   const roots = new Set();
   for (const { pack, title, fabUrl, engineVersion, picked, downloadBytes } of plan.packs) {

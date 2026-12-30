@@ -4,6 +4,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { projects } from './fetch.js';
 import { isUncompressedMaster, recompressMasters } from './mesh-master.js';
 import { migratePngPreviews } from './preview-migrate.js';
+import { removeLeftover, scratchFolders } from './scratch.js';
 import { nativePath } from './windows.js';
 
 const ACTIVE_AUDIO_REPOS = new Set([
@@ -160,104 +161,39 @@ export async function cleanPreviewOrphans(db, previewDir, { dryRun = true, grace
   return { dryRun: false, count: removed, freedBytes, skippedRecent: found.skippedRecent };
 }
 
-function queueRows(db) {
-  const hasQueue = db?.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fab_queue'").get();
-  if (!hasQueue) return [];
-  return db.prepare('SELECT id, state, workspace FROM fab_queue').all();
-}
-
 /** Identifies active vs leaked workspaces in scratch / Unreal work. */
-export async function findLeakedScratch(db, scratchRoot, { fetchMaxAgeMs = 24 * 3600_000, inventoryMaxAgeMs = 3600_000, includeCrashed = true, signal } = {}) {
+export async function findLeakedScratch(db, scratchRoot, { signal } = {}) {
   const result = { activeBytes: 0, leakCount: 0, leakBytes: 0, leaks: [], metahumanDdcBytes: 0, fetchCacheBytes: 0, totalBytes: 0 };
-  if (!scratchRoot || !lstatSync(scratchRoot, { throwIfNoEntry: false })?.isDirectory()) return result;
-
-  const byPath = new Map();
-  const activePackIds = new Set();
-  for (const row of queueRows(db)) {
-    if (row.workspace) byPath.set(resolve(nativePath(row.workspace)), row);
-    if (row.state === 'staging' || row.state === 'indexed') activePackIds.add(row.id);
-  }
-
-  const now = Date.now();
-  for (const entry of await readdir(scratchRoot, { withFileTypes: true })) {
+  const limits = { pack: 0, fetch: 24 * 3600_000, generated: 24 * 3600_000, inventory: 3600_000 };
+  for (const { name, path, kind, packId } of await scratchFolders(db, scratchRoot, limits)) {
     signal?.throwIfAborted();
-    if (!entry.isDirectory()) continue;
-    const dir = resolve(scratchRoot, entry.name);
-    const { bytes } = await dirSize(dir, { signal });
+    const { bytes } = await dirSize(path, { signal });
     result.totalBytes += bytes;
-
-    if (entry.name === 'fetch-cache') {
-      result.fetchCacheBytes += bytes;
-      result.activeBytes += bytes;
-      continue;
-    }
-    if (entry.name === 'metahuman-preview') {
-      const ddc = await dirSize(join(dir, 'ddc'), { signal });
-      result.metahumanDdcBytes += ddc.bytes;
-      result.activeBytes += Math.max(0, bytes - ddc.bytes);
-      continue;
-    }
-
-    const row = byPath.get(dir);
-    if (entry.name.startsWith('pack-')) {
-      const packId = row?.id ?? entry.name.slice(5);
-      if (activePackIds.has(packId) || (row && ['staging', 'indexed'].includes(row.state))) {
-        result.activeBytes += bytes;
-        continue;
-      }
-      if (row?.state === 'crashed' && !includeCrashed) {
-        result.activeBytes += bytes;
-        continue;
-      }
-      result.leaks.push({ name: entry.name, path: dir, kind: row ? `pack-${row.state}` : 'pack-orphan', bytes, packId: row?.id ?? null });
+    if (kind) {
+      result.leaks.push({ name, path, kind, bytes, packId });
       result.leakCount++;
       result.leakBytes += bytes;
       continue;
     }
-    if (entry.name.startsWith('fetch-')) {
-      const mtimeMs = lstatSync(dir, { throwIfNoEntry: false })?.mtimeMs;
-      if (mtimeMs === undefined) continue;
-      if (now - mtimeMs >= fetchMaxAgeMs) {
-        result.leaks.push({ name: entry.name, path: dir, kind: 'failed-fetch', bytes, packId: null });
-        result.leakCount++;
-        result.leakBytes += bytes;
-      } else {
-        result.activeBytes += bytes;
-      }
-      continue;
-    }
-    if (entry.name.startsWith('inventory-')) {
-      const mtimeMs = lstatSync(dir, { throwIfNoEntry: false })?.mtimeMs;
-      if (mtimeMs === undefined) continue;
-      if (now - mtimeMs >= inventoryMaxAgeMs) {
-        result.leaks.push({ name: entry.name, path: dir, kind: 'inventory-leak', bytes, packId: null });
-        result.leakCount++;
-        result.leakBytes += bytes;
-      } else {
-        result.activeBytes += bytes;
-      }
-      continue;
-    }
-    result.activeBytes += bytes;
+    if (name === 'fetch-cache') result.fetchCacheBytes += bytes;
+    const ddc = name === 'metahuman-preview' ? (await dirSize(join(path, 'ddc'), { signal })).bytes : 0;
+    result.metahumanDdcBytes += ddc;
+    result.activeBytes += Math.max(0, bytes - ddc);
   }
   return result;
 }
 
 /** Removes verified leaked scratch workspaces (never touches active staging/indexed packs or fetch-cache). */
-export async function cleanLeakedScratch(db, scratchRoot, { dryRun = true, includeCrashed = true, fetchMaxAgeMs = 24 * 3600_000, inventoryMaxAgeMs = 3600_000, signal } = {}) {
-  const found = await findLeakedScratch(db, scratchRoot, { fetchMaxAgeMs, inventoryMaxAgeMs, includeCrashed, signal });
+async function cleanLeakedScratch(db, scratchRoot, { dryRun, signal }) {
+  const found = await findLeakedScratch(db, scratchRoot, { signal });
   if (dryRun) {
     return { dryRun: true, count: found.leakCount, freedBytes: found.leakBytes, leaks: found.leaks };
   }
-  const clearWorkspace = db?.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'fab_queue'").get()
-    ? db.prepare('UPDATE fab_queue SET workspace = NULL WHERE id = ?')
-    : null;
   let removed = 0;
   let freedBytes = 0;
   for (const leak of found.leaks) {
     signal?.throwIfAborted();
-    rmSync(leak.path, { recursive: true, force: true });
-    if (leak.packId && clearWorkspace) clearWorkspace.run(leak.packId);
+    if (!await removeLeftover(db, leak)) continue;
     removed++;
     freedBytes += leak.bytes;
   }

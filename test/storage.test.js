@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,6 +9,7 @@ import { promisify } from 'node:util';
 import { openCatalog, store } from '../src/catalog.js';
 import { initQueue } from '../src/queue.js';
 import { archiveGenerated, cleanPreviewOrphans, cleanStorage, compactStorage, findLeakedScratch, findPreviewOrphans, storageSummary } from '../src/storage.js';
+import { pruneLeftovers, removeLeftover } from '../src/scratch.js';
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -99,6 +100,39 @@ test('storage cleans leaked scratch workspaces without touching active staging p
   assert.ok(existsSync(fetchCache), 'fetch-cache preserved');
   assert.ok(existsSync(ddc), 'ddc only cleaned when target=ddc');
   assert.equal(db.prepare("SELECT workspace FROM fab_queue WHERE id = 'unavail'").get().workspace, null);
+});
+
+test('storage.leftovers: failed work goes by itself after a while, and a pack back in line keeps its folder', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'supplydrop-leftovers-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const db = openCatalog(join(root, 'catalog.sqlite'));
+  t.after(() => db.close());
+  initQueue(db);
+  const scratch = join(root, 'scratch');
+  const mk = (name, hours, state) => {
+    const dir = join(scratch, name);
+    mkdirSync(join(dir, 'Content'), { recursive: true });
+    utimesSync(dir, ...oldTime(hours * 3600_000));
+    if (state) db.prepare("INSERT INTO fab_queue (id, title, url, engine, estimatedBytes, state, workspace) VALUES (?, 'P', 'https://www.fab.com/listings/p', 'UE_5.9', 0, ?, ?)").run(name, state, dir);
+  };
+  mk('pack-crashed-old', 80, 'crashed');
+  mk('pack-crashed-new', 30, 'crashed');
+  mk('pack-staging-old', 900, 'staging');
+  mk('pack-orphan-old', 80);
+  mk('fetch-old', 30);
+  mk('fetch-new', 1);
+  mk('generated-old', 30);
+  mk('fetch-cache', 900);
+  mk('metahuman-preview', 900);
+  await pruneLeftovers(db, scratch);
+  assert.deepEqual(readdirSync(scratch).sort(), ['fetch-cache', 'fetch-new', 'metahuman-preview', 'pack-crashed-new', 'pack-staging-old']);
+  const workspaceOf = id => db.prepare('SELECT workspace FROM fab_queue WHERE id = ?').get(id).workspace;
+  assert.equal(workspaceOf('pack-crashed-old'), null, 'its next try starts over');
+
+  const [found] = (await findLeakedScratch(db, scratch)).leaks;
+  db.prepare("UPDATE fab_queue SET state = 'staging' WHERE id = 'pack-crashed-new'").run();
+  assert.equal(await removeLeftover(db, found), false);
+  assert.ok(existsSync(workspaceOf('pack-crashed-new')));
 });
 
 test('storage summary, unused HF cleanup, DB compact, and archive-before-free work end to end', async t => {

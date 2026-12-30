@@ -30,6 +30,7 @@ import { importJob } from './importing.js';
 import { downloadedPackIds, openPackFolder, packInventory, packPreferences, removeKeptCopy, setPackPreference } from './pack-management.js';
 import { editorLock } from './queue.js';
 import { pruneRetainedPacks } from './retained-packs.js';
+import { pruneLeftovers } from './scratch.js';
 import { changeConfig, configFile, previewConfig, readConfig } from './settings.js';
 import { agentModels } from './agent-models.js';
 import { chosenLlms, visionsOf } from './labelers.js';
@@ -792,7 +793,10 @@ export function serve(db, previewDir, port, embedder, fetching, importing, sound
             try {
               const lock = editorLock(fetching.catalog, { skipBusy: true });
               if (!lock) return;
-              try { await pruneRetainedPacks(db, fetching.scratch, { background }); }
+              try {
+                await pruneRetainedPacks(db, fetching.scratch, { background });
+                await pruneLeftovers(db, fetching.scratch);
+              }
               finally { lock.close(); }
             } catch (error) { console.error(`supplydrop: could not clean the fetch cache: ${error.message}`); }
           };
