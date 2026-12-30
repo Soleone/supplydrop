@@ -340,7 +340,7 @@ class Human:
                 b = self.bones['Jaw']
                 A[b] = hung(parent, self.bind[b, :3, 3], G @ turn(c['jaw'], 0, 0) @ self.turned.T)
             A[sum(self.arms.values(), [])] = A[self.bones['Chest']]
-            if self.skin(A, self.on['trunk'])[:, 2].min() > -0.004:
+            if self.skin(A, self.on['trunk'])[:, 2].min() > -0.001:
                 break
         chest = A[self.bones['Chest'], :3, :3] @ self.turned
         for s, sign in SIDES.items():
@@ -354,7 +354,7 @@ class Human:
                     A[b] = parent = hung(parent, self.bind[b, :3, 3], chest @ R @ self.turned.T)
                 b = self.arms[s][2]
                 A[[b, *self.digits[s]]] = hung(parent, self.bind[b, :3, 3], chest @ R @ self.turned.T)
-                if self.skin(A, self.on[s])[:, 2].min() > -0.004:
+                if self.skin(A, self.on[s])[:, 2].min() > -0.001:
                     break
         return A
 
