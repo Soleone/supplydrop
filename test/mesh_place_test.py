@@ -122,6 +122,12 @@ class PlaceTest(unittest.TestCase):
         after = one_place.reached(marks, look, picture(), picture((124, 40, 132, 100), (124, 0, 132, 40), (10, 200, 60, 250)), wall + 9, facing)
         self.assertTrue(after[place & (middles[..., 0].abs() < .04)].all())
         self.assertFalse(after[middles[..., 0].abs() > .08].any(), "what the painter left alone stays, also in the mark")
+        # Black metal changes the silhouette even against transparent black.
+        spike = picture((124, 40, 132, 100))
+        spike.paste((0, 0, 0, 255), (124, 40, 132, 100))
+        for before, edited in [(picture(), spike), (spike, picture())]:
+            black = one_place.reached(marks, look, before, edited, wall + 9, facing)
+            self.assertTrue(black[place & (middles[..., 0].abs() < .04)].all())
         # On the front of a body, its back is left alone.
         body = one_place.reached(marks, look, picture(), picture((98, 48, 158, 106)), wall, facing)
         self.assertTrue(body[place & (middles[..., 1] < .05)].all())
