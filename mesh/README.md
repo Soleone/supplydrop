@@ -161,7 +161,8 @@ Every animal with a mouth or beak has it wide open in its pose picture, and its 
 the end. Then the picture and the mesh get real lips, teeth, a tongue and a throat, which nothing cut into a closed muzzle comes near.
 `shut.py` looks from the side for the air between the jaws, gives everything below it to the jaw bone and turns that shut, which is how
 the creature rests. Below a mouth there has to be a thin jaw: air above a tongue, a horn, a ruff or the chest is no mouth. Beards and
-dewlaps that hang from the chin turn with it, manes and ruffs stay with the neck.
+dewlaps that hang from the chin turn with it, manes and ruffs stay with the neck. FLUX lets a tongue hang over the lower lip whatever the
+prompt says, so one that sticks out past the chin is pushed back behind it first.
 
 Lizards and snakes share only `mouth.py` and `bake.py` with those. `straighten.py` finds the line through the middle of the
 body and lays it out straight, whatever curve it was drawn in; `reptile.py` puts a chain of joints along it, finds a

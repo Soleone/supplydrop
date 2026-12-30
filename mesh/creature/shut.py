@@ -155,6 +155,9 @@ def jaws(v, f, head):
     if tongue.any():
         share = np.clip(0.5 + angle[tongue].mean() / (2 * open_), 0.3, 1)
         jaw[tongue] = share * step(0.3 + ahead[tongue] / (0.4 * long))
+    inside = tucked(straight, f, jaw, hinge, way, down, long, wide, turn)
+    v, straight = v + inside, straight + inside
+    ahead = (v[:, 1:] - hinge[1:]) @ way
     # turned up, the lower jaw may reach past the upper lip, which is where the snout is as low as the mouth
     # one that gapes wider than skin can fold stays a little open
     # teeth can hide much of a small opening, and little of a wide one
@@ -209,6 +212,47 @@ def underside(v, f, hinge, way, down, long, drop, wide, turn):
             places.append(at)
             chins.append(chin)
     return np.array(places), np.array(chins)
+
+def tucked(v, f, jaw, hinge, way, down, long, wide, turn):
+    """How to move a tongue that hangs over the lower lip, so that it ends behind it. Seen from the front there is a step from its tip down to the chin."""
+    skin = BVHTree.FromPolygons(v.tolist(), f[(jaw > 0.5)[f].all(1)].tolist())
+    ahead, below = (v[:, 1:] - hinge[1:]) @ way, (v[:, 1:] - hinge[1:]) @ down
+    # along the top of the lower jaw
+    places = np.linspace(0.5, 1, 11) * long
+    top = np.array([below[(jaw > 0.99) & (abs(ahead - at) < 0.04 * long)].min(initial=np.inf) for at in places])
+    seen = np.isfinite(top)
+    if seen.sum() < 5:
+        return np.zeros_like(v)
+    tilt = np.arctan(np.polyfit(places[seen], top[seen], 1)[0])
+    way, down = np.cos(tilt) * way + np.sin(tilt) * down, np.cos(tilt) * down - np.sin(tilt) * way
+    ahead, below = (v[:, 1:] - hinge[1:]) @ way, (v[:, 1:] - hinge[1:]) @ down
+    cell = 0.015 * long
+    heights = np.arange(-0.4 * long, long, cell)
+    steps = []
+    for x in np.linspace(-0.4, 0.4, 9) * wide:
+        reach = []
+        for at in heights:
+            y, z = hinge[1:] + 2 * long * way + at * down
+            hit = skin.ray_cast(Vector((np.polyval(turn, hinge[1] + long * way[0]) + x, y, z)), Vector((0, *-way)), 1.7 * long)[3]
+            reach.append(0 if hit is None else 2 * long - hit)
+        reach = np.array(reach)
+        tip = reach.argmax()
+        best = (0, 0, 0, 0, 0)
+        for k in range(tip + 1, min(tip + 14, len(reach) - 3)):
+            chin = reach[k:].max()
+            # it is blunt, unlike a beak or a tooth
+            if (reach[k:] > chin - 0.08 * long).sum() * cell > 0.07 * long:
+                best = max(best, (reach[k - 1] - chin, reach[tip], chin, heights[tip], heights[k]))
+        steps.append(best)
+    # a round chin falls back slowly, and a whole jaw is no tongue
+    steps = [(tip, chin, under) for _, tip, chin, over, under in steps if max(0.04 * long, 0.75 * (under - over)) < tip - chin < 0.35 * long]
+    if len(steps) < 5:
+        return np.zeros_like(v)
+    tip, chin, under = np.median(steps, 0)
+    print('tongue over the lip', round((tip - chin) / long, 2))
+    start = chin - 0.15 * long
+    back = np.clip(ahead - start, 0, None) * (1 - 0.12 * long / (tip - start))
+    return (back * step((under - below) / (0.05 * long) + 1) * (jaw > 0.5))[:, None] * [0, *-way]
 
 def lips(v, f, jaw, hinge, way, down, long, wide, turn):
     """How many degrees the lips are apart. Teeth stand behind them, so there the head is narrower than a little further from the mouth."""
