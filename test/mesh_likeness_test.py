@@ -32,9 +32,9 @@ picture = likeness.seen(points, plain, (0., 0., .2), 96)[0]
 found = likeness.find_view(points, plain, picture, 180)
 shown = likeness.seen(points, plain, found, 96)[1]
 assert (shown == (picture[:, :, 0] > 0)).float().mean() > .99, found
-cells, _ = tones.seen_from(points.numpy(), 0, 0)
+cells, *_ = tones.seen_from(points.numpy(), 0, 0, 0)
 colors, covered = tones.average(cells, plain.numpy())
-assert tones.lined_up(points.numpy(), plain.numpy(), colors, covered)[0] > .99
+assert tones.lined_up(points.numpy(), plain.numpy(), colors, covered, 180)[0] > .99
 
 turned = (.4, .2, .3)
 picture = likeness.seen(*head(), turned, 1024)[0]

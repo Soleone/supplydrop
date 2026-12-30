@@ -112,7 +112,7 @@ TRELLIS.2 can also take a whole bottle for opaque, slightly dull metal. `make.py
 metallic into nonmetal with a roughness of .1. It can't tell real metal apart, so it is for things without any.
 
 `make.py finish --match` gives the mesh the colors of its cutout (`tones.py`): it looks for the view where both
-overlap best and learns from there how far each color is off. Below 70% overlap only brightness and strength follow.
+overlap best, from any side and distance, and learns from there how far each color is off. Below 70% overlap only brightness and strength follow.
 Test it with `$MESH_MODELS/trellis2/env/bin/python test/mesh_tones_test.py`.
 
 `make.py finish --underside "plain planks"` paints the side the mesh model never saw: `underside.py` renders the shape

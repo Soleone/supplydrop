@@ -8,6 +8,8 @@ LAB = np.array([[.2104542553, 1.9779984951, .0259040371], [.793617785, -2.428592
                 [-.0040720468, .4505937099, -.808675766]])
 # Pictures and meshes are compared at this many cells across. Finer than this they never line up.
 CELLS = 96
+# How many cells apart the same stripe or spot can be in both.
+REACH = 2
 
 
 def oklab(srgb):
@@ -20,15 +22,19 @@ def from_oklab(lab):
     return np.where(linear <= .0031308, linear * 12.92, 1.055 * linear ** (1 / 2.4) - .055)
 
 
-def seen_from(points, yaw, pitch):
+def seen_from(points, yaw, pitch, near):
     """The cell and the nearness of every point for someone who stands in front of the mesh, turned by yaw and
-    looking down by pitch. The mesh fills the grid."""
+    looking down by pitch, and how large the mesh is to them, before it fills the grid. With a higher near they stand
+    closer, for more perspective."""
     right = np.array([np.cos(yaw), np.sin(yaw), 0])
     away = np.array([-np.sin(yaw) * np.cos(pitch), np.cos(yaw) * np.cos(pitch), -np.sin(pitch)])
+    depth = points @ away
     across = points @ np.stack([right, np.cross(right, away)], 1)
+    size = np.ptp(across, 0).max()
+    across /= (1 + near * (depth - depth.mean()))[:, None]
     low, high = across.min(0), across.max(0)
     column, up = ((across - (low + high) / 2) / (high - low).max() * (CELLS - 1) + CELLS / 2).astype(int).T
-    return (CELLS - 1 - up).clip(0, CELLS - 1) * CELLS + column, points @ away
+    return (CELLS - 1 - up).clip(0, CELLS - 1) * CELLS + column, depth, size
 
 
 def average(cells, values):
@@ -50,10 +56,14 @@ def framed(picture):
     return average(row * CELLS + column, oklab(picture[rows, columns, :3]))
 
 
-def lined_up(points, lab, colors, covered):
-    """How much mesh and picture overlap from the view where they match best, with the mesh's color in every cell."""
-    def look(yaw, pitch):
-        cells, depth = seen_from(points, yaw, pitch)
+def lined_up(points, lab, colors, covered, around):
+    """How much mesh and picture overlap from the view where they match best, up to around degrees to either
+    side of the front, with the mesh's color in every cell."""
+    def look(view):
+        cells, depth, size = seen_from(points, *view)
+        # Seen end on, a sword is like anything narrow. Nobody draws it that way.
+        if size < .65:
+            return 0, 0, None, None
         nearest = np.full(CELLS * CELLS, np.inf)
         np.minimum.at(nearest, cells, depth)
         front = depth < nearest[cells] + .03
@@ -64,21 +74,44 @@ def lined_up(points, lab, colors, covered):
         a, b = ours[both, 0], colors[both, 0]
         alike = np.corrcoef(a, b)[0, 1] if len(a) > 50 and min(np.ptp(a), np.ptp(b)) > 1e-6 else 0
         return overlap + .3 * alike, overlap, ours, both
-    views = [(yaw, pitch) for pitch in (0, .2, .4, .65) for yaw in np.radians(range(-75, 76, 15))]
-    best = max(views, key=lambda view: look(*view)[0])
-    near = [(best[0] + yaw, best[1] + pitch) for yaw in np.radians((-8, -4, 0, 4, 8)) for pitch in (-.1, 0, .1)]
-    return max((look(*view) for view in near), key=lambda found: found[0])[1:]
+    score = lambda view: look(view)[0]
+    views = [(yaw, pitch, near) for near in (0, .5) for pitch in (0, .3, .6) for yaw in np.radians(range(-around, around + 1, 15))]
+    starts, best = sorted(views, key=score)[-4:], []
+    for view in starts:
+        now = score(view)
+        for step in (.12, .05, .02):
+            for _ in range(4):
+                tries = [(view[0] + yaw * step, view[1] + pitch * step, min(max(view[2] + near * step * 2, 0), .9))
+                         for yaw, pitch, near in np.r_[np.eye(3), -np.eye(3)]]
+                found = max(tries, key=score)
+                if score(found) <= now:
+                    break
+                view, now = found, score(found)
+        best.append((now, view))
+    return look(max(best)[1])[1:]
 
 
-def compared(points, mesh, picture):
-    """Colors of the mesh, and those of the picture where they line up, how well they do, and a function from brightness
-    in the mesh to brightness in the picture. points are the mesh's vertices, facing -Y, and mesh their colors. picture
-    is the cutout they were made from."""
+def closest(aim, colors, both):
+    """For every cell that mesh and picture share, the color of the picture nearby that is most like what it should be.
+    Stripes and spots never line up exactly, and a yellow one beside green would turn green."""
+    at, found, least = np.flatnonzero(both), np.zeros_like(aim), np.full(len(aim), np.inf)
+    for down, aside in np.ndindex(REACH * 2 + 1, REACH * 2 + 1):
+        beside = (at + (down - REACH) * CELLS + aside - REACH).clip(0, CELLS * CELLS - 1)
+        off = np.where(both[beside], ((colors[beside] - aim) ** 2).sum(1), np.inf)
+        closer = off < least
+        found[closer], least[closer] = colors[beside[closer]], off[closer]
+    return found
+
+
+def compared(points, mesh, picture, around):
+    """Colors of the mesh, and those of the picture where they line up, how well they do, the whole picture and where both have
+    something, and a function from brightness in the mesh to brightness in the picture. points are the mesh's vertices, facing -Y up to around degrees to either
+    side, and mesh their colors. picture is the cutout they were made from."""
     some = np.random.default_rng(0).permutation(len(points))[:80_000]
     points = points[some] / np.ptp(points[some], 0).max()
     lab = oklab(mesh[some])
     colors, covered = framed(picture)
-    overlap, shown, both = lined_up(points, lab, colors, covered)
+    overlap, shown, both = lined_up(points, lab, colors, covered, around)
 
     # The darkest of the mesh becomes as dark as the darkest of the picture, and so on up.
     # Slopes are limited so that no detail is flattened or blown up.
@@ -89,13 +122,13 @@ def compared(points, mesh, picture):
     slope = np.clip(np.diff(np.interp(knots, dark, target)), .006, .02)
     light = np.concatenate([[0], np.cumsum(slope)])
     light += (target - np.interp(dark, knots, light)).mean()
-    return lab, ours, theirs, overlap, lambda brightness: np.interp(brightness, knots, light)
+    return lab, ours, theirs, overlap, (colors, both), lambda brightness: np.interp(brightness, knots, light)
 
 
 def tinting(points, mesh, picture):
     """Like matching, for a mesh whose paint is good apart from its tints: gold too green, skin too red. Every tint is
     turned and strengthened as one, so lines, scales and wear stay as they were painted."""
-    _, ours, theirs, _, lighten = compared(points, mesh, picture)
+    _, ours, theirs, _, _, lighten = compared(points, mesh, picture, 75)
     tint = lambda lab: (lab[:, 1] + 1j * lab[:, 2]) / (lab[:, 0] + .08)
     mine, wanted = tint(ours), tint(theirs)
     # Far from alike means that they show different things.
@@ -118,7 +151,8 @@ def tinting(points, mesh, picture):
 
 def matching(points, mesh, picture):
     """A function that turns colors of the mesh into the picture's, learned from where the two line up."""
-    lab, ours, theirs, overlap, lighten = compared(points, mesh, picture)
+    # Mesh models turn some animals and props sideways or away.
+    lab, ours, theirs, overlap, shared, lighten = compared(points, mesh, picture, 180)
     # How far each color is from what it lands on in the picture, as far as they line up. Where they don't,
     # they show other parts, whose averages say nothing. The most vivid color is about the same in both.
     trust = np.clip((overlap - .7) / .15, 0, 1)
@@ -126,15 +160,18 @@ def matching(points, mesh, picture):
     vivid = [np.quantile(chroma(some), .95) for some in (oklab(picture[picture[:, :, 3] > .8][:, :3]), lab)]
     strength = np.clip(trust * average_strength + (1 - trust) * vivid[0] / max(vivid[1], 1e-3), .6, 1.6)
 
+    aim = np.c_[lighten(ours[:, 0]), ours[:, 1:] * strength]
+    beside = closest(aim, *shared)
+
     def shift(lab):
         near = np.exp(-(((lab[:, None] - ours) * [1, 2, 2]) ** 2).sum(2) / (2 * .035 ** 2))
-        return trust * near @ (theirs - ours * strength)[:, 1:] / (near.sum(1)[:, None] + 5)
+        return trust * near @ (beside - ours * strength)[:, 1:] / (near.sum(1)[:, None] + 5)
     # Averages are paler than what they are made of.
     hues = ours[:, 1:] * strength + shift(ours)
     spread = np.clip(theirs[:, 1:].std(0).max() / max(hues.std(0).max(), 1e-3), 1, 1.4) ** trust
     center = hues.mean(0)
 
-    def match(srgb):
+    def recolor(srgb):
         # Colors this close move alike.
         codes, back = np.unique((srgb * 63).round().astype(int) @ [1, 64, 4096], return_inverse=True)
         some = oklab(np.stack([codes % 64, codes // 64 % 64, codes // 4096], 1) / 63)
@@ -142,5 +179,14 @@ def matching(points, mesh, picture):
         lab = oklab(srgb)
         lab[:, 1:] = (lab[:, 1:] * strength + shifts[back.reshape(-1)] - center) * spread + center
         lab[:, 0] = lighten(lab[:, 0])
+        return lab
+
+    # Stripes never line up exactly and fade into what is beside them. The most vivid colors get back what that took.
+    top = np.quantile(chroma(recolor(from_oklab(lab))), .95)
+    lift = np.clip(vivid[0] / max(top, 1e-3), 1, 1.5) - 1
+
+    def match(srgb):
+        lab = recolor(srgb)
+        lab[:, 1:] *= 1 + lift * np.clip(chroma(lab) / max(top, 1e-3), 0, 1)[:, None] ** 2
         return from_oklab(lab)
     return match

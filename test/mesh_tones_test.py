@@ -7,7 +7,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mesh"))
 from glow import from_hex, palette, standout
-from tones import from_oklab, matching, oklab
+from tones import CELLS, average, from_oklab, matching, oklab, seen_from
 
 GREEN, WHITE = [.45, .5, .35], [.85, .85, .8]
 
@@ -30,6 +30,33 @@ class TonesTest(unittest.TestCase):
         behind = points[:, 1] > .5
         for part, color in ((cap & behind, WHITE), (~cap & behind, GREEN)):
             self.assertLess(np.abs(fixed[part].mean(0) - color).max(), .06)
+
+    def test_a_mesh_that_faces_away_lines_up_with_its_picture(self):
+        points = np.random.default_rng(0).uniform(-1, 1, (200_000, 3)) * [.3, 1, .4]
+        points = points[(points[:, 1] < 0) | (points[:, 2] > 0)]
+        head = points[:, 1] > .5
+        # The mesh came out dark blue with a purple head; the picture shows it from behind, close up, green with a white one.
+        mesh = np.where(head[:, None], [.6, .4, .6], [.2, .2, .4])
+        cells, depth, _ = seen_from(points / 2, 2.4, .25, .4)
+        near = np.full(CELLS ** 2, np.inf)
+        np.minimum.at(near, cells, depth)
+        front = depth < near[cells] + .02
+        shown, has = average(cells[front], np.where(head[:, None], WHITE, GREEN)[front])
+        picture = np.dstack([shown.reshape(CELLS, CELLS, 3), has.reshape(CELLS, CELLS)])
+        fixed = matching(points, mesh, picture)(mesh)
+        for part, color in ((head, WHITE), (~head, GREEN)):
+            self.assertLess(np.abs(fixed[part].mean(0) - color).max(), .08)
+
+    def test_thin_stripes_keep_their_color_where_they_do_not_quite_line_up(self):
+        points = np.random.default_rng(0).uniform(-1, 1, (200_000, 3)) * [1, .3, .6]
+        green, yellow = [.2, .45, .2], [.85, .65, .1]
+        stripe = points[:, 0] % .2 < .06
+        mesh = np.where(stripe[:, None], yellow, green)
+        z, x = 1 - np.mgrid[:240, :400] / 199.5
+        picture = np.dstack([np.where(((-x + .035 * np.sign(np.sin(16 * -x))) % .2 < .06)[..., None], yellow, green), np.ones_like(x)])
+        fixed = matching(points, mesh, picture)(mesh)
+        red, green, _ = fixed[stripe].mean(0)
+        self.assertGreater(red, green + .1)  # else they are lime
 
     def test_a_picture_from_another_side_only_sets_the_overall_look(self):
         points = np.random.default_rng(0).uniform(-1, 1, (100_000, 3)) * [1, .1, .1]
