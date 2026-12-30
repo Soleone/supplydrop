@@ -350,7 +350,7 @@ async function libraryCommand(args) {
   const game = project && dirname(project);
   if (values.unreal) {
     for (const [pack, assets] of Map.groupBy(planAssets(project).missing, asset => asset.pack)) {
-      await fetchOnServer(config.port ?? 4317, { project: name, pack, path: assets.map(({ path }) => path) }, true);
+      await fetchOnServer(config.port ?? 4317, { project: name, pack, path: assets.map(({ path }) => path), keepExisting: true }, true);
     }
     return buildAssets(project);
   }

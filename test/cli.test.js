@@ -726,6 +726,10 @@ writeFileSync(manifest, JSON.stringify({ packages: {
   assert.deepEqual(completed.phases.map(phase => phase.name), ['queued', 'starting', 'downloading', 'dependencies', 'copying', 'rescanning', 'done']);
   assert.deepEqual(completed.picked, ['SM_Pillar']);
   assert.equal(completed.source, 'page');
+  // A library thing's mesh can share files with what the game already has.
+  rmSync(join(f.dir, 'Other', 'Content', 'Props', 'SM_Pillar.uasset'));
+  const kept = await post('/api/fetch/plan', { ...target, keepExisting: true });
+  assert.deepEqual([kept.blockers, kept.packs[0].packages.map(entry => entry.package)], [[], ['/Game/Props/SM_Pillar']]);
   rmSync(join(f.dir, 'Other', 'Content', 'Props'), { recursive: true });
   const remote = ['fetch', '--server', new URL(url).port, '--project', 'Other', '--pack', 'Ruins', '--path', target.path];
   assert.deepEqual(await f.cli(...remote), { ...planned, project: other, content: join(f.dir, 'Other', 'Content') });

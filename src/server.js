@@ -136,7 +136,7 @@ function fetchPlan(db, previewDir, input) {
   if (input.interactives) return planInteractives(db, input);
   const target = listedProject(db, input.project);
   return planFetch(db, fetchChoices(db, input, previewDir), target, input.nanite, input.update, {
-    keepExisting: input.set !== undefined,
+    keepExisting: input.set !== undefined || Boolean(input.keepExisting),
     meshOnly: Boolean(input.meshOnly),
     maxTex: input.maxTex,
   });
