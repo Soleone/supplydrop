@@ -217,6 +217,7 @@ class Mover:
         instead of in it. limp: for each frame, how far everything that hangs from the body has given up and falls."""
         A = np.array(frames)
         rounds = 3 if loops else 1
+        legs = {k for l in self.legs for k in self.a.below(l['joints'][0])}
         now = {k: A[0, k, :3, :3] @ self.ends[k] + A[0, k, :3, 3] for k in self.loose}
         speed = {k: np.zeros(3) for k in now}
         out = A.copy()
@@ -233,7 +234,8 @@ class Mover:
                         moved.add(k)
                     continue
                 pull, drag = self.loose[k]
-                gone = limp[f]
+                # on its back its legs stay up instead of reaching around it for the ground
+                gone = limp[f] * (0.25 if self.flat and k in legs else 1)
                 M = B[p] @ np.linalg.inv(A[f, p]) @ A[f, k]
                 o, want = M[:3, :3] @ self.J[k] + M[:3, 3], M[:3, :3] @ self.ends[k] + M[:3, 3]
                 long = np.linalg.norm(want - o)
