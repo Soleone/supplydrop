@@ -134,6 +134,40 @@ def drift(mover, poses, P, speed):
     return round(1000 * float(most), 2)
 
 
+def carried(mover, clips):
+    """How a creature on two legs moves its weight: how far its trunk goes from side to side as it walks, in percent of its height, and
+    how far that is over the foot that stands, from -1 to 1."""
+    A, P, *_ = clips['Walk']
+    x = P[:-1][:, mover.body, 0].mean(1)
+    lifted = [P[:-1][:, leg['foot'], 2].min(1) > 0.01 for leg in mover.legs]
+    over = [(x[t] - x.mean()) * leg['side'] for t in range(len(x)) for leg, up, other in zip(mover.legs, lifted, lifted[::-1]) if other[t] and not up[t]]
+    return dict(sway=round(100 * float(np.ptp(x) / mover.a.tall), 2), over=round(float(np.mean(np.sign(over))), 2))
+
+
+def flown(mover, clips):
+    """How the clips of a flyer with legs fit together, in millimeters, and how it holds itself."""
+    skin = {name: clips[name][1] for name in (*AIR, 'Idle')}
+    at = {name: (lambda A, k: A[:, k, :3, :3] @ mover.J[k] + A[:, k, :3, 3])(clips[name][0], mover.a.root) for name in skin}
+    joins = [('TakeOff', 'Hover'), ('Hover', 'Land'), ('Land', 'Idle')]
+    ends = lambda x, y: (skin[x][0 if x == 'Hover' else -1], skin[y][0])
+    before = lambda x: at[x][-1] - at[x][-2]
+    out = dict(gap=max(1000 * float(np.linalg.norm(np.subtract(*ends(x, y)), axis=1).max()) for x, y in joins),
+        jump=max(1000 * float(np.linalg.norm(before(x) - (at[y][1] - at[y][0]))) for x, y in joins), folds=bool(mover.folds),
+        width=float(np.ptp(skin['Idle'][0][:, 0]) / max(np.ptp(p[:, 0]) for p in skin['Fly'])))
+    A = clips['Fly'][0]
+    if mover.slope:
+        way = np.array([0, -np.cos(np.radians(mover.slope)), np.sin(np.radians(mover.slope))])
+        out['trunk'] = float(np.degrees(np.arcsin(np.clip(A[:, mover.a.root, 2, :3] @ way, -1, 1))).mean())
+    drops = []
+    for leg in mover.legs:
+        hip, ankle = leg['joints'][0], leg['joints'][leg['k']]
+        z = lambda k: (A[:, k, 2, :3] @ mover.J[k] + A[:, k, 2, 3]).mean()
+        # stubs have nothing to tuck
+        if leg['long'] > 0.15 * mover.a.size.max():
+            drops.append((z(hip) - z(ankle)) / (mover.J[hip, 2] - mover.J[ankle, 2]))
+    return {k: round(x, 2) if isinstance(x, float) else x for k, x in (out | dict(drop=float(max(drops, default=0)))).items()}
+
+
 def check_rig(rig):
     n = len(rig.names)
     assert len(set(rig.names)) == n and sum(p < 0 for p in rig.par) == 1, 'names or roots'
@@ -166,6 +200,11 @@ def one(job):
             made['poses'] = super().clips()
             return made['poses']
 
+        def deliver(self):
+            # with the joints that are not exported
+            made['clips'] = super().deliver()
+            return made['clips']
+
     plain, anybody.Mover = anybody.Mover, Watched
     try:
         rig, clips, looping = anybody.build(d, f, way)
@@ -182,6 +221,10 @@ def one(job):
         if loops and m.legs and isinstance(made['poses'][clip][0][0], dict):
             facts['drift'] = drift(m, made['poses'][clip][0], P, speed)
         out['clips'][clip] = facts
+    if way == 'walks' and len(m.legs) == 2:
+        out['weight'] = carried(m, made['clips'])
+    if 'Hover' in clips:
+        out['flight'] = flown(m, made['clips'])
     if folder:
         folder.mkdir(parents=True, exist_ok=True)
         np.savez(folder / 'rigged.npz', names=np.array(rig.names), parents=rig.par, bind=rig.bind, skin_v=rig.v, skin_f=rig.f, skin_w=rig.w)
@@ -205,6 +248,17 @@ def check(now, base, through):
             say(name, 'is rejected:', a['reject'])
         if gone := b['clips'].keys() - a['clips'].keys():
             say(name, 'lost', *sorted(gone))
+        if due('M2c') and Path(name).name == 'raptor' and not (4 <= a['weight']['sway'] <= 10 and a['weight']['over'] > 0.5):
+            say(name, 'does not carry its weight over its feet:', a['weight'])
+        if due('M3') and (fly := a.get('flight')):
+            if fly['gap'] > 5 or fly['jump'] > 10:
+                say(name, f"jumps between its clips in the air, {fly['gap']} mm and {fly['jump']} mm per frame")
+            if fly['folds'] and fly['width'] > 0.75:
+                say(name, f"stands with its wings {100 * fly['width']:.0f}% open")
+            if abs(fly.get('trunk', 0)) > 20 or fly['drop'] > 0.6:
+                say(name, 'does not stretch out in flight:', fly)
+            if low := {clip: a['clips'][clip]['low'] for clip in ('Fly', 'Dash', 'Hover') if a['clips'][clip]['low'] < 200}:
+                say(name, 'flies too low:', low)
         old = BODIES / name / 'old/clips.json'
         old = json.loads(old.read_text()) if old.exists() else {}
         for clip, x in a['clips'].items():

@@ -143,10 +143,34 @@ assert loops and speed > 0 and np.allclose(P[0], P[-1])
 assert np.ptp(P[:, tips, 2], axis=0).min() > .5 and np.ptp(P[:, middle, 2], axis=0).max() < .35
 assert fclips['Walk'][3] < .01 and fclips['Walk'][1][..., 2].min() > -.02
 
+# It goes from clip to clip in the air without a jump, far above the ground.
+hover, up, down = (fclips[name][1] for name in ('Hover', 'TakeOff', 'Land'))
+assert abs(up[-1] - hover[0]).max() < .005 and abs(down[0] - hover[0]).max() < .005 and abs(down[-1] - fclips['Idle'][1][0]).max() < .005
+assert min(fclips[name][1][..., 2].min() for name in ('Fly', 'Dash', 'Hover')) > .2 and up[..., 2].min() > -.01 and down[..., 2].min() > -.01
+# One wing on each side folds back along the body on the ground, and opens in the air.
+drake = Mover(rigged(*creature(((0, -.4, .55), (0, .4, .55), .12), ((0, -.4, .6), (0, -.7, .7), .09), *(((s * .1, -.1, .6), (s * .9, -.1, .75), .05) for s in (-1, 1)), *legs([(x, y) for x in (-.15, .15) for y in (-.3, .35)]))), 'flies')
+wide = lambda P: np.ptp(P[..., 0], axis=1).max()
+dclips = drake.deliver()
+assert drake.folds and wide(dclips['Walk'][1]) < .75 * wide(dclips['Fly'][1]) and dclips['Death'][1][..., 2].min() > -.01
+
+# On two legs the weight goes over the foot that stands, and with a long neck it cocks its head and holds it.
+bird = rigged(*creature(((0, -.3, .7), (0, .3, .7), .14), ((0, -.35, .75), (0, -.65, 1.25), .07), ((0, -.65, 1.25), (0, -.9, 1.25), .08), ((0, .3, .7), (0, .9, .75), .05), *legs([(-.15, 0), (.15, 0)], .65)))
+bmover = Mover(bird, 'walks')
+bclips = bmover.deliver()
+P = bclips['Walk'][1][:-1]
+x = P[:, bmover.body, 0].mean(1) - P[:, bmover.body, 0].mean()
+right, left = (P[:, leg['foot'], 2].min(1) > .01 for leg in sorted(bmover.legs, key=lambda leg: leg['side']))
+assert x[right & ~left].mean() > .01 and x[left & ~right].mean() < -.01
+assert bmover.alert
+R = bclips['Idle'][0][:, bmover.neck[-1], :3, :3]
+roll = np.degrees(np.arcsin(np.clip(R[:, 2, 0], -1, 1)))
+assert any(np.ptp(roll[t:t + 6]) > 6 and np.ptp(roll[t + 6:t + 12]) < 1.5 for t in range(80)), roll.round()
+
 # One without legs never lands.
 kite = rigged(*creature(((0, -.4, .55), (0, .4, .55), .12), ((0, -.4, .6), (0, -.7, .7), .09), *(((s * .1, 0, .6), (s * .9, .1 * k, .75), .03) for s in (-1, 1) for k in (-1, 1))))
 kclips = Mover(kite, 'flies').deliver()
 assert not kite.legs and set(kclips) == {'Idle', 'Fly', 'Dash', 'Attack', 'Threat', 'Hit', 'Death'}
+assert all(P[..., 2].min() > .1 for name, (_, P, *_) in kclips.items() if name != 'Death') and abs(kclips['Death'][1][-1, :, 2].min()) < .005
 
 # The report on the kept creatures sees a loop that doesn't close, a pose in the ground and a stretched edge.
 from mesh_creature_corpus import check, measure
