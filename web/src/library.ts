@@ -23,6 +23,8 @@ export type Ability = {
   fields?: Record<string, Field>;
 };
 export type Does = { when: string; ability: string; values?: Record<string, unknown> };
+/** One line of what a thing holds: another thing, or in a game's version one of its own or a roll of a loot table. */
+export type Holding = { thing?: string; item?: string; loot?: string; count?: number };
 /** How the inventory's picture looks at a thing: pitch, yaw and roll in Unreal's degrees. Zoom 1 fits it in, and shift moves it to
  * the right and up, in parts of the picture's width. */
 export type Photo = {
@@ -39,6 +41,8 @@ export type Thing = {
   description?: string;
   /** By a name of its own, so a game can change one. */
   does?: Record<string, Does>;
+  /** What it gives when it dies, opens or breaks. */
+  holds?: Holding[];
   look?: {
     mesh?: AssetRef;
     /** Shows it until it has a model. */ picture?: AssetRef;
@@ -69,7 +73,7 @@ export type LibraryGame = {
   name: string;
   /** The abilities it has, with the moments each works at. */
   can: Record<string, string[]>;
-  /** What a text can be in this game, such as its loot tables, by "ability.field". */
+  /** What a text can be in this game, by "ability.field", and its own things and tables under "holds.item" and "holds.loot". */
   choices: Record<string, string[]>;
   things: GameThing[];
   toBuild: { ability: string; whens: string[]; things: string[]; brief: string }[];
@@ -172,6 +176,7 @@ export const unbuilt = ({ does = {} }: Thing, { can }: LibraryGame) => [
 /** A changed value's place, such as "Heal, amount" for does › heal › values › amount. */
 export function fieldInWords(field: string, thing: Thing, abilities: Ability[]) {
   const path = field.split(" › ");
+  if (path[0] === "holds") return "What it holds";
   if (path[0] !== "does") return path[1] === "photo" ? "Inventory picture" : capital(path.at(-1)!);
   const ability = abilities.find(({ id }) => id === thing.does?.[path[1]]?.ability);
   const name = ability && ability.id !== path[1] ? inWords(path[1]) : (ability?.name ?? path[1]);
@@ -182,7 +187,7 @@ export function fieldInWords(field: string, thing: Thing, abilities: Ability[]) 
 
 const quoted = (text: string) => `"${text.replace(/["\\$`]/g, "\\$&")}"`;
 /** The command that makes the same thing, as `supplydrop library create` takes it. */
-export function commandOf({ name, group, description, does = {}, look }: Thing) {
+export function commandOf({ name, group, description, does = {}, holds = [], look }: Thing) {
   const parts = Object.entries(does).map(([id, { when, ability, values = {} }]) => {
     const set = Object.entries(values).map(
       ([field, value]) =>
@@ -196,6 +201,10 @@ export function commandOf({ name, group, description, does = {}, look }: Thing) 
     ...(group ? [`--group ${quoted(group)}`] : []),
     ...(description ? [`--description ${quoted(description)}`] : []),
     ...parts,
+    // Only the shared thing is made this way, so a game's own lines stay out.
+    ...holds.flatMap(({ thing, count }) =>
+      thing ? [`--holds ${quoted(count ? `${thing}=${count}` : thing)}`] : [],
+    ),
     ...(shown
       ? [
           `--pack ${quoted(shown.pack)} --path ${quoted(shown.path)}${look?.mesh ? "" : " --picture"}`,

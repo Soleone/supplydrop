@@ -94,6 +94,10 @@ test('mistakes are refused by name', t => {
   refused({ does: { heal: { values: { amount: null } } } }, /amount must be a number/);
   refused({ does: { heal: { ability: 'cure' } } }, /ability cure, which the library does not have/);
   refused({ does: { heal: { when: '' } } }, /needs a when/);
+  refused({ holds: { thing: 'sword' } }, /holds must be a list/);
+  refused({ holds: [{ thing: 'sword' }, {}] }, /holds 2 must name one thing/);
+  refused({ holds: [{ thing: 'sword', count: 0 }] }, /whole count of 1 or more/);
+  refused({ holds: [{ loot: 'loot.common' }] }, /belongs to one game/);
   assert.deepEqual(shared('salve'), salve);
   assert.throws(() => saveThing(library, null, salve), /already a salve/);
   assert.throws(() => saveThing(library, null, { id: '../out', name: 'Out' }), /keeps its id/);
@@ -133,10 +137,11 @@ test('the commands make, change and take in a thing', async t => {
   const project = ['--project', join(game, 'Game.uproject')];
   assert.deepEqual((await run()).things.map(({ id }) => id), all);
   // The page shows a command in this form.
-  const bomb = await run('create', 'Frost bomb', '--group', 'Item', '--does', 'used: throw speed=12', '--does', 'it lands: freeze lasts=4 range=3', '--does', 'used: heal as warm');
+  const bomb = await run('create', 'Frost bomb', '--group', 'Item', '--does', 'used: throw speed=12', '--does', 'it lands: freeze lasts=4 range=3', '--does', 'used: heal as warm', '--holds', 'salve=2', '--holds', 'sword');
+  assert.deepEqual(bomb.holds, [{ thing: 'salve', count: 2 }, { thing: 'sword' }]);
   assert.deepEqual(bomb.does, { throw: { when: 'used', ability: 'throw', values: { speed: 12 } }, freeze: { when: 'it lands', ability: 'freeze', values: { lasts: 4, range: 3 } },
     warm: { when: 'used', ability: 'heal', values: { amount: 40 } } });
-  await run('set', 'frost-bomb', 'does.warm.values.amount=20', 'does.freeze=null', 'description=Cold to hold.');
+  await run('set', 'frost-bomb', 'does.warm.values.amount=20', 'does.freeze=null', 'holds=null', 'description=Cold to hold.');
   await run('accept', 'frost-bomb', ...project);
   assert.deepEqual(read('data/library/cards.json'), [{ of: 'frost-bomb', gives: 1 }]);
   await run('set', 'frost-bomb', 'does.warm.values.amount=40', ...project);
@@ -204,7 +209,7 @@ test('the page says what each game makes of a thing, and when its picture is old
   write('Game/library/unreal.json', { 'card-salve': { framed: { angle: [0, 0, 0], zoom: 1, shift: [0, 0] } } });
   const page = () => libraryPage(library, [{ name: 'Game', folder: game }]).games[0];
   const { can, choices, things: [salve] } = page();
-  assert.deepEqual([can.heal, choices['loot.table'], salve.photo.id, salve.behind], [['used'], ['loot.common'], 'card-salve', true]);
+  assert.deepEqual([can.heal, choices['holds.loot'], salve.photo.id, salve.behind], [['used'], ['loot.common'], 'card-salve', true]);
   write('Game/library/unreal.json', { 'card-salve': { framed: read('library/base/salve.json').look.photo } });
   assert.equal(page().things[0].behind, false);
   // A game that can't be read keeps showing what is shared, and says why.
@@ -216,13 +221,14 @@ test('saving a game\'s version keeps only what differs, builds, and puts a refus
   const { library, game, read } = setup(t);
   acceptThings(library, game, all);
   const guard = readGame(game).find(({ id }) => id === 'guard').thing;
-  const looted = merge(guard, { does: { loot: { when: 'killed', ability: 'loot', values: { table: 'loot.common' } }, alive: { values: { health: 80 } }, fight: null } });
+  const looted = merge(guard, { holds: [{ thing: 'salve', count: 2 }, { item: 'coin' }, { loot: 'loot.common' }], does: { alive: { values: { health: 80 } }, fight: null } });
   saveGameThing(library, game, guard, looted);
-  assert.deepEqual(read('library/things/guard.json'), { extends: 'guard', does: { alive: { values: { health: 80 } }, fight: null, loot: looted.does.loot } });
+  assert.deepEqual(read('library/things/guard.json'), { extends: 'guard', does: { alive: { values: { health: 80 } }, fight: null }, holds: looted.holds });
+  assert.deepEqual(read('data/library/cards.json').find(({ holds }) => holds), { of: 'guard', holds: ['2 card-salve', '1 coin', 'a roll of loot.common'] });
   assert.throws(() => saveGameThing(library, game, guard, guard), /changed since you opened it/);
-  assert.throws(() => saveGameThing(library, game, looted, merge(looted, { does: { loot: { values: { table: 'loot.gone' } } } })), /loot\.gone/);
-  assert.throws(() => saveGameThing(library, game, looted, merge(looted, { does: { loot: { values: { tabel: 'x' } } } })), /tabel/);
-  assert.deepEqual(read('library/things/guard.json').does.loot, looted.does.loot);
+  assert.throws(() => saveGameThing(library, game, looted, merge(looted, { holds: [{ loot: 'loot.gone' }] })), /loot\.gone/);
+  assert.throws(() => saveGameThing(library, game, looted, merge(looted, { does: { alive: { values: { haelth: 1 } } } })), /haelth/);
+  assert.deepEqual(read('library/things/guard.json').holds, looted.holds);
   saveGameThing(library, game, looted, guard);
   assert.deepEqual(read('library/things/guard.json'), { extends: 'guard' });
 });

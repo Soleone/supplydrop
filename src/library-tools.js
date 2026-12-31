@@ -38,10 +38,10 @@ function named(does, abilities) {
   return entries;
 }
 
-export function createThing({ name, group, description, does = [], mesh, picture, scale }) {
+export function createThing({ name, group, description, does = [], holds = [], mesh, picture, scale }) {
   const folder = chosenFolder();
   const thing = { id: slug(name), name, ...(group && { group }), ...(description && { description }),
-    does: named(does, readLibrary(folder).abilities), ...((mesh || picture) && { look: { ...(mesh && { mesh }), ...(picture && { picture }), ...(scale && { scale }) } }) };
+    does: named(does, readLibrary(folder).abilities), ...(holds.length && { holds }), ...((mesh || picture) && { look: { ...(mesh && { mesh }), ...(picture && { picture }), ...(scale && { scale }) } }) };
   saveThing(folder, null, thing);
   return thing;
 }
@@ -81,6 +81,13 @@ export function doesFrom(spec) {
   return { when, ability, ...(name && { name }), values: Object.fromEntries([...rest.matchAll(pair)].map(([, field, value]) => [field, read(value)])) };
 }
 
+/** "salve" or "salve=2" */
+export function holdFrom(spec) {
+  const [, thing, count] = spec.match(/^\s*([a-z][a-z0-9-]*)\s*(?:=\s*(\d+))?\s*$/) ?? [];
+  if (!thing) throw new Error(`Write what it holds like "salve=2", not "${spec}"`);
+  return { thing, ...(count && { count: Number(count) }) };
+}
+
 /** "Lasts = 4 s" */
 export function fieldFrom(spec) {
   const [, name, start, unit] = spec.match(/^\s*(.+?)\s*(?:=\s*(\d+(?:\.\d+)?)\s*(.*?))?\s*$/) ?? [];
@@ -106,6 +113,8 @@ const doesSchema = { type: 'array', description: 'What it does. Give an entry a 
   ability: { type: 'string', description: 'An ability id from list_abilities.' },
   values: { type: 'object', description: "The ability's fields by id. Those left out take their start values." },
   name: { type: 'string', description: 'Lowercase, such as slash.' } } } };
+const holdsSchema = { type: 'array', description: 'The interactives it gives when it dies, opens or breaks, by id.', items: { type: 'object', additionalProperties: false, required: ['thing'], properties: {
+  thing: { type: 'string' }, count: { type: 'integer', minimum: 1 } } } };
 const gameSchema = { type: 'string', description: "A game from list_interactives, to change only that game's version. Leave out for the shared one." };
 
 /** The agent's tools for interactives. linked turns an asset link into { pack, path }. */
@@ -125,8 +134,8 @@ export function interactiveTools(db, linked) {
         const words = query.toLowerCase().split(/\s+/).filter(Boolean);
         const games = libraryGames(db).map(({ name, folder }) => ({ name, uses: readGame(folder).map(({ extends: from }) => from) }));
         const things = listLibrary().things.filter(thing => words.every(word => JSON.stringify(thing).toLowerCase().includes(word)));
-        return { found: things.length, games: games.map(({ name }) => name), things: things.slice(0, 50).map(({ id, name, group, description, does }) =>
-          ({ id, name, group, description, does, usedIn: games.filter(({ uses }) => uses.includes(id)).map(({ name: game }) => game) })) };
+        return { found: things.length, games: games.map(({ name }) => name), things: things.slice(0, 50).map(({ id, name, group, description, does, holds }) =>
+          ({ id, name, group, description, does, holds, usedIn: games.filter(({ uses }) => uses.includes(id)).map(({ name: game }) => game) })) };
       },
     },
     {
@@ -141,7 +150,7 @@ export function interactiveTools(db, linked) {
       inputSchema: { type: 'object', additionalProperties: false, required: ['name', 'does'], properties: {
         name: { type: 'string' }, group: { type: 'string', description: 'One word for finding it, such as Item, Weapon or Trap. Reuse one.' },
         description: { type: 'string', description: 'What the player reads about it, one or two short sentences.' },
-        does: doesSchema, model: { type: 'string', description: 'The asset: link of the mesh it looks like.' },
+        does: doesSchema, holds: holdsSchema, model: { type: 'string', description: 'The asset: link of the mesh it looks like.' },
         picture: { type: 'string', description: 'The asset: link of an image of it, when there is no mesh yet. One can be made from it.' } } },
       run({ model, picture, ...about }, { notify }) {
         const { id } = createThing({ ...about, ...(model && { mesh: linked(model) }), ...(picture && { picture: linked(picture) }) });
@@ -154,7 +163,7 @@ export function interactiveTools(db, linked) {
       description: 'Change an interactive. Only what is named in changes changes; null takes a field out. Returns it before and after.',
       inputSchema: { type: 'object', additionalProperties: false, required: ['id', 'changes'], properties: {
         id: { type: 'string' }, game: gameSchema,
-        changes: { type: 'object', description: 'In its own shape, such as {"does":{"heal":{"values":{"amount":50}}}} or {"does":{"burn":null}}. does has entries by name, each with when, ability and all of its values.' } } },
+        changes: { type: 'object', description: 'In its own shape, such as {"does":{"heal":{"values":{"amount":50}}}} or {"does":{"burn":null}}. does has entries by name, each with when, ability and all of its values. holds is replaced as a whole; with game, a line can also be one of its own things or a roll of its loot table, such as {"item":"item.coin","count":5} or {"loot":"loot.common"}.' } } },
       run({ id, game, changes }, { notify }) {
         const result = changeThing(id, changes, game && gameNamed(game));
         changed(notify, id);

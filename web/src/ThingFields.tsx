@@ -170,7 +170,7 @@ export function AbilityField({
   }
 }
 
-function NumberInput({
+export function NumberInput({
   label,
   unit,
   value,

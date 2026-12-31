@@ -89,6 +89,13 @@ test("interactives.command: the command makes the same thing", () => {
   expect(commandOf(things.sword)).toContain('reach=1.85 as slash"');
 });
 
+test("interactives.holds: the command names the shared things it holds, not a game's own", () => {
+  const holds = [{ thing: "salve", count: 2 }, { thing: "sword" }, { loot: "loot.common" }];
+  expect(commandOf({ id: "guard", name: "Guard", holds })).toBe(
+    'supplydrop library create "Guard" \\\n  --holds "salve=2" \\\n  --holds "sword"',
+  );
+});
+
 test("interactives.photo: a game's own angle is told from the shared one", () => {
   const used = { base: things.salve, thing: things.salve } as GameThing;
   expect(framedItself(used)).toBe(false);

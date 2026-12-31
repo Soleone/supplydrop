@@ -16,7 +16,7 @@ import { customPacks } from './custom-packs.js';
 import { collection } from './collection.js';
 import { buildAssets, planAssets } from './library-assets.js';
 import { buildLibrary, diffLibrary, readGame } from './library.js';
-import { acceptInto, changeThing, createAbility, createThing, doesFrom, fieldFrom, libraryFolder, listLibrary, missingFrom, patchFrom } from './library-tools.js';
+import { acceptInto, changeThing, createAbility, createThing, doesFrom, fieldFrom, holdFrom, libraryFolder, listLibrary, missingFrom, patchFrom } from './library-tools.js';
 import { draftCommand, motionCommand } from './draft-cli.js';
 import { addProject, applyFetch, fabWorker, fetchChoices, findProject, parseMaxTextureSize, planFetch, planPackDownload, projectFile, projects, removeProject, setInProject } from './fetch.js';
 import { chosenLlms, visionsOf } from './labelers.js';
@@ -85,7 +85,7 @@ const help = `Usage:
   supplydrop fetch --status [--server port]
   supplydrop config
   supplydrop library [list | diff | accept <id> ... | build [--check | --unreal] | missing] [--project (name | path/Game.uproject)]
-  supplydrop library create <name> [--group word] [--description text] [--does "used: heal amount=40"] ... [--pack id --path asset [--picture]]
+  supplydrop library create <name> [--group word] [--description text] [--does "used: heal amount=40"] ... [--holds "salve=2"] ... [--pack id --path asset [--picture]]
   supplydrop library set <id> <field>=<value> ... [--project (name | path/Game.uproject)]
   supplydrop library abilities | ability <name> --means text [--field "Lasts = 4 s"] ...
   supplydrop unreal-exporter
@@ -335,10 +335,10 @@ async function gameProject(name, config) {
 async function libraryCommand(args) {
   const text = { type: 'string' };
   const { values, positionals: [action = 'list', ...rest] } = parseArgs({ args, allowPositionals: true,
-    options: { project: text, check: { type: 'boolean' }, unreal: { type: 'boolean' }, group: text, description: text, does: { ...text, multiple: true },
+    options: { project: text, check: { type: 'boolean' }, unreal: { type: 'boolean' }, group: text, description: text, does: { ...text, multiple: true }, holds: { ...text, multiple: true },
       pack: text, path: text, picture: { type: 'boolean' }, means: text, field: { ...text, multiple: true } } });
   const { project: name, ...given } = values;
-  const takes = { list: [], diff: [], accept: [], build: ['check', 'unreal'], missing: [], create: ['group', 'description', 'does', 'pack', 'path', 'picture'], set: [],
+  const takes = { list: [], diff: [], accept: [], build: ['check', 'unreal'], missing: [], create: ['group', 'description', 'does', 'holds', 'pack', 'path', 'picture'], set: [],
     abilities: [], ability: ['means', 'field'] };
   const wanted = { accept: rest.length > 0, set: rest.length > 1, create: rest.length === 1, ability: rest.length === 1 && Boolean(values.means) }[action] ?? !rest.length;
   if (!takes[action] || !wanted || Object.keys(given).some(flag => !takes[action].includes(flag)) || (values.check && values.unreal) || Boolean(values.pack) !== Boolean(values.path) || (values.picture && !values.pack)) {
@@ -360,7 +360,7 @@ async function libraryCommand(args) {
     case 'build': return buildLibrary(game, values);
     case 'accept': return acceptInto(game, rest);
     case 'missing': return { missing: missingFrom(game, name.endsWith('.uproject') ? basename(name, '.uproject') : name) };
-    case 'create': return createThing({ name: rest[0], ...given, does: (values.does ?? []).map(doesFrom), ...(values.pack && { [values.picture ? 'picture' : 'mesh']: { pack: values.pack, path: values.path } }) });
+    case 'create': return createThing({ name: rest[0], ...given, does: (values.does ?? []).map(doesFrom), holds: (values.holds ?? []).map(holdFrom), ...(values.pack && { [values.picture ? 'picture' : 'mesh']: { pack: values.pack, path: values.path } }) });
     case 'set': return changeThing(rest[0], patchFrom(rest.slice(1)), game).after;
     case 'abilities': return { abilities: listLibrary().abilities };
     case 'ability': return createAbility({ name: rest[0], means: values.means, fields: (values.field ?? []).map(fieldFrom) });

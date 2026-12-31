@@ -29,6 +29,7 @@ import {
   type Thing,
   whensOf,
 } from "@/library";
+import { HoldsList } from "@/HoldsList";
 import { PhotoEditor } from "@/PhotoEditor";
 import { type Editing, Shared } from "@/ThingFields";
 import { ThingInGame } from "@/ThingInGame";
@@ -415,6 +416,11 @@ export function ThingForm({
               />
             )}
           </section>
+          <HoldsList
+            editing={editing}
+            things={things.filter((other) => other.id !== thing.id)}
+            game={own ? game : undefined}
+          />
           {game && (!isNew || Object.keys(does).length > 0) && (
             <ThingInGame
               thing={isNew ? { ...thing, id } : thing}

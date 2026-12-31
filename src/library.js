@@ -5,7 +5,9 @@ import { isDeepStrictEqual } from 'node:util';
 
 // The library holds things games share, things/<id>/thing.json, and what things can do, abilities/<id>.json. A thing's
 // "does" says when it does what: { "heal": { "when": "used", "ability": "heal", "values": { "amount": 40 } } }. The
-// entries have names, so a game can change one of them.
+// entries have names, so a game can change one of them. Its "holds" lists the things it gives when it dies, opens or
+// breaks: [{ "thing": "iron-key", "count": 2 }]. In a game's copy a line can also be one of that game's own things,
+// { "item": "item.coin", "count": 5 }, or one roll of its loot tables, { "loot": "loot.common" }.
 //
 // A game keeps the copy of a thing it accepted in library/base/ and what it changes in library/things/. Its own
 // translator, the program named in its supplydrop.json as library.translator, turns the merged things into what that
@@ -13,7 +15,8 @@ import { isDeepStrictEqual } from 'node:util';
 //   can      the abilities the game has, each with the moments it works at: { "heal": ["used"] }
 //   ids      what the game calls each thing: { "salve": "item.salve" }
 //   files    what goes into data/library/, by name
-//   choices  optional, what a text value can be in this game: { "loot.table": ["loot.common"] }
+//   choices  optional, what a text value can be in this game: { "boost.what": ["damage"] }, and
+//            what a line of holds can name, as "holds.item" and "holds.loot"
 // It leaves out what the game can't do yet, and exits with an error message when a thing makes no sense there.
 
 const idPattern = /^[a-z][a-z0-9-]*$/;
@@ -83,14 +86,28 @@ function checkPhoto(photo, { only, fail }) {
   if (!Array.isArray(shift) || shift.length !== 2 || !shift.every(part => Math.abs(part) <= 2)) fail('look.photo.shift must be [right, up], each from -2 to 2');
 }
 
-function checkThing(thing, where) {
+function checkHolds(holds, inGame, { only, fail }) {
+  if (!Array.isArray(holds)) fail('holds must be a list');
+  for (const [at, line] of holds.entries()) {
+    const name = `holds ${at + 1}`;
+    only(name, line, ['thing', 'item', 'loot', 'count']);
+    const [kind, second] = ['thing', 'item', 'loot'].filter(each => line[each] !== undefined);
+    if (!kind || second || !isText(line[kind])) fail(`${name} must name one thing${inGame ? ', item or loot table' : ''}`);
+    if (kind !== 'thing' && !inGame) fail(`${name} names ${line[kind]}, which belongs to one game, so it goes in that game's library/things`);
+    if (kind === 'thing' && !idPattern.test(line.thing)) fail(`${name}: ${line.thing} is no id like iron-key`);
+    if (line.count !== undefined && (kind === 'loot' || !Number.isInteger(line.count) || line.count < 1)) fail(`${name} needs a whole count of 1 or more, and a loot table none`);
+  }
+}
+
+/** inGame is a game's copy, which can also hold that game's own items and loot tables. */
+function checkThing(thing, where, inGame = false) {
   const check = checker(where);
   const { fail, only } = check;
   const asset = (name, value) => {
     only(name, value, ['pack', 'path']);
     if (![value.pack, value.path].every(isText)) fail(`${name} needs a pack and a path`);
   };
-  only('the thing', thing, ['id', 'name', 'group', 'description', 'does', 'look', 'sounds', 'unreal']);
+  only('the thing', thing, ['id', 'name', 'group', 'description', 'does', 'holds', 'look', 'sounds', 'unreal']);
   if (typeof thing.id !== 'string' || !idPattern.test(thing.id)) fail(`${thing.id} is no id like iron-key`);
   if (!isText(thing.name)) fail('it needs a name');
   for (const field of ['group', 'description']) if (thing[field] !== undefined && !isText(thing[field])) fail(`${field} must be text`);
@@ -100,6 +117,7 @@ function checkThing(thing, where) {
     if (!isText(does.when) || !isText(does.ability)) fail(`does.${name} needs a when and an ability`);
     if (does.values !== undefined && !isObject(does.values)) fail(`does.${name}.values must be an object`);
   }
+  if (thing.holds !== undefined) checkHolds(thing.holds, inGame, check);
   if (thing.look) {
     only('look', thing.look, ['mesh', 'picture', 'scale', 'photo']);
     // The picture stands in until there is a model, and one can be made from it.
@@ -204,7 +222,7 @@ export function readGame(game) {
     if (changes.id) throw new Error(`${file}: the id is the file's name`);
     if (!existsSync(basePath(game, from))) throw new Error(`${file} extends ${from}, which this game has not accepted`);
     const base = readJson(basePath(game, from));
-    return { id, extends: from, base, changes, thing: checkThing({ ...merge(base, changes), id }, file) };
+    return { id, extends: from, base, changes, thing: checkThing({ ...merge(base, changes), id }, file, true) };
   }).sort(byId);
 }
 

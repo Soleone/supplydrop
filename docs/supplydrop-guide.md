@@ -606,7 +606,7 @@ Claude runs headless in safe, restricted mode with only the Read tool, in a dire
 
 ## Interactives shared by your games
 
-An interactive is a look, words and what it does, made once under **Interactives** and used by several games. The folder you choose there holds plain files: `things/<id>/thing.json`, and `abilities/<id>.json` for what things can do. An ability says in plain words what happens and which numbers it has. Adding one needs no code in Supplydrop.
+An interactive is a look, words and what it does, made once under **Interactives** and used by several games. The folder you choose there holds plain files: `things/<id>/thing.json`, and `abilities/<id>.json` for what things can do. An ability says in plain words what happens and which numbers it has. Adding one needs no code in Supplydrop. A thing's `holds` lists what it gives when it dies, opens or breaks, such as `[{ "thing": "salve", "count": 2 }]`. In a game's own version a line can also be one of that game's things or one roll of its loot table: `{ "item": "item.coin", "count": 5 }`, `{ "loot": "loot.common" }`.
 
 `supplydrop library create`, `set`, `ability` and `abilities` do the same as the form, and so does the agent in the app. `supplydrop --help` has their exact form.
 
@@ -623,7 +623,7 @@ It is a Node program in the game's repository, written once per ability, not per
 | `can` | The abilities the game has, each with the moments it works at: `{ "heal": ["used"] }`. Everything else is shown as missing |
 | `ids` | What the game calls each thing: `{ "salve": "item.salve" }` |
 | `files` | The JSON files to write to the game's `data/library/`, by name |
-| `choices` | Optional: what a text can be in this game, and which options of a choice it has, such as `{ "loot.table": ["loot.common"], "boost.what": ["damage"] }` |
+| `choices` | Optional: what a text can be in this game, and which options of a choice it has, such as `{ "boost.what": ["damage"] }`. `holds.item` and `holds.loot` list the game's own things and loot tables that a thing can hold there |
 
 It leaves out what the game can't do, and ends with an error message when a thing makes no sense there. [This one](../test/fixtures/translate.mjs) belongs to a game that counts health in hearts.
 
