@@ -70,7 +70,7 @@ def build(d, f, way):
         raise Reject('No legs stand apart on this mesh')
     jaw = give_jaw(a, d) if 'jaw' in d else None
     print('jaw', jaw is not None)
-    if way == 'crawls' and (line := snake.middle(a)) is not None:
+    if way == 'crawls' and not a.many_legs() and (line := snake.middle(a)) is not None:
         return snake.build(a, f, line, jaw)
     mover = Mover(a, way, jaw, d['yaw'] if 'jaw' in d else 0)
     if way == 'flies' and {np.sign(a.at[k, 0]) for k in mover.wings} != {-1, 1}:

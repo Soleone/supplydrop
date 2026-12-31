@@ -83,12 +83,14 @@ def soles(vol):
     """Which patch of the ground each cell stands on, or -1, and -2 for a long one, on which a snake lies or a toad sits."""
     # two hooves of one foot meet just above the ground, two feet only in the body
     up = vol.at[:, 2] - vol.at[:, 2].min()
-    low = np.flatnonzero(up < 0.09 * CELLS)
+    # and the belly of one that is low and long doesn't join its feet
+    high = min(0.09 * CELLS, 0.22 * up.max())
+    low = np.flatnonzero(up < high)
     _, patch = connected_components(vol.even[low][:, low])
     out = np.full(len(vol.at), -1)
     for k in range(patch.max() + 1):
         on = low[patch == k]
-        out[on[up[on] < 0.06 * CELLS]] = k if np.ptp(vol.at[on], 0).max() < 0.42 * CELLS else -2
+        out[on[up[on] < high * 2 / 3]] = k if np.ptp(vol.at[on], 0).max() < 0.42 * CELLS else -2
     return out
 
 def around(vol, path, wide):
@@ -131,10 +133,12 @@ def branches(vol):
         # what lies around it is done: a paw with its toes, a whole wing. Measured through the flesh, so the leg beside it isn't.
         away = np.r_[0, np.cumsum(np.linalg.norm(np.diff(vol.at[path], axis=0), axis=1))] * (start >= 0)
         thin = vol.r < 0.022 * CELLS
+        # but under a low body what stands on the ground by itself is one of many legs
+        apart = (sole >= 0) & (sole != sole[tip]) & (np.ptp(vol.at[:, 2]) < 0.35 * CELLS)
         for share, part in ((0.15, True), (0.4, thin[path]), (0.9, thin[path] & thin[tip])):
             wide = np.maximum(1.35 * vol.r[path] + 2.5, share * away * part)
             done = around(vol, path, wide)
-            left &= ~(done & (thin | (share < 0.9)))
+            left &= ~(done & (thin | (share < 0.9)) & ~apart)
     # beside a belly on the ground only what sticks out on both sides is a leg
     across = vol.at[:, 0].min() + vol.at[:, 0].max()
     tips = np.array([vol.at[path[-1]] for path, _, _ in paths])

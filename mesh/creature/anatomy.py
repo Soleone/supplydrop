@@ -7,6 +7,22 @@ from collections import namedtuple
 # side: 1 left, -1 right, 0 middle
 Part = namedtuple('Part', 'kind joints side')
 
+def pairs(a):
+    """For each leg the one across from it, or None."""
+    foot = [a.at[leg.joints[-1], 1] for leg in a.legs]
+    row = {side: sorted((i for i, leg in enumerate(a.legs) if leg.side == side), key=lambda i: foot[i]) for side in (-1, 1)}
+    out = [None] * len(a.legs)
+    if len(row[-1]) == len(row[1]):
+        for i, j in zip(row[-1], row[1]):
+            out[i], out[j] = j, i
+        return out
+    nearest = lambda i: min(row[-a.legs[i].side], key=lambda j: abs(foot[i] - foot[j]))
+    if row[-1] and row[1]:
+        for i in row[1]:
+            if nearest(nearest(i)) == i:
+                out[i], out[nearest(i)] = nearest(i), i
+    return out
+
 class Anatomy:
 
     def __init__(self, v, joints, parents, w, feet, sockets):
@@ -57,7 +73,7 @@ class Anatomy:
             """How far up a tip's leg goes before it meets the rest of the body, or None if it doesn't stand."""
             path = self.path(i)
             rise = max(self.at[k, 2] for k in path) - self.at[i, 2]
-            return rise if rise > (0.05 if self.side(i) else 0.1) * big else None
+            return rise if rise > (min(0.05 * big, 0.35 * self.tall) if self.side(i) else 0.1 * big) else None
         feet = [i for i in self.feet if stands(i) is not None]
         def leg_of(i):
             """The highest joint that carries this foot and nothing else of note."""
@@ -104,6 +120,10 @@ class Anatomy:
         near = lambda i: abs(self.at[i, 0]) < 0.06 * big
         middle = [i for i in ends if near(i) or near(self.par[i])] or ends
         base = np.mean([self.at[leg.joints[0]] for leg in self.legs], 0) if self.legs else self.at.mean(0)
+        ends_ahead = len(self.legs) <= 6 or any(self.at[i, 1] < base[1] for i in middle)
+        if not ends_ahead:
+            # of one that sets even its feelers on the ground only the two ends of its tail are left, so its body itself ends in the head
+            middle = [min({k for leg in self.legs for k in self.path(leg.joints[0])[:-1]}, key=lambda k: self.at[k, 1])]
         def ahead(i):
             mass = self.under[self.par[i] if self.par[i] >= 0 and not self.kids[i] else i].mean()
             return (base[1] - self.at[i, 1]) + 0.8 * (self.at[i, 2] - base[2]) + 0.4 * big * min(mass, 0.25)
@@ -140,7 +160,7 @@ class Anatomy:
                 skull = up[-2] if np.linalg.norm(self.at[up[-1]] - self.at[up[-2]]) < 0.15 * big else up[-1]
             self.skull = skull
             self.parts.append(Part('head', up[:up.index(skull) + 1] if skull in up else [skull], 0))
-            taken |= set(self.parts[-1].joints) | set(self.below(skull))
+            taken |= set(self.parts[-1].joints) | (set(self.below(skull)) if ends_ahead else set())
         if self.tail is not None:
             tail = self.chain(self.tail, body | taken | {self.root})
             self.parts.append(Part('tail', tail, 0))
@@ -183,6 +203,17 @@ class Anatomy:
         for i, (leg, twin) in enumerate(zip(list(self.legs), twins)):
             both = 0 if twin is None or not leg.side else min(len(thighs[i]), len(thighs[twin]))
             self.legs[i] = leg._replace(joints=thighs[i][:both][::-1] + leg.joints)
+
+    def many_legs(self):
+        """Whether it walks on a row of legs on each side, as a centipede does. The frills of a snail also come in pairs, but its belly
+        lies on the ground between them."""
+        if sum(j is not None for j in pairs(self)) < 8:
+            return False
+        hips = np.array([self.at[leg.joints[0]] for leg in self.legs])
+        on = np.isin(self.w.argmax(1), [k for leg in self.legs for k in self.below(leg.joints[0])], invert=True)
+        places = np.linspace(hips[:, 1].min(), hips[:, 1].max(), 9)[1:-1]
+        under = [self.v[on & (abs(self.v[:, 1] - y) < 0.02 * self.size.max()), 2].min(initial=self.tall) for y in places]
+        return np.median(under) > 0.15 * self.tall
 
     def release_legs(self):
         """What doesn't walk has fins where another has legs."""

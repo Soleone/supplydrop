@@ -205,3 +205,40 @@ for leg in hmover.legs:
     ids = leg['joints'][:leg['k'] + 1]
     hound.w[:, ids] = .6 * hound.w[:, ids] + .4 * hound.w[:, ids].mean(1, keepdims=True)
 assert boneless(hmover)['stiff'] < 15
+
+# Many legs in a row are all found, also when the body lies in a curve or a foot is lost, and feelers and spikes are none of them. A
+# wave of steps runs from the head on: each leg steps a little after the one ahead of it and half a step after the one across.
+for bow, lost in ((0, ()), (.12, ()), (0, (7,))):
+    x = lambda y: bow * np.sin(2.5 * y)
+    back = [(x(y), y, .17) for y in np.linspace(-1, 1, 9)]
+    feet = [(s, y) for y in np.linspace(-.85, .85, 10) for s in (-1, 1)]
+    many = rigged(*creature(*((a, b, .06) for a, b in zip(back, back[1:])), ((x(-1), -1, .18), (x(-1), -1.12, .18), .09),
+        *(((x(-1) + s * .05, -1.15, .2), (x(-1) + s * .15, -1.4, .3), .02) for s in (-1, 1)), ((x(1), 1, .17), (x(1), 1.3, .22), .03),
+        *(((x(y), y, .2), (x(y), y, .3), .02) for y in (-.3, .3)),
+        *(tube_ for i, (s, y) in enumerate(feet) if i not in lost for tube_ in (((x(y), y, .17), (x(y) + s * .2, y, .2), .025), ((x(y) + s * .2, y, .2), (x(y) + s * .3, y, .03), .025)))))
+    assert len(many.legs) == 20 - len(lost) and many.many_legs(), (bow, lost, str(many))
+    crawler = Mover(many, 'crawls')
+    mclips = crawler.deliver()
+    assert set(mclips) == {'Idle', 'Crawl', 'Dash', 'Attack', 'Threat', 'Hit', 'Death'}
+    for name, least in (('Crawl', .5), ('Dash', .4)):
+        _, P, speed, miss, loops = mclips[name]
+        n = len(P) - 1
+        high = np.array([P[:-1][:, leg['foot'], 2].min(1) for leg in crawler.legs])
+        assert loops and speed > 0 and miss < .01 and (high < .005).mean(0).min() >= least, (name, miss, (high < .005).mean(0).min())
+        assert high.max(1).min() > .05 * min(leg['long'] for leg in crawler.legs), high.max(1)
+        # when in the cycle each foot is up
+        when = np.angle(high @ np.exp(2j * np.pi * np.arange(n) / n)) / 2 / np.pi
+        for side in (-1, 1):
+            row = [t for _, t in sorted((leg['goal'][1], t) for leg, t in zip(crawler.legs, when) if leg['side'] == side)]
+            if len(row) == 10:
+                lag = (np.diff(row) + .5) % 1 - .5
+                assert abs(lag - .12).max() < 1 / n + .01, lag.round(2)
+        for i, j in enumerate(crawler.across):
+            if j is not None:
+                assert abs((when[i] - when[j]) % 1 - .5) < 1 / n + .01, (i, j, when[i], when[j])
+    # it rears with its front half and stands on the rest
+    P = mclips['Threat'][1]
+    front, rear = many.v[:, 1] < -.9, many.v[:, 1] > .3
+    assert P[36][front, 2].mean() > many.v[front, 2].mean() + .15 and abs(P[36][rear, 2].mean() - many.v[rear, 2].mean()) < .05
+    P = mclips['Death'][1]
+    assert P[..., 2].min() > -.01 and abs(P[-1, :, 2].min()) < .005

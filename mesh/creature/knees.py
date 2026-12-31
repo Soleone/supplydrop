@@ -1,6 +1,7 @@
 """The bones of a leg: a thigh, a shin, below a hock one more, and a foot. A skeleton found in a mesh has joints wherever its line fits
 best, and a leg that bends at each of them looks like a hose. Both legs of a pair bend at the same places."""
 import numpy as np
+from anatomy import pairs
 from weights import step
 # points along a leg at which it may bend
 PLACES = 24
@@ -12,22 +13,6 @@ def on(line, s):
     """The point this far along a line."""
     at = lengths(line)
     return np.stack([np.interp(s, at, x) for x in line.T], -1)
-
-def pairs(a):
-    """For each leg the one across from it, or None."""
-    foot = [a.at[leg.joints[-1], 1] for leg in a.legs]
-    row = {side: sorted((i for i, leg in enumerate(a.legs) if leg.side == side), key=lambda i: foot[i]) for side in (-1, 1)}
-    out = [None] * len(a.legs)
-    if len(row[-1]) == len(row[1]):
-        for i, j in zip(row[-1], row[1]):
-            out[i], out[j] = j, i
-        return out
-    nearest = lambda i: min(row[-a.legs[i].side], key=lambda j: abs(foot[i] - foot[j]))
-    if row[-1] and row[1]:
-        for i in row[1]:
-            if nearest(nearest(i)) == i:
-                out[i], out[nearest(i)] = nearest(i), i
-    return out
 
 def ankle_height(a, leg):
     """How far above its toes the foot begins: where the line first comes near the ground, a heel leaves it or it goes on nearly flat."""

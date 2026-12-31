@@ -29,7 +29,7 @@ import skeleton
 
 BODIES = Path.home() / '.cache/work/supplydrop/creatures/anything'
 WAYS = dict.fromkeys(('centipede', 'slug', 'snail', 'cobra'), 'crawls') | dict.fromkeys(('shark', 'ray', 'turtle'), 'swims') | dict.fromkeys(('bat', 'dragon', 'moth', 'butterfly', 'eye', 'owlbear', 'skull'), 'flies')
-MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b', 'M4c')
+MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b', 'M4c', 'M5')
 AIR = ('Fly', 'Dash', 'Hover', 'TakeOff', 'Land')
 # Clips that stretch more skin than before for a good reason, looked at frame by frame, with how much they may, in percent.
 FALLS = 'its body now folds its legs and lies on the ground; before, it sank through it or stayed in the air'
@@ -41,6 +41,7 @@ REVIEWED = {
     'mino Death': (0.3, FALLS), 'anky Death': (0.15, FALLS), 'raptor Death': (0.15, FALLS), 'snail Death': (1.8, FALLS), 'wolf Death': (0.45, SWINGS), 'wolf Hit': (0.4, SWINGS),
     'kangaroo Run': (0.55, CREASES), 'sixleg Run': (0.4, CREASES), 'rhino Attack': (0.26, CREASES), 'tortoise Walk': (1.85, CREASES), 'tortoise Threat': (0.36, CREASES), 'tortoise Hit': (1.0, CREASES),
     'hut Walk': (0.18, HINGES), 'hut Run': (0.3, HINGES), 'kangaroo Walk': (0.17, HINGES), 'mimic Walk': (0.68, HINGES), 'wolf Run': (0.21, HINGES),
+    'centipede Death': (0.28, FALLS),
     'shark Dash': (0.97, 'a hundredth of a percent more than before')}
 # what the specialized builds call the same move
 OLD_NAMES = {'Attack': 'Bite', 'Crawl': 'Slither'}
@@ -318,6 +319,8 @@ def check(now, base, through):
                 say(name, 'does not hold its head and strike as a snake:', head)
         if due('M4c') and (leg := a.get('bones')) and (leg['stiff'] < 15 or leg['uneven'] > 15 or leg['bones'] > 3):
             say(name, 'has legs like hoses:', leg)
+        if due('M5') and Path(name).name in ('snail', 'slug') and a.get('legs'):
+            say(name, 'walks on its frills')
         old = BODIES / name / 'old/clips.json'
         old = json.loads(old.read_text()) if old.exists() else {}
         for clip, x in a['clips'].items():
