@@ -18,11 +18,14 @@ class Anatomy:
         self.root = self.par.index(-1)
         self.size = np.ptp(v, 0)
         self.tall = self.size[2]
-        main = w.argmax(1)
-        # the skin that each joint and all behind it carry
-        self.under = [np.isin(main, self.below(i)) for i in range(n)]
         self.parts = []
+        self.measure()
         self.sort()
+
+    def measure(self):
+        """Finds the skin that each joint and all behind it carry."""
+        main = self.w.argmax(1)
+        self.under = [np.isin(main, self.below(i)) for i in range(len(self.par))]
 
     def below(self, i):
         return [i] + [k for kid in self.kids[i] for k in self.below(kid)]

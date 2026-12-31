@@ -29,16 +29,18 @@ import skeleton
 
 BODIES = Path.home() / '.cache/work/supplydrop/creatures/anything'
 WAYS = dict.fromkeys(('centipede', 'slug', 'snail', 'cobra'), 'crawls') | dict.fromkeys(('shark', 'ray', 'turtle'), 'swims') | dict.fromkeys(('bat', 'dragon', 'moth', 'butterfly', 'eye', 'owlbear', 'skull'), 'flies')
-MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b')
+MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b', 'M4c')
 AIR = ('Fly', 'Dash', 'Hover', 'TakeOff', 'Land')
 # Clips that stretch more skin than before for a good reason, looked at frame by frame, with how much they may, in percent.
 FALLS = 'its body now folds its legs and lies on the ground; before, it sank through it or stayed in the air'
 SWINGS = 'its tail is found now and swings'
 CREASES = 'its legs fold in one plane now, which pulls a little more on the skin around the hips'
+HINGES = 'its legs have real bones now and bend at the knee alone, not a little everywhere'
 REVIEWED = {
     'hut Death': (0.8, FALLS), 'mimic Death': (1.0, FALLS), 'mushroom Death': (2.6, FALLS), 'rhino Death': (0.6, FALLS), 'sixleg Death': (0.45, FALLS), 'tortoise Death': (1.9, FALLS),
     'mino Death': (0.3, FALLS), 'anky Death': (0.15, FALLS), 'raptor Death': (0.15, FALLS), 'snail Death': (1.8, FALLS), 'wolf Death': (0.45, SWINGS), 'wolf Hit': (0.4, SWINGS),
-    'kangaroo Run': (0.55, CREASES), 'mimic Walk': (0.5, CREASES), 'sixleg Run': (0.4, CREASES), 'rhino Attack': (0.26, CREASES), 'tortoise Walk': (1.85, CREASES), 'tortoise Threat': (0.36, CREASES), 'tortoise Hit': (1.0, CREASES),
+    'kangaroo Run': (0.55, CREASES), 'sixleg Run': (0.4, CREASES), 'rhino Attack': (0.26, CREASES), 'tortoise Walk': (1.85, CREASES), 'tortoise Threat': (0.36, CREASES), 'tortoise Hit': (1.0, CREASES),
+    'hut Walk': (0.18, HINGES), 'hut Run': (0.3, HINGES), 'kangaroo Walk': (0.17, HINGES), 'mimic Walk': (0.68, HINGES), 'wolf Run': (0.21, HINGES),
     'shark Dash': (0.97, 'a hundredth of a percent more than before')}
 # what the specialized builds call the same move
 OLD_NAMES = {'Attack': 'Bite', 'Crawl': 'Slither'}
@@ -179,6 +181,25 @@ def twitch(rig, A):
     return round(float(np.sqrt(np.maximum(-(way[1:] * way[:-1]).sum(-1), 0)).max()), 1)
 
 
+def boneless(mover):
+    """The least stiff bone between a knee and an ankle: how much of the skin around its middle moves with it alone, in percent, and the
+    most by which the bones of a pair differ in their share of the leg."""
+    a, stiff, shares = mover.a, [], []
+    for leg in mover.legs:
+        ids = leg['joints'][:leg['k'] + 1]
+        x = a.at[ids]
+        shares.append(leg['bend'].line)
+        for i, (p, q) in enumerate(zip(x, x[1:])):
+            t = (a.v - p) @ (q - p) / ((q - p) @ (q - p))
+            on = (a.w[:, ids].sum(1) > 0.9) & (a.w.argmax(1) == ids[i]) & (abs(t - 0.5) < 0.15)
+            # a thigh is held by the body too
+            if i and on.sum() > 10:
+                stiff.append(float((a.w[on, ids[i]] > 0.9).mean()))
+    size = lambda line: (lambda x: x / x.sum())(np.linalg.norm(np.diff(line, axis=0), axis=1))
+    uneven = [1.0 if len(shares[i]) != len(shares[j]) else float(abs(size(shares[i]) - size(shares[j])).max()) for i, j in enumerate(mover.across) if j is not None]
+    return dict(stiff=round(100 * min(stiff, default=1), 1), uneven=round(100 * max(uneven, default=0), 1), bones=max((leg['k'] for leg in mover.legs), default=0))
+
+
 def reared(rig, clips):
     """How a snake holds its head, in percent of its length: how high it lies above its body at rest, how far it draws it back to strike,
     how far it then goes in six frames, and how far its hind part slips meanwhile."""
@@ -253,6 +274,8 @@ def one(job):
         out['snake'] = reared(rig, clips)
     if way == 'walks' and len(m.legs) == 2:
         out['weight'] = carried(m, made['clips'])
+    if m and m.legs:
+        out['bones'] = boneless(m)
     if 'Hover' in clips:
         out['flight'] = flown(m, made['clips'])
     if folder:
@@ -293,6 +316,8 @@ def check(now, base, through):
             head = a.get('snake', dict(up=0, back=0, far=0, slip=0))
             if head['up'] < 4 or head['back'] < 4 or head['far'] < 12 or head['slip'] > 3:
                 say(name, 'does not hold its head and strike as a snake:', head)
+        if due('M4c') and (leg := a.get('bones')) and (leg['stiff'] < 15 or leg['uneven'] > 15 or leg['bones'] > 3):
+            say(name, 'has legs like hoses:', leg)
         old = BODIES / name / 'old/clips.json'
         old = json.loads(old.read_text()) if old.exists() else {}
         for clip, x in a['clips'].items():

@@ -35,7 +35,8 @@ class Leg:
     """Folds and stretches a chain of joints in the plane in which it bends at rest, so that its knee keeps its side. All its bends grow
     and shrink together, which keeps the zigzag of a hock."""
 
-    def __init__(self, line):
+    def __init__(self, line, like=None):
+        """like: the leg across from it, which shows better how both bend."""
         self.line, self.bones = line, np.diff(line, axis=0)
         size = np.linalg.norm(self.bones, axis=1)
         chord = line[-1] - line[0]
@@ -47,10 +48,15 @@ class Leg:
         weak = size.sum() < 1.03 * np.linalg.norm(chord)
         if weak:
             bow = np.array([0, 1.0, 0]) if abs(way[2]) > 0.8 else np.array([0, 0, 1.0])
-        self.axis = frame(way, np.cross(way, bow))[:, 1]
+        self.bow = np.linalg.norm(bow) / np.linalg.norm(chord) if not weak else 0
+        self.axis = frame(way, np.cross(way, bow) if like is None else like.axis * [1, -1, -1])[:, 1]
         side = np.cross(self.axis, way)
         slope = np.unwrap(np.arctan2(self.bones @ side, self.bones @ way))
         self.bends = np.diff(slope)
+        if like is not None:
+            self.fold = like.fold
+            self.measure()
+            return
         most = abs(self.bends).max(initial=0)
         # how much each joint takes part in folding: as it is bent already, or the one in the middle
         if weak or most < np.radians(8):
@@ -62,8 +68,8 @@ class Leg:
         else:
             self.fold = self.bends / most
         self.measure()
-        if len(self.fold) > 1 and self.spans[-1] > 0.4 * self.long:
-            # folding at its hock alone would keep it long, so the knee before it folds the other way
+        if len(self.fold) > 1 and (self.spans[-1] > 0.4 * self.long or abs(self.fold).min() < 0.2):
+            # folding at its hock alone would keep it long and its thigh stiff, so the knee before it folds the other way
             most = abs(self.fold).argmax()
             other = -np.sign(self.fold[most]) * self.fold
             other[most] = -np.inf

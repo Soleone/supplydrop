@@ -173,7 +173,7 @@ assert not kite.legs and set(kclips) == {'Idle', 'Fly', 'Dash', 'Attack', 'Threa
 assert all(P[..., 2].min() > .1 for name, (_, P, *_) in kclips.items() if name != 'Death') and abs(kclips['Death'][1][-1, :, 2].min()) < .005
 
 # The report on the kept creatures sees a loop that doesn't close, a pose in the ground and a stretched edge.
-from mesh_creature_corpus import check, measure
+from mesh_creature_corpus import boneless, check, measure
 v, f = creature(body, head, tail, *legs([(x, y) for x in (-.25, .25) for y in (-.4, .4)]))
 beast = rigged(v, f)
 mover = Mover(beast, 'walks')
@@ -192,3 +192,16 @@ open_[-1] += [0, 0, .001]
 sunk[5] -= [0, 0, .05]
 pulled[5, ::20] += [0, 0, .06]
 assert 'does not close' in broken(open_) and 'into the ground' in broken(sunk) and 'stretches' in broken(pulled)
+
+# Legs that bend as a dog's do have a thigh, a shin and a hock, alike on both sides though one stands a step ahead, and no bone between
+# knee and ankle bends in its middle. One whose skin is smeared over its joints is told apart.
+hock = lambda x, y: [((x * .6, y, .62), (x, y - .1, .42), .06), ((x, y - .1, .42), (x, y + .1, .2), .045), ((x, y + .1, .2), (x, y, .05), .04), ((x, y, .04), (x, y - .1, .04), .04)]
+hound = rigged(*creature(((0, -.45, .66), (0, .4, .66), .13), ((0, -.4, .7), (0, -.75, .9), .09), *hock(-.2, .32), *hock(.2, .4), *legs([(-.2, -.35), (.2, -.35)], .6)))
+hmover = Mover(hound, 'walks')
+assert sorted(leg['k'] for leg in hmover.legs) == [2, 2, 3, 3], [leg['k'] for leg in hmover.legs]
+found = boneless(hmover)
+assert found['stiff'] > 60 and found['uneven'] < 5, found
+for leg in hmover.legs:
+    ids = leg['joints'][:leg['k'] + 1]
+    hound.w[:, ids] = .6 * hound.w[:, ids] + .4 * hound.w[:, ids].mean(1, keepdims=True)
+assert boneless(hmover)['stiff'] < 15

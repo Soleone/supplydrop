@@ -2,11 +2,14 @@
 of its own legs, so no clip knows which animal it is on. What hangs loose swings by its own weight.
 Units: degrees, and leg lengths for distances. The creature faces -Y, so its left is +X."""
 import numpy as np
-from controls import Leg, between, to_ground, turn, unit
+from controls import Leg, between, spin, to_ground, turn, unit
+from knees import give_knees
 from weights import step
 FPS = 24
 # frames of Hover before Land begins, so that what hangs loose already swings
 RUN_UP = {'Land': 48}
+# how far the front thighs of one on four legs turn in the air from where they stand, in degrees
+HIP = 50
 
 def mix_pose(a, b, s):
     return {k: mix(a[k], b[k], s) for k in a}
@@ -26,6 +29,7 @@ class Mover:
         if self.way == 'crawls':
             # its sole lies on the ground and is part of the body
             a.parts = [p for p in a.parts if p.kind not in ('limb', 'bit') or a.at[p.joints[-1], 2] > 0.2 * a.tall]
+        knees = give_knees(a)
         self.a, self.J, self.n = a, a.at, len(a.at)
         self.order = [i for i in a.below(a.root)]
         kinds = {kind: [p for p in a.parts if p.kind == kind] for kind in ('head', 'tail', 'limb', 'bit')}
@@ -37,15 +41,9 @@ class Mover:
         self.spine = [k for k in path[1:] if k not in self.neck]
         self.wings, self.raised = self.spread() if self.way == 'flies' else ({}, 0)
         self.limbs, self.bits = ([p for p in parts if not self.wings.keys() & p.joints] for parts in (self.limbs, self.bits))
-        self.legs, self.cruise = [], 0
-        for leg in a.legs:
+        self.legs, self.cruise, self.across = [], 0, [j for _, j in knees]
+        for leg, (k, _) in zip(a.legs, knees):
             line = self.J[leg.joints]
-            # the first joint near the ground is the ankle; what follows is the foot, which lies flat
-            knee = self.J[a.sockets.get(leg.joints[-1], leg.joints[0]), 2]
-            k = next((i for i in range(2, len(line)) if line[i, 2] < 0.25 * knee), len(line) - 1)
-            # or the one where a heel leaves it
-            low = [i for i, j in enumerate(leg.joints[:k]) if i and any(kid != leg.joints[i + 1] for kid in a.kids[j]) and line[i, 2] < 0.4 * knee]
-            k = min(low, default=k)
             # skin at the height of the foot doesn't bend with the shin, or it would sink into the ground
             shin = [j for j in a.below(leg.joints[0]) if j not in a.below(leg.joints[k])]
             sole = step(1.5 - a.v[:, 2] / max(line[k, 2], 0.02 * a.size.max()))
@@ -56,10 +54,15 @@ class Mover:
                 foot = np.argsort(np.linalg.norm(a.v - line[k], axis=1))[:20]
             bend = Leg(line[:k + 1])
             self.legs.append(dict(joints=leg.joints, k=k, foot=foot, bend=bend, side=leg.side, goal=line[k], long=bend.long))
-        # legs in front fold tighter in the air than those that trail behind
+        # the one of a pair that is bent more shows how both bend
+        for l, (_, j) in zip(self.legs, knees):
+            if j is not None and self.legs[j]['bend'].bow > l['bend'].bow:
+                l['bend'] = Leg(l['bend'].line, self.legs[j]['bend'])
+                l['long'] = l['bend'].long
+        # legs in front fold tighter in the air than those that trail behind, and one with a hock would curl up if it weren't stretched
         middle = np.mean([l['goal'][1] for l in self.legs]) if self.legs else 0
         for l in self.legs:
-            l['tuck'] = 0.7 if len(self.legs) > 2 and l['goal'][1] < middle else 1
+            l['tuck'] = 0.7 if len(self.legs) > 2 and l['goal'][1] < middle else 1.15 if l['k'] > 2 else 1
             # of six legs or more, those that reach to the front stay there, half folded
             l['hang'] = np.array([1.0, 1])
             if len(self.legs) >= 6 and self.J[l['joints'][0], 1] - l['goal'][1] > 0.3 * l['long']:
@@ -284,6 +287,8 @@ class Mover:
         hung = (1 - share) * hung + share * leg['tuck'] * np.array([0.6 * hung[0], back * leg['hang'][0] * leg['long'], -down * leg['hang'][1] * min(leg['long'], np.linalg.norm(hung[1:]))])
         goal = (1 - free) * self.ground(leg, off, tip) + free * (line[0] + stiff[:3, :3] @ hung)
         x, turns = leg['bend'].solve(line[0], goal, stiff[:3, :3])
+        # or it would swing right through the belly
+        x, turns = self.within(x, turns, stiff[:3, :3], 180 - free * (180 - HIP) * (len(self.legs) == 4 and leg['tuck'] < 1))
         if free < 0.5:
             self.miss = max(self.miss, np.linalg.norm(x[-1] - goal))
         for j, R, at_ in zip(ids, turns, x):
@@ -296,6 +301,16 @@ class Mover:
             for kid in self.a.kids[j]:
                 if kid not in ids[:k + 1]:
                     self.follow(A, kid)
+
+    def within(self, x, turns, held, most):
+        """A leg whose thigh turns no further than this many degrees from where it stood."""
+        R = held.T @ turns[0]
+        axis = np.array([R[2, 1] - R[1, 2], R[0, 2] - R[2, 0], R[1, 0] - R[0, 1]])
+        angle = np.degrees(np.arccos(np.clip((np.trace(R) - 1) / 2, -1, 1)))
+        if angle <= most:
+            return x, turns
+        back = held @ spin(unit(axis), np.radians(most - angle)) @ held.T
+        return x[0] + (x - x[0]) @ back.T, back @ turns
 
     def set(self, A, j, R, place):
         A[j, :3, :3], A[j, :3, 3] = R, place - R @ self.J[j]
