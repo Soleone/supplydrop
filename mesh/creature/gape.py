@@ -109,11 +109,18 @@ def bite(solid, at):
     # a throat goes on behind the jaw
     on = y <= y.min() + 2 * (np.ptp(at[:, 0]) + 1)
     y, z = y[on], z[on]
-    long = np.ptp(y)
-    tall = z[:, 1] - z[:, 0] + 1
+    def narrows(y, z):
+        long, tall = np.ptp(y), z[:, 1] - z[:, 0] + 1
+        return long >= 6 and tall[y > y.max() - 0.12 * long].mean() <= 0.75 * tall[y < y.min() + 0.6 * long].mean()
     # it gets narrower to the back, unlike a doorway
-    if long < 6 or tall[y > y.max() - 0.12 * long].mean() > 0.75 * tall[y < y.min() + 0.6 * long].mean():
-        return None
+    if not narrows(y, z):
+        # or has a waist, behind which its throat widens again
+        tall = z[:, 1] - z[:, 0] + 1
+        waist = len(tall) - 1 - tall[::-1].argmin()
+        y, z = y[waist:], z[waist:]
+        if tall[waist] > 0.65 * min(tall[:waist + 1].max(), tall[waist:].max()) or not narrows(y, z):
+            return None
+    long, tall = np.ptp(y), z[:, 1] - z[:, 0] + 1
     hinge = np.array([x, y.max(), z[y > y.max() - 0.12 * long].mean()])
     # a tongue may fill the middle further back than the corners of the mouth
     back = at[(at[:, 1] > hinge[1]) & (abs(at[:, 2] - hinge[2]) < 0.5 * tall.max())]
