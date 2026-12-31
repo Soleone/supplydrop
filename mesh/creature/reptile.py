@@ -154,14 +154,10 @@ GAITS = {'Walk': dict(frames=26, reach=.105, duty=.64, lift=.045, bend=17, wag=2
 
 class Rig:
 
-    def __init__(self, folder, kind):
-        d = np.load(folder / 'spine.npz')
+    def __init__(self, d, mesh, kind):
+        """d: where its middle is along y, how wide it is there, and its neck. mesh: its skin, with how much of it the jaw carries."""
         if kind == 'naga':
-            # it has no head of its own
-            mesh = dict(np.load(folder / 'shape.npz'), hinge=d['head'], jaw=0)
             self.raised = float(d['raised'])
-        else:
-            mesh = np.load(folder / 'mouth.npz')
         self.v, self.f = (mesh['v'].astype(float), mesh['f'])
         self.kind = kind
         neck, end = (d['head'][1], d['y'][-1])
@@ -540,15 +536,33 @@ def deliver(folder, rig, clips, loops):
         (folder / 'reject.txt').write_text('This mesh has a leg too many')
     (folder / 'clips.json').write_text(json.dumps(report))
 
+def breaths(n=72):
+    return 2 * np.pi * np.arange(n + 1) / n
+
+def snake_clips(rig, proud=None, raised=(0.03, 0.05)):
+    """proud: how steeply its front stands up at rest, instead of nearly lying down. raised: how high its head is as it goes and as it darts."""
+    clips, still = {}, 14.0
+    idle = dict(wave=1.0, front=0.0, coil=0.0, rise=still, head=(0.0, 0.0), lean=0.0, roll=0.0, turn=0.0, jaw=0.0)
+    rest = [dict(idle, rise=still + 2.5 * (1 - np.cos(b)), lean=7 * np.sin(b), head=(0, 5 * np.sin(b))) for b in breaths()]
+    up = lambda c: c if proud is None else dict(c, rise=np.interp(c['rise'], [0, 10, still, 70], [0, 12, proud, 72]))
+    clips['Idle'] = (*zip(*(snake_pose(rig, up(c)) for c in rest)), 0, 0)
+    clips['Slither'] = slither(rig, 30, 46, raised[0])
+    clips['Dash'] = slither(rig, 14, 38, raised[1])
+    for name, c in SNAKE.items():
+        clips[name] = (*zip(*(snake_pose(rig, up(k)) for k in keyed(c, idle, c['end'] + 1))), 0, 0)
+    return clips
+
 def main(folder, kind):
+    d = np.load(folder / 'spine.npz')
+    # a naga has no head of its own
+    mesh = dict(np.load(folder / 'shape.npz'), hinge=d['head'], jaw=0) if kind == 'naga' else np.load(folder / 'mouth.npz')
     try:
-        rig = Rig(folder, kind)
+        rig = Rig(d, mesh, kind)
     except ValueError as reason:
         (folder / 'reject.txt').write_text(str(reason))
         return
     clips = {}
-    n = 72
-    breath = 2 * np.pi * np.arange(n + 1) / n
+    breath = breaths()
     if kind == 'naga':
         idle = dict(wave=1.0, rise=84.0, lean=0.0, turn=0.0)
         rest = [dict(idle, rise=84 + 1.5 * np.sin(2 * b), lean=2.5 * np.sin(b)) for b in breath]
@@ -558,13 +572,7 @@ def main(folder, kind):
         for name, c in NAGA.items():
             clips[name] = (*zip(*(naga_pose(rig, k) for k in keyed(c, idle, c['end'] + 1))), 0, 0)
     elif kind == 'snake':
-        idle = dict(wave=1.0, front=0.0, coil=0.0, rise=14.0, head=(0.0, 0.0), lean=0.0, roll=0.0, turn=0.0, jaw=0.0)
-        rest = [dict(idle, rise=14 + 2.5 * (1 - np.cos(b)), lean=7 * np.sin(b), head=(0, 5 * np.sin(b))) for b in breath]
-        clips['Idle'] = (*zip(*(snake_pose(rig, c) for c in rest)), 0, 0)
-        clips['Slither'] = slither(rig, 30, 46, 0.03)
-        clips['Dash'] = slither(rig, 14, 38, 0.05)
-        for name, c in SNAKE.items():
-            clips[name] = (*zip(*(snake_pose(rig, k) for k in keyed(c, idle, c['end'] + 1))), 0, 0)
+        clips = snake_clips(rig)
     else:
         rig.trunk = np.flatnonzero(rig.w[:, 1:rig.jaw + 1].sum(1) > 0.6)
         rig.belly = np.flatnonzero(rig.w[:, 3:7].sum(1) > 0.9)

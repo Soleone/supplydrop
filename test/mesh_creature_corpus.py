@@ -29,7 +29,7 @@ import skeleton
 
 BODIES = Path.home() / '.cache/work/supplydrop/creatures/anything'
 WAYS = dict.fromkeys(('centipede', 'slug', 'snail', 'cobra'), 'crawls') | dict.fromkeys(('shark', 'ray', 'turtle'), 'swims') | dict.fromkeys(('bat', 'dragon', 'moth', 'butterfly', 'eye', 'owlbear', 'skull'), 'flies')
-MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3')
+MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b')
 AIR = ('Fly', 'Dash', 'Hover', 'TakeOff', 'Land')
 # Clips that stretch more skin than before for a good reason, looked at frame by frame, with how much they may, in percent.
 FALLS = 'its body now folds its legs and lies on the ground; before, it sank through it or stayed in the air'
@@ -168,6 +168,30 @@ def flown(mover, clips):
     return {k: round(x, 2) if isinstance(x, float) else x for k, x in (out | dict(drop=float(max(drops, default=0)))).items()}
 
 
+def twitch(rig, A):
+    """How fast a joint of a leg turns one way and right back, in degrees per frame."""
+    R = A[:, [k for k, name in enumerate(rig.names) if name.startswith('Leg_')], :3, :3]
+    if not R.shape[1]:
+        return 0
+    D = R[1:] @ R[:-1].swapaxes(-1, -2)
+    axis = np.stack([D[..., 2, 1] - D[..., 1, 2], D[..., 0, 2] - D[..., 2, 0], D[..., 1, 0] - D[..., 0, 1]], -1)
+    way = unit(axis) * np.degrees(np.arccos(np.clip((np.trace(D, axis1=2, axis2=3) - 1) / 2, -1, 1)))[..., None]
+    return round(float(np.sqrt(np.maximum(-(way[1:] * way[:-1]).sum(-1), 0)).max()), 1)
+
+
+def reared(rig, clips):
+    """How a snake holds its head, in percent of its length: how high it lies above its body at rest, how far it draws it back to strike,
+    how far it then goes in six frames, and how far its hind part slips meanwhile."""
+    long, on = np.ptp(rig.v[:, 1]), rig.w.argmax(1)
+    skull = on == rig.names.index('Head')
+    hind = rig.v[:, 1] > np.quantile(rig.v[:, 1], 0.67)
+    idle, bite = clips['Idle'][1], clips['Attack'][1]
+    y = bite[:, skull, 1].mean(1)
+    back = y[:20].argmax()
+    out = dict(up=idle[:, skull, 2].mean() - np.median(idle[..., 2]), back=y[back] - y[0], far=y[back] - y[back:back + 7].min(), slip=np.linalg.norm(bite[:, hind] - bite[:1, hind], axis=2).mean(1).max())
+    return {k: round(100 * float(x / long), 1) for k, x in out.items()}
+
+
 def check_rig(rig):
     n = len(rig.names)
     assert len(set(rig.names)) == n and sum(p < 0 for p in rig.par) == 1, 'names or roots'
@@ -212,15 +236,21 @@ def one(job):
         return name, out | dict(reject=str(reason), clips={})
     finally:
         anybody.Mover = plain
-    m = made['mover']
+    m = made.get('mover')
     check_rig(rig)
-    out |= dict(legs=[l['side'] for l in m.legs], neck=len(m.neck), spine=len(m.spine), tail=len(m.tail), wings=len(m.wings), limbs=[p.side for p in m.limbs], jaw=m.jaw is not None, hip=round(1000 * float(m.h)), clips={})
+    out['clips'] = {}
+    if m:
+        out |= dict(legs=[l['side'] for l in m.legs], neck=len(m.neck), spine=len(m.spine), tail=len(m.tail), wings=len(m.wings), limbs=[p.side for p in m.limbs], jaw=m.jaw is not None, hip=round(1000 * float(m.h)))
     for clip, (A, P, speed, miss) in clips.items():
         loops = clip in looping
         facts = measure(rig, A, P, loops) | dict(loops=loops, speed=round(float(speed), 3), miss=round(miss, 2))
-        if loops and m.legs and isinstance(made['poses'][clip][0][0], dict):
+        if loops and m and m.legs and isinstance(made['poses'][clip][0][0], dict):
             facts['drift'] = drift(m, made['poses'][clip][0], P, speed)
+        if clip == 'Death':
+            facts['twitch'] = twitch(rig, A)
         out['clips'][clip] = facts
+    if not m:
+        out['snake'] = reared(rig, clips)
     if way == 'walks' and len(m.legs) == 2:
         out['weight'] = carried(m, made['clips'])
     if 'Hover' in clips:
@@ -259,6 +289,10 @@ def check(now, base, through):
                 say(name, 'does not stretch out in flight:', fly)
             if low := {clip: a['clips'][clip]['low'] for clip in ('Fly', 'Dash', 'Hover') if a['clips'][clip]['low'] < 200}:
                 say(name, 'flies too low:', low)
+        if due('M4b') and Path(name).name == 'cobra':
+            head = a.get('snake', dict(up=0, back=0, far=0, slip=0))
+            if head['up'] < 4 or head['back'] < 4 or head['far'] < 12 or head['slip'] > 3:
+                say(name, 'does not hold its head and strike as a snake:', head)
         old = BODIES / name / 'old/clips.json'
         old = json.loads(old.read_text()) if old.exists() else {}
         for clip, x in a['clips'].items():
@@ -281,6 +315,8 @@ def check(now, base, through):
             least = -10 if clip == 'Death' and due('M2b') else min(y.get('low', 0), -18) - 2
             if grounded and x['low'] < least:
                 say(at, f"goes {-x['low']} mm into the ground at frame {x['low_at']}, not {-least}")
+            if due('M4b') and x.get('twitch', 0) > 20:
+                say(at, f"twitches with a leg, {x['twitch']} degrees per frame")
             if clip == 'Death' and due('M2b'):
                 if grounded and abs(x['end']) > 5:
                     say(at, f"ends {x['end']} mm above the ground")

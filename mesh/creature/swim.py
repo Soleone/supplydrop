@@ -46,7 +46,7 @@ TURNS = {'SwimLeft': 1, 'SwimRight': -1}
 class Swimmer(Rig):
 
     def __init__(self, folder, kind):
-        super().__init__(folder, kind)
+        super().__init__(np.load(folder / 'spine.npz'), np.load(folder / 'mouth.npz'), kind)
         self.flukes = kind in FLUKES
         d = np.load(folder / 'spine.npz')
         self.fins = {}
