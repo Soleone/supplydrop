@@ -249,11 +249,20 @@ def shares(vol, joints, parents, v):
 
 def facing(v, f):
     """How far a creature has to turn, in radians, to look towards -Y: its two sides mirror each other then. Mesh models mostly put its
-    front there already, so only one that stands across is asked which of its ends is the thick one."""
+    front there already, so only one that stands across is asked which of its ends is the thick one. What lies there long and low, such as
+    a snake, may curve so that no plane mirrors it: it looks along its length, with its thick end ahead."""
     p = points(v, f, 6000)[0]
     p = p - (p.min(0) + p.max(0)) / 2
     tree = cKDTree(p)
     big = np.ptp(p, 0).max()
+    axes = np.linalg.svd(p[:, :2] - p[:, :2].mean(0), full_matrices=False)[2]
+    wide, long = np.sort(np.ptp(p[:, :2] @ axes.T, axis=0))
+    if long > 3 * wide and np.ptp(p[:, 2]) < 0.2 * long:
+        way = axes[0] * (-1 if axes[0, 1] > 0 else 1)
+        # the same amount of skin reaches less far on a blunt end, also on one that is split like a mouth or a tail fin
+        ahead = p[:, :2] @ way
+        way = -way if np.ptp(ahead[ahead < np.quantile(ahead, 0.08)]) < 0.9 * np.ptp(ahead[ahead > np.quantile(ahead, 0.92)]) else way
+        return -np.arctan2(way[0], -way[1])
     def lopsided(a, few=4):
         q, n = p[::few], np.array([np.cos(a), np.sin(a), 0])
         side = q @ n

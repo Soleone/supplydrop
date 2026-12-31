@@ -90,13 +90,16 @@ class Anatomy:
         self.legs = []
         for top, tip in legs.items():
             self.legs.append(Part('leg', self.chain(tip, {self.par[top]}), self.side(tip)))
+        self.add_thighs()
         taken = {k for leg in self.legs for k in self.below(leg.joints[0])}
         free = [i for i in tips if i not in taken]
         # the head is the thick end that is furthest to the front, or on something upright the highest. Of two horns or eye stalks that
         # mirror each other it is where they part.
         twin = {i: next((j for j in free if j != i and np.linalg.norm(self.at[j] * [-1, 1, 1] - self.at[i]) < 0.1 * big), None) for i in free if self.side(i)}
         ends = [i for i in free if twin.get(i) is None] + [[k for k in self.path(i) if j in self.below(k)][-1] for i, j in twin.items() if j is not None]
-        middle = [i for i in ends if self.side(i) == 0 or self.side(self.par[i]) == 0] or ends
+        # a long neck may be bent a little to one side
+        near = lambda i: abs(self.at[i, 0]) < 0.06 * big
+        middle = [i for i in ends if near(i) or near(self.par[i])] or ends
         base = np.mean([self.at[leg.joints[0]] for leg in self.legs], 0) if self.legs else self.at.mean(0)
         def ahead(i):
             mass = self.under[self.par[i] if self.par[i] >= 0 and not self.kids[i] else i].mean()
@@ -121,9 +124,11 @@ class Anatomy:
             # arms and wings hang from the chest, so the neck begins above them; horns grow where the head is nearly over
             line = self.path(self.head)
             on = lambda k, i: np.linalg.norm(self.at[i] - self.at[k])
+            sides = {}
             for k, after in zip(line, line[1:]):
-                off = [i for i in free if i in self.below(k) and i not in self.below(after) and self.side(i) and on(k, i) > 0.2 * big]
-                if {self.side(i) for i in off} == {-1, 1} and on(k, self.head) > 0.14 * big:
+                sides |= {self.side(i): k for i in free if i in self.below(k) and i not in self.below(after) and self.side(i) and on(k, i) > 0.2 * big}
+                # one arm may leave the chest a little before the other
+                if len(sides) == 2 and k in sides.values() and on(sides[-1], sides[1]) < 0.1 * big and on(k, self.head) > 0.14 * big:
                     body |= set(self.path(k))
             # what grows out of the skull are ears, horns or a jaw, so the skull is where they part
             up = [k for k in self.path(self.head) if k not in body]
@@ -156,6 +161,25 @@ class Anatomy:
             tip = self.at[joints[-1]] * [-1, 1, 1]
             pair = off_body and long > 0.12 * big and self.side(joints[-1]) and any(other and np.linalg.norm(self.at[j[-1]] - tip) < 0.15 * big for j, _, other in rest if j is not joints)
             self.parts.append(Part('limb' if pair else 'bit', joints, self.side(joints[-1])))
+
+    def add_thighs(self):
+        """A leg gets thicker than its lower half long before it ends in the hip. What goes on straight up above it, and carries no other
+        leg, is its thigh, except on a squat body that swallows it."""
+        def thigh(leg):
+            out, foot = [], self.at[leg.joints[0], 0]
+            for k in self.path(leg.joints[0])[-2:0:-1]:
+                last = self.at[out[-1] if out else leg.joints[0]]
+                if any(other.joints[-1] in self.below(k) for other in self.legs if other is not leg) or self.at[k, 0] * np.sign(foot) < 0.66 * abs(foot) or self.at[k, 2] - last[2] < 0.6 * np.linalg.norm(self.at[k] - last):
+                    break
+                out.append(k)
+            top, knee = self.at[out[-1] if out else leg.joints[0], 2], self.at[leg.joints[0], 2]
+            return out if top > max(0.33 * self.size.max(), 1.25 * knee) else []
+        thighs = [thigh(leg) for leg in self.legs]
+        # both of a pair or none
+        twins = [min((j for j, other in enumerate(self.legs) if other.side == -leg.side), key=lambda j: abs(self.at[self.legs[j].joints[0], 1] - self.at[leg.joints[0], 1]), default=None) for leg in self.legs]
+        for i, (leg, twin) in enumerate(zip(list(self.legs), twins)):
+            both = 0 if twin is None or not leg.side else min(len(thighs[i]), len(thighs[twin]))
+            self.legs[i] = leg._replace(joints=thighs[i][:both][::-1] + leg.joints)
 
     def release_legs(self):
         """What doesn't walk has fins where another has legs."""
