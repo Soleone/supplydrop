@@ -7,10 +7,11 @@ import {
   type HumanAssembly,
   type ImageAspect,
   type MeshSnapshot,
+  type Weight,
   createDraft,
   nameFromAsset,
 } from "@/api";
-import { BuildField } from "@/BuildField";
+import { BuildField, anyShape } from "@/BuildField";
 import { BuildPreview } from "@/BuildPreview";
 import { HeadsField } from "@/HeadsField";
 import { PartsField } from "@/PartsField";
@@ -42,6 +43,7 @@ import { Segments } from "@/Segments";
 import { SizeField, eitherOf, realSize } from "@/SizeField";
 import { IconButton } from "@/Tip";
 import { TriangleField } from "@/TriangleField";
+import { WeightField } from "@/WeightField";
 
 type PictureUse = "reference" | "as-is";
 
@@ -63,7 +65,7 @@ const wording: Record<
   },
   creature: {
     medium: "Creature",
-    question: "What animal should it be?",
+    question: "What creature should it be?",
     example: "A gaunt grey wolf with a scarred muzzle and matted fur",
     create: "Create creature",
   },
@@ -129,7 +131,8 @@ export function AssetComposer({
       ? "metahuman-garment"
       : "freeform",
   );
-  const [build, setBuild] = useState(Object.keys(state.creatureBuilds)[0]);
+  const [build, setBuild] = useState("walker");
+  const [weight, setWeight] = useState<Weight>("auto");
   const [heads, setHeads] = useState(1);
   const [parts, setParts] = useState<string[]>([]);
   const [size, setSize] = useState<number | null>(null);
@@ -176,6 +179,7 @@ export function AssetComposer({
     ...(kind === "creature" && {
       build,
       ...(manyHeaded && { heads }),
+      ...(anyShape[build] && { weight }),
       ...(partPlaces.length > 0 && { parts: fitting }),
     }),
     ...(kind !== "character" || assembly === "freeform" ? { size } : {}),
@@ -429,6 +433,7 @@ export function AssetComposer({
               }}
             />
             <BuildPreview build={build} />
+            {anyShape[build] && <WeightField value={weight} onChange={setWeight} />}
           </div>
         )}
         {!written && kind === "creature" && partPlaces.length > 0 && (

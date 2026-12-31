@@ -354,6 +354,9 @@ export type DraftTake = {
   assembly?: HumanAssembly;
   /** The animal a creature is built like. */
   build?: string;
+  /** How heavy it was asked to move, unless its size decided, and how heavy it moves. */
+  weight?: Weight;
+  weighs?: Weight;
   /** How many heads it has, when more than one. */
   heads?: number;
   /** What it has from other animals. */
@@ -428,6 +431,8 @@ type DraftSettings = {
   assembly?: HumanAssembly;
   /** The animal a creature is built like, for its legs, tail and teeth. */
   build?: string;
+  /** How heavy a creature of any shape moves. */
+  weight?: Weight;
   /** How many heads a creature gets, copied from the one in its picture. */
   heads?: number;
   /** What it has from other animals. */
@@ -436,6 +441,8 @@ type DraftSettings = {
   llm?: string;
 };
 /** An asset on its way to a pack, with every take of every step. */
+/** Auto goes by its size. */
+export type Weight = "auto" | "light" | "normal" | "heavy";
 /** The mesh a skin was made for. Its master holds all looks of a mesh together. */
 type SkinOf = { master: string; name: string; prompt: string; pack: string };
 export type Draft = {

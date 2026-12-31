@@ -135,6 +135,8 @@ CLOSE_UP = ("Sharpen this blurry picture and add fine detail. Change nothing els
 # hair grows some.
 TIDY = "Remove every loose strand of hair beside the face, at the ears and at the neck, so that the ears and the neck are bare. "
 # Not an animal but how it gets around, for a creature of any shape. Its bones are read from the mesh.
+# From this many meters on it moves as something heavy, and below the first as something light. Wings make a flyer wider than it is big.
+WEIGHS = {"walks": (0.6, 4), "crawls": (0.6, 4), "swims": (0.6, 4), "flies": (1, 6)}
 ANYBODY = {"walker": "walks", "crawler": "crawls", "swimmer": "swims", "flyer": "flies"}
 BUGS = ("spider", "scorpion", "crab", "ant", "beetle", "wasp", "dragonfly", "moth")
 HUMAN_ASSEMBLIES = ("freeform", "metahuman-garment")
@@ -598,7 +600,7 @@ def paint_underside(mesh, look):
     run(*tool, "paint", mesh, folder / "painted-0.png")
 
 
-def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, glassy, opens, pivot, animal, heads, parts):
+def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, glassy, opens, pivot, animal, heads, parts, weight):
     if assembly != "freeform" and kind != "character":
         raise ValueError("MetaHuman assembly only applies to characters")
     if glassy and kind != "prop":
@@ -608,7 +610,7 @@ def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside
     if (kind == "creature") != bool(animal):
         raise ValueError("Creatures need --build, and only they have one")
     settings = dict(KINDS[kind], tris=triangles or KINDS[kind]["tris"], occlusion=True, glow=glow, assembly=assembly,
-                    match=match, glassy=glassy, opens=opens, pivot=pivot, build=animal, heads=heads, parts=parts, size=size)
+                    match=match, glassy=glassy, opens=opens, pivot=pivot, build=animal, heads=heads, parts=parts, size=size, weight=weight)
     check_triangles(kind, settings["tris"])
     measure = real_size(kind, size)
     free_gpu()
@@ -674,7 +676,7 @@ def replay(kind, out, archive, target, route):
                 "occlusion": recipe.get("occlusion"), "glow": recipe.get("glow"),
                 "assembly": recipe.get("assembly", "freeform"), "match": recipe.get("match"), "glassy": recipe.get("glassy"), "opens": recipe.get("opens"),
                 "pivot": recipe.get("pivot", "stands"), "build": recipe.get("build"), "heads": recipe.get("heads", 1),
-                "parts": recipe.get("parts", []), "size": recipe.get("size")}
+                "parts": recipe.get("parts", []), "size": recipe.get("size"), "weight": recipe.get("weight", "auto")}
     cutout = out / "winner.png"
     take = clean(kind, out, "winner", cutout, ("--height", recipe["height"]), settings)
     result = deliver(kind, out, "winner", take, cutout, settings, route)
@@ -715,7 +717,8 @@ def clean(kind, out, take, cutout, measure, settings):
             settings["opens"] = open_lid(folder / f"{take}_{tris}.glb", settings["opens"])
         return {"open_edges": edges, "height": stats["height_m"]}
     if kind == "creature":
-        animate(folder / f"{take}_{tris}.glb", folder, settings["build"], settings["heads"], settings["parts"], settings["size"])
+        animate(folder / f"{take}_{tris}.glb", folder, settings["build"], settings["heads"], settings["parts"], settings["size"],
+                settings["build"] in ANYBODY and weight_of(settings))
         return {"open_edges": edges, "height": stats["height_m"]}
     assembly = settings.get("assembly", "freeform")
     step("Assembling the character" if assembly != "freeform" else "Rigging and checking the character")
@@ -733,6 +736,15 @@ def clean(kind, out, take, cutout, measure, settings):
             "max_stretch_mm": rig["max_stretch_mm"], "stretched_edges": rig["stretched_edges"]}
 
 
+def weight_of(settings):
+    """How heavy a creature of any shape moves, by its size unless it was chosen."""
+    asked, size = settings["weight"], settings["size"]
+    if asked != "auto":
+        return asked
+    light, heavy = WEIGHS[ANYBODY[settings["build"]]]
+    return "light" if size < light else "normal" if size < heavy else "heavy"
+
+
 def open_lid(chest, asked):
     """Cuts a closed chest into a body and a lid, beside it as <chest>-open.*. Returns what was asked with what was found."""
     step("Opening the lid")
@@ -747,7 +759,7 @@ def open_lid(chest, asked):
     return {"seam": facts["seam_share"], "front": facts["front"]}
 
 
-def animate(mesh, folder, build, heads, parts, size):
+def animate(mesh, folder, build, heads, parts, size, weight):
     """Rigs a creature's mesh and gives it its clips, as rigged.* in folder. Its longest side becomes size meters."""
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
@@ -768,7 +780,7 @@ def animate(mesh, folder, build, heads, parts, size):
             step("Finding its bones")
             run(python_of(TRELLIS / "env"), HERE / "creature/skeleton.py", work / "body.npz", work / "bones.npz")
             step("Rigging and animating")
-            blender("creature/anybody.py", "move", work, ANYBODY[build])
+            blender("creature/anybody.py", "move", work, ANYBODY[build], weight)
             check()
         elif build in REPTILES or build == "naga":
             step("Straightening it out")
@@ -900,6 +912,8 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
         result.update(glb=f"{rigged}.glb", fbx=f"{rigged}.fbx", preview=f"{rigged}-preview.png", clips=made["clips"])
         result["delivery"].update(triangles=made["triangles"], build=settings["build"], heads=settings["heads"], parts=settings["parts"],
                                   sizeCm=[round(side * 100, 1) for side in made["size_m"]])
+        if settings["build"] in ANYBODY:
+            result["delivery"]["weight"] = weight_of(settings)
     if kind == "character":
         if not measured["reference_detail"]:
             warnings.append("Reference alignment failed; kept baked color.")
@@ -993,7 +1007,7 @@ def execute(argv):
         finish_mesh(args.kind, args.out, args.stem, args.image, args.cutout, args.size, args.triangles,
                     {"strength": args.glow, "colors": args.glow_colors} if args.glow else None, args.underside,
                     args.assembly, args.match, args.glassy,
-                    {key: value for key in ("seam", "front") if (value := getattr(args, key))} if args.opens else None, args.pivot, args.build, args.heads, args.parts)
+                    {key: value for key in ("seam", "front") if (value := getattr(args, key))} if args.opens else None, args.pivot, args.build, args.heads, args.parts, args.weight)
     elif args.step == "place":
         show_place(args.cutout, args.stem, args.marks, args.picture, args.out)
     elif args.step == "touch":
@@ -1098,6 +1112,7 @@ p.add_argument("--assembly", choices=HUMAN_ASSEMBLIES, default="freeform")
 p.add_argument("--build", choices=(*ANYBODY, *BUILDS, *REPTILES, *SWIMMERS, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")
 p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how many heads a creature gets, copied from its own")
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
+p.add_argument("--weight", choices=("auto", "light", "normal", "heavy"), default="auto", help="how heavy a creature of any shape moves, by its size unless given")
 p = sub.add_parser("place", help="tints the marked places of a mesh in the picture it was built from")
 p.add_argument("cutout", type=Path)
 p.add_argument("stem", type=Path)

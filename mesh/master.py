@@ -18,7 +18,7 @@ def retain(path, high, source, cutout, kind, settings, height, reconstruction):
                   occlusion=settings.get('occlusion', False), glow=settings.get('glow'),
                   match=settings.get('match', False), glassy=settings.get('glassy', False), opens=settings.get('opens'), pivot=settings.get('pivot', 'stands'),
                   **({'assembly': settings['assembly']} if settings.get('assembly') and settings['assembly'] != 'freeform' else {}),
-                  **({'build': settings['build'], 'heads': settings['heads'], 'size': settings['size'],
+                  **({'build': settings['build'], 'heads': settings['heads'], 'size': settings['size'], 'weight': settings['weight'],
                       **({'parts': settings['parts']} if settings.get('parts') else {})} if settings.get('build') else {}),
                   reconstruction={k: v for k, v in reconstruction.items() if k != 'image'}, sha256={})
     path = Path(path)

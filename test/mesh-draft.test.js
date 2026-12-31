@@ -191,7 +191,7 @@ test('generate.hybrid: parts of other animals are drawn, rigged and kept with a 
   await meshes.draft({ action: 'set', id, build: 'horse', parts: hybrid.parts.toReversed() });
 });
 
-test('generate.creature: a creature is drawn over its own pose, rigged by its build, and saved with its clips', async t => {
+test('generate.creature, generate.weight: a creature is drawn over its own pose, rigged by its build, and saved with its clips', async t => {
   const { db, directory, meshes, pack, packs } = fixture(t);
   const creature = { kind: 'creature', prompt: 'a gaunt wolf', size: 1.6, imageModel: 'flux2' };
   await assert.rejects(meshes.draft({ action: 'new', ...creature, build: 'kraken' }), /built like/);
@@ -223,6 +223,17 @@ test('generate.creature: a creature is drawn over its own pose, rigged by its bu
   assert.deepEqual([asset().takes.mesh.length, asset().takes.finish.length, asset().takes.finish[2].heads], [1, 3, 3]);
   await assert.rejects(meshes.draft({ action: 'set', id, heads: 4 }), /how many heads/);
   await assert.rejects(meshes.draft({ action: 'new', ...creature, build: 'spider', heads: 2 }), /how many heads/);
+
+  // How heavy one of any shape moves only redoes the game mesh too. An animal of the list has no weight to choose.
+  const { id: beast } = await meshes.draft({ action: 'new', ...creature, prompt: 'a six-legged beast', build: 'walker', auto: true });
+  await meshes.wait();
+  await meshes.draft({ action: 'set', id: beast, weight: 'heavy' });
+  await meshes.draft({ action: 'run', id: beast, step: 'finish' });
+  await meshes.wait();
+  const { takes } = meshes.drafts().drafts.find(draft => draft.id === beast);
+  assert.deepEqual([takes.mesh.length, takes.finish.map(({ weight }) => weight)], [1, [undefined, 'heavy']]);
+  await assert.rejects(meshes.draft({ action: 'set', id: beast, weight: 'huge' }), /how heavy/);
+  await assert.rejects(meshes.draft({ action: 'new', ...creature, build: 'horse', weight: 'heavy' }), /how heavy/);
 
   // A snake's skeleton and movements are our own, so nobody needs credit.
   const { id: snake } = await meshes.draft({ action: 'new', ...creature, prompt: 'a viper', build: 'snake', auto: true, pack: pack.pack });

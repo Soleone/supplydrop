@@ -1,7 +1,7 @@
-import { Select, SelectGroup, SelectItem, SelectValue } from "@/components/ui/select";
+import { Select, SelectGroup, SelectItem, SelectLabel, SelectValue } from "@/components/ui/select";
 import { AnchoredSelectContent, FixedSelectTrigger } from "@/components/variants/select";
 
-type Item = { value: string; label: string };
+type Item = { value: string; label: string; group?: string };
 
 export function FilterSelect({
   items,
@@ -23,13 +23,16 @@ export function FilterSelect({
         <SelectValue />
       </FixedSelectTrigger>
       <AnchoredSelectContent>
-        <SelectGroup>
-          {items.map((item) => (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          ))}
-        </SelectGroup>
+        {[...Map.groupBy(items, ({ group }) => group)].map(([group, inside]) => (
+          <SelectGroup key={group ?? ""}>
+            {group && <SelectLabel>{group}</SelectLabel>}
+            {inside.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                {item.label}
+              </SelectItem>
+            ))}
+          </SelectGroup>
+        ))}
       </AnchoredSelectContent>
     </Select>
   );

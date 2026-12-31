@@ -67,10 +67,10 @@ def laid_out(a, f, line, fork, jaw):
     rig.held[last - 1:] = [np.concatenate(rig.held[last - 1:])] + [np.array([], int)] * (rig.count - last)
     return rig
 
-def build(a, f, line, fork, jaw):
-    """Its rig and its clips, with those that go on forever."""
+def build(a, f, line, fork, jaw, pace=1):
+    """Its rig and its clips, with those that go on forever. pace: how long its waves take."""
     rig = laid_out(a, f, line, fork, jaw)
-    clips = {CLIPS[name]: clip for name, clip in snake_clips(rig, 42, (0.07, 0.07)).items() if name in CLIPS}
+    clips = {CLIPS[name]: clip for name, clip in snake_clips(rig, 42, (0.07, 0.07), pace).items() if name in CLIPS}
     loops = ['Idle', 'Crawl', 'Dash']
     for name in loops[1:]:
         A, P, speed, slip = clips[name]

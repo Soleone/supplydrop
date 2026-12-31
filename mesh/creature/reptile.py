@@ -539,15 +539,16 @@ def deliver(folder, rig, clips, loops):
 def breaths(n=72):
     return 2 * np.pi * np.arange(n + 1) / n
 
-def snake_clips(rig, proud=None, raised=(0.03, 0.05)):
-    """proud: how steeply its front stands up at rest, instead of nearly lying down. raised: how high its head is as it goes and as it darts."""
+def snake_clips(rig, proud=None, raised=(0.03, 0.05), pace=1):
+    """proud: how steeply its front stands up at rest, instead of nearly lying down. raised: how high its head is as it goes and as it darts.
+    pace: how long its waves take."""
     clips, still = {}, 14.0
     idle = dict(wave=1.0, front=0.0, coil=0.0, rise=still, head=(0.0, 0.0), lean=0.0, roll=0.0, turn=0.0, jaw=0.0)
     rest = [dict(idle, rise=still + 2.5 * (1 - np.cos(b)), lean=7 * np.sin(b), head=(0, 5 * np.sin(b))) for b in breaths()]
     up = lambda c: c if proud is None else dict(c, rise=np.interp(c['rise'], [0, 10, still, 70], [0, 12, proud, 72]))
     clips['Idle'] = (*zip(*(snake_pose(rig, up(c)) for c in rest)), 0, 0)
-    clips['Slither'] = slither(rig, 30, 46, raised[0])
-    clips['Dash'] = slither(rig, 14, 38, raised[1])
+    clips['Slither'] = slither(rig, 30, round(46 * pace), raised[0])
+    clips['Dash'] = slither(rig, 14, round(38 * pace), raised[1])
     for name, c in SNAKE.items():
         clips[name] = (*zip(*(snake_pose(rig, up(k)) for k in keyed(c, idle, c['end'] + 1))), 0, 0)
     return clips

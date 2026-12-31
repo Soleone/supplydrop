@@ -8,6 +8,10 @@ from weights import step
 FPS = 24
 # frames of Hover before Land begins, so that what hangs loose already swings
 RUN_UP = {'Land': 48}
+# The clip that comes after one that ends in another pose than it began.
+LEADS = {'TakeOff': 'Hover', 'Land': 'Idle'}
+# How long a step takes, by how heavy it looks.
+PACE = {'light': 0.82, 'normal': 1, 'heavy': 1.22}
 # how far thighs turn in the air from where they stand, in degrees: the front ones of one on four legs, and those that stand out beside a body on six or more
 HIP, SPLAYED = 50, 25
 # how much later each pair of many legs steps than the one ahead of it, in steps
@@ -24,8 +28,10 @@ def mix(a, b, s):
 
 class Mover:
 
-    def __init__(self, a, way=None, jaw=None, yaw=0):
-        """way: walks, crawls, swims or flies. What stands on legs walks unless told otherwise. jaw: the joint that opens its mouth, if it has one. yaw: how far its head is turned."""
+    def __init__(self, a, way=None, jaw=None, yaw=0, weight='normal'):
+        """way: walks, crawls, swims or flies. What stands on legs walks unless told otherwise. jaw: the joint that opens its mouth, if it has one. yaw: how far its head is turned.
+        weight: light, normal or heavy, how it carries itself."""
+        self.weight, self.light, self.heavy = weight, weight == 'light', weight == 'heavy'
         self.jaw, self.side = jaw, turn(0, yaw)
         self.way = way or ('walks' if a.legs else 'crawls')
         # one on many legs walks on them, also when it is said to crawl
@@ -93,12 +99,13 @@ class Mover:
         self.body = trunk if trunk.sum() > 50 else self.core
         body = a.v[self.core]
         self.belly = body[:, 2].min()
+        # whether it crouches deep before it jumps, for which its belly has to be well off the ground
+        self.deep = self.heavy and self.belly > 0.3 * self.h
         wide, long, tall = np.ptp(body, 0)
         self.alert, self.proud = self.way == 'walks' and len(self.legs) == 2 and len(self.neck) >= 3, self.folds and bool(self.legs) and len(self.neck) >= 2
         self.flat, self.upright = wide > 0.95 * tall, tall > long or (self.way == 'flies' and self.belly < 0.15 * tall)
         # one that flies comes down on its belly, or on its face when it stands taller than it is long
         self.kneels = self.way == 'flies' and tall <= long
-        self.heavy = self.proud and len(self.legs) == 4
 
     def along_back(self):
         """The joints of a long back, wherever its root is, and how far along each is: 0 at the first pair of legs, 1 at the next one."""
@@ -257,8 +264,8 @@ class Mover:
         each leg where its foot goes from its place, how far it tips and whether it lets go; limbs: (raise, swing) of each; jaw: how far it opens; high: from the ground, 0, to where it flies, 1."""
         J, A = self.J, np.tile(np.eye(4), (self.n, 1, 1))
         g = {k: np.eye(3) for k in range(self.n)}
-        # a heavy one carries its head high
-        bear = self.heavy * c['bear']
+        # a heavy one with a long neck carries its head high
+        bear = (self.heavy and self.proud) * c['bear']
         for part, (pitch, yaw) in ((self.spine, c['spine']), (self.neck, np.add(c['neck'], (-44 * bear, 0)))):
             for k in part:
                 g[k] = turn(pitch / len(part), yaw / len(part))
@@ -504,9 +511,9 @@ class Mover:
             c = dict(move=(-0.02 * wave, 0, -low + bob * up), turn=(lean + 1.2 * up, 1.5 * wave, 2.5 * wave), spine=(0, -4 * wave), neck=(-0.7 * lean, 3 * wave), head=(-2 * up, 0, 0))
             if self.many:
                 c = dict(move=(0, 0, -low), sway=6)
-            if self.heavy:
+            sinks = lambda p, ahead: sum(step(q / 0.1) * step((0.36 - q) / 0.26) for l, s in zip(self.legs, start) if (l['tuck'] < 1) == ahead for q in [(p + s) % 1])
+            if self.heavy and len(self.legs) == 4:
                 # each end of its body sinks as a foot takes up the weight there, and leans over the feet that stand
-                sinks = lambda p, ahead: sum(step(q / 0.1) * step((0.36 - q) / 0.26) for l, s in zip(self.legs, start) if (l['tuck'] < 1) == ahead for q in [(p + s) % 1])
                 fore, hind = 0.06 * sinks(p, True), 0.06 * sinks(p, False)
                 over = np.mean([l['side'] * np.cos(2 * np.pi * (p + s - duty / 2)) for l, s in zip(self.legs, start)])
                 c = dict(move=(0.07 * over, 0, -low + bob * up - (fore + hind) / 2), turn=(lean + np.degrees((fore - hind) * self.h / apart), 1.5 * wave, 3 * over), spine=(0, -4 * wave), neck=(8 * sinks(p - 0.07, True), 3 * wave), head=(0, 0, -2 * over))
@@ -516,7 +523,7 @@ class Mover:
                 # foot when it walks and in the air when it runs.
                 over, ahead = np.cos(2 * np.pi * (p - duty / 2 + 0.5)), np.cos(2 * np.pi * p)
                 up = np.cos(4 * np.pi * (p - duty / 2)) * (1 if duty > 0.5 else -1)
-                c = dict(move=(0.06 * over, 0, -low + bob * up), turn=(lean + 1.2 * up, 4 * ahead, 3 * over), spine=(0, -4 * ahead), neck=(-0.7 * lean, 0 if self.spine else -4 * ahead), head=(-2 * up, 0, -2 * over), tail=(0, -5 * ahead))
+                c = dict(move=(0.06 * over, 0, -low + bob * up - 0.05 * self.heavy * sinks(p, False)), turn=(lean + 1.2 * up, 4 * ahead, 3 * over), spine=(0, -4 * ahead), neck=(-0.7 * lean, 0 if self.spine else -4 * ahead), head=(-2 * up, 0, -2 * over), tail=(0, -5 * ahead))
                 swings = [limb.side * ahead for limb in self.limbs]
             # small arms of one that carries its body level only bob along
             far = 26 if duty > 0.55 else 40
@@ -620,15 +627,16 @@ class Mover:
         return np.clip(1.5 * (-8 - lean - np.degrees(np.arctan2(way[2], max(way[1], 0)))), -100, 80)
 
     def crouch(self, push, end):
-        """How its body gets ready to jump, and how it goes on until end. A heavy one goes deep and throws its chest up, so that its front feet leave first."""
+        """How its body gets ready to jump, and how it goes on until end. A heavy one goes deep, and on four legs it throws its chest up, so that its front feet leave first."""
         z, o = (0, 0, 0), (0, 0)
-        low, back, chest = (0.3, 0.12, -24) if self.heavy else (0.16, 0.05, -9 if self.belly > 0.1 * self.h else 0)
+        low, back = (0.3, 0.12) if self.deep else (0.16, 0.05)
+        chest = 0 if self.belly <= 0.1 * self.h else -24 if self.heavy and len(self.legs) == 4 else -9
         return self.keyed(end, move={0: z, push - 2: (0, back, -low), push + 5: (0, -0.05, 0.02), end: z}, turn={0: z, push - 3: (6, 0, 0), push + 5: (chest, 0, 0), push + 22: z}, neck={0: o, push - 3: (10, 0), push + 5: (-10, 0), push + 20: o})
 
     def settling(self, touch, end):
         """How its body comes down until its feet touch, and how it takes up its weight."""
         z, o = (0, 0, 0), (0, 0)
-        low, chest = (0.26, -20) if self.heavy else (0.14, -12)
+        low, chest = 0.26 if self.heavy else 0.14, -20 if self.heavy and len(self.legs) == 4 else -12
         return self.keyed(end, move={0: z, touch - 3: z, touch + 5: (0, 0, -low), end - 2: z}, turn={0: z, round(0.7 * touch): (chest, 0, 0), touch + 5: (5, 0, 0), end - 2: z}, neck={0: o, round(0.7 * touch): (8, 0), touch + 6: (-6 if self.heavy else -4, 0), end - 2: o})
 
     def carry(self, poses, ground, sky, share):
@@ -663,8 +671,8 @@ class Mover:
 
     def flight(self):
         """name -> (poses, whether it loops, meters per second) of the clips in the air. All loops begin with the wings up."""
-        # a heavy one on four legs beats slowly, an insect fast
-        beat = 8 if not self.folds else 24 if len(self.legs) > 2 else 12
+        # an insect beats fast, a bird slower and what is heavy or has four legs slowest
+        beat = 8 if not self.folds else 24 if self.heavy or (len(self.legs) > 2 and not self.light) else 12
         lean = lambda less, least: float(np.clip(self.slope - less, least, 78))
         # the stiff wings of an insect pull on its small body
         gentle = 1 if self.folds else 0.88
@@ -686,7 +694,7 @@ class Mover:
         if not self.legs:
             return clips
         # the first downstroke comes with the push, faster than in Hover, and the last beat ends as Hover begins
-        push, beats = 14 if self.heavy else 8, {8: 4, 12: 3, 24: 2}[beat]
+        push, beats = 14 if self.deep else 8, {8: 4, 12: 3, 24: 2}[beat]
         climb = round(0.88 * beat * beats)
         first = 2 * beats / climb - 1 / beat
         crouch = self.crouch(push, push + climb)
@@ -712,6 +720,10 @@ class Mover:
         self.lets_go(down[RUN_UP['Land']:], -1)
         return clips | {'TakeOff': (up, False, 0), 'Land': (down, False, 0)}
 
+    def paced(self, frames):
+        """How many frames a step takes: what is heavy is slow, and what is light quick."""
+        return round(frames * PACE[self.weight])
+
     def clips(self):
         """name -> (poses, whether it loops, meters per second)"""
         o = (0, 0)
@@ -722,19 +734,20 @@ class Mover:
         out = {'Idle': (self.idle(), True, 0)}
         if self.many:
             # a wave of steps runs along its body
-            for name, frames, stride, duty, lift in (('Crawl' if self.creeps else 'Walk', 24, 1.3, 0.68, 0.3), ('Dash' if self.creeps else 'Run', 13, 1.7, 0.55, 0.36)):
+            for name, frames, stride, duty, lift in (('Crawl' if self.creeps else 'Walk', self.paced(24), 1.3, 0.68, 0.3), ('Dash' if self.creeps else 'Run', self.paced(13), 1.7, 0.55, 0.36)):
                 poses, speed = self.gait(frames, stride, duty, lift, 0.05, 0)
                 out[name] = poses, True, speed
         elif self.legs:
             two = len(self.legs) == 2
-            poses, speed = self.gait(32, 1.0, 0.68, 0.16, 0.05, 0.012) if self.heavy else self.gait(26, 1.0, 0.64, 0.16, 0.05, 0.012)
+            poses, speed = self.gait(self.paced(26), 1.0, 0.68 if self.heavy else 0.64, 0.16, 0.05, 0.03 if self.light else 0.012)
             out['Walk'] = poses, True, speed
-            poses, speed = self.gait(18 if self.heavy else 15, 1.7, 0.42, 0.26, 0.10, 0.035, 6 if two else 2)
+            poses, speed = self.gait(self.paced(15), 1.7, 0.42, 0.26, 0.10, 0.05 if self.light else 0.035, 6 if two else 2)
             out['Run'] = poses, True, speed
         else:
             for name, frames, reach, far in () if self.way == 'flies' else ((('Swim', 40, 0.07, 0.6), ('Dash', 20, 0.1, 0.9)) if self.way == 'swims' else (('Crawl', 40, 0.06, 0.4), ('Dash', 22, 0.08, 0.5))):
                 if self.a.size[0] > 0.75 * self.a.size[1] and self.way == 'swims':
                     reach *= 5
+                frames = self.paced(frames)
                 out[name] = self.wave(frames, reach), True, far * self.a.size[1] * FPS / frames
         if self.way == 'flies':
             out |= self.flight()
@@ -954,12 +967,11 @@ class Mover:
                     for pose in A[:-1] if loops else A:
                         self.lay(pose, [(p, 0) for p in self.hanging() + self.tops()])
                     A[-1] = A[0] if loops else A[-1]
-            A = A[RUN_UP.get(name, 0):]
-            if name == 'TakeOff':
-                self.lead_over(A, made['Hover'][0][0])
-            if name == 'Land':
-                self.lead_over(A, made['Idle'][0][0])
             if name != 'Death':
+                A = self.ease_tail(A, loops)
+            A = A[RUN_UP.get(name, 0):]
+            if name in LEADS:
+                self.lead_over(A, made[LEADS[name]][0][0])
                 A = self.ease_tail(A, loops)
             P = self.skin(A)
             made[name] = A, P, speed, miss, loops

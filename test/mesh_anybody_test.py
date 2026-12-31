@@ -149,13 +149,12 @@ hover, up, down = (fclips[name][1] for name in ('Hover', 'TakeOff', 'Land'))
 assert abs(up[-1] - hover[0]).max() < .005 and abs(down[0] - hover[0]).max() < .005 and abs(down[-1] - fclips['Idle'][1][0]).max() < .005
 assert min(fclips[name][1][..., 2].min() for name in ('Fly', 'Dash', 'Hover')) > .2 and up[..., 2].min() > -.01 and down[..., 2].min() > -.01
 # One wing on each side folds back along the body on the ground, and opens in the air.
-drake = Mover(rigged(*creature(((0, -.4, .55), (0, .4, .55), .12), ((0, -.4, .6), (0, -.7, .7), .09), *(((s * .1, -.1, .6), (s * .9, -.1, .75), .05) for s in (-1, 1)), *legs([(x, y) for x in (-.15, .15) for y in (-.3, .35)]))), 'flies')
+drake = Mover(rigged(*creature(((0, -.4, .55), (0, .4, .55), .12), ((0, -.4, .6), (0, -.7, .7), .09), *(((s * .1, -.1, .6), (s * .9, -.1, .75), .05) for s in (-1, 1)), *legs([(x, y) for x in (-.15, .15) for y in (-.3, .35)]))), 'flies', weight='heavy')
 wide = lambda P: np.ptp(P[..., 0], axis=1).max()
 dclips = drake.deliver()
 assert drake.folds and wide(dclips['Walk'][1]) < .75 * wide(dclips['Fly'][1]) and dclips['Death'][1][..., 2].min() > -.01
 
-# It climbs without a stop, however heavy it is, and one on four legs with a long neck lifts its front feet first.
-assert drake.heavy and not flight.heavy
+# It climbs without a stop, however heavy it is, and a heavy one on four legs lifts its front feet first.
 for mover, made in ((drake, dclips), (flight, fclips)):
     P = made['TakeOff'][1]
     z = P[:, mover.body, 2].mean(1)
@@ -170,6 +169,9 @@ assert leaves(True) < leaves(False), (leaves(True), leaves(False))
 bird = rigged(*creature(((0, -.3, .7), (0, .3, .7), .14), ((0, -.35, .75), (0, -.65, 1.25), .07), ((0, -.65, 1.25), (0, -.9, 1.25), .08), ((0, .3, .7), (0, .9, .75), .05), *legs([(-.15, 0), (.15, 0)], .65)))
 bmover = Mover(bird, 'walks')
 bclips = bmover.deliver()
+# what is heavy takes longer over a step, and what is light less
+steps = [len(Mover(bird, 'walks', weight=weight).clips()['Walk'][0]) for weight in ('light', 'normal', 'heavy')]
+assert steps[0] < steps[1] < steps[2], steps
 P = bclips['Walk'][1][:-1]
 x = P[:, bmover.body, 0].mean(1) - P[:, bmover.body, 0].mean()
 right, left = (P[:, leg['foot'], 2].min(1) > .01 for leg in sorted(bmover.legs, key=lambda leg: leg['side']))

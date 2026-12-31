@@ -1,12 +1,12 @@
 """A creature of any shape, by what its mesh looks like and not by what animal it is.
 blender -b -P anybody.py -- read in.glb folder             writes body.blend and body.npz (v, f) for skeleton.py
-blender -b -P anybody.py -- move folder walks|crawls|swims|flies  reads bones.npz and writes mouth.blend, rigged.npz, one file per clip and clips.json
+blender -b -P anybody.py -- move folder walks|crawls|swims|flies light|normal|heavy  reads bones.npz and writes mouth.blend, rigged.npz, one file per clip and clips.json
 Either writes reject.txt when the mesh is not worth rigging."""
 import sys, bpy, numpy as np
 from pathlib import Path
 from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).parent))
-from act import Mover, turn
+from act import PACE, Mover, turn
 from anatomy import Anatomy
 from body import Reject, load, save, without_scraps
 from gate import torn
@@ -62,7 +62,7 @@ def names(a, jaw):
         out[jaw] = 'Jaw'
     return out
 
-def build(d, f, way):
+def build(d, f, way, weight='normal'):
     """Its rig, its clips as reptile.deliver takes them, and which of them loop. d: what skeleton.py found."""
     a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'], d['feet'].tolist(), d['sockets'].tolist())
     print('found', a)
@@ -71,8 +71,8 @@ def build(d, f, way):
     jaw = give_jaw(a, d) if 'jaw' in d else None
     print('jaw', jaw is not None)
     if way == 'crawls' and not a.many_legs() and (line := snake.middle(a)) is not None:
-        return snake.build(a, f, *line, jaw)
-    mover = Mover(a, way, jaw, d['yaw'] if 'jaw' in d else 0)
+        return snake.build(a, f, *line, jaw, PACE[weight])
+    mover = Mover(a, way, jaw, d['yaw'] if 'jaw' in d else 0, weight)
     if way == 'flies' and {np.sign(a.at[k, 0]) for k in mover.wings} != {-1, 1}:
         raise Reject('No wings stand out on both sides of this mesh')
     clips = mover.deliver()
@@ -85,8 +85,8 @@ def build(d, f, way):
     rig = SimpleNamespace(names=[label[k] for k in keep], par=np.array(par), bind=bind, v=a.v, f=f, w=a.w[:, keep], legs=False)
     return rig, {name: (A[:, keep], P, speed, 1000 * miss) for name, (A, P, speed, miss, _) in clips.items()}, [name for name, clip in clips.items() if clip[4]]
 
-def move(folder, way):
-    rig, clips, loops = build(np.load(folder / 'bones.npz'), np.load(folder / 'body.npz')['f'], way)
+def move(folder, way, weight):
+    rig, clips, loops = build(np.load(folder / 'bones.npz'), np.load(folder / 'body.npz')['f'], way, weight)
     bpy.ops.wm.open_mainfile(filepath=str(folder / 'body.blend'))
     bpy.data.objects['Creature'].data.vertices.foreach_set('co', rig.v.astype(np.float32).ravel())
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'mouth.blend'))
@@ -96,6 +96,6 @@ if __name__ == '__main__':
     what, *args = sys.argv[sys.argv.index('--') + 1:]
     folder = Path(args[what == 'read'])
     try:
-        read(args[0], folder) if what == 'read' else move(folder, args[1])
+        read(args[0], folder) if what == 'read' else move(folder, *args[1:])
     except Reject as reason:
         (folder / 'reject.txt').write_text(str(reason))

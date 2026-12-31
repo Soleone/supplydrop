@@ -276,7 +276,7 @@ The builds `walker`, `crawler`, `swimmer` and `flyer` are for a creature of any 
 know nothing but geometry. `skeleton.py` fills the mesh with small cells and finds a branch for everything that sticks out, then
 weighs the skin by its distance through the flesh. `anatomy.py` tells from those branches which are legs, the head, a tail, arms or just
 bits. `act.py` has one set of moves for what these parts do, measured in the creature's own legs: feet keep their place, any number of
-legs take turns, and what hangs loose swings. What reaches out to the sides of a flyer are its wings, whatever bones they have. `gape.py` finds the open mouth: a pocket with flesh
+legs take turns, and what hangs loose swings. `--weight` sets how heavy it moves; `auto` goes by its size (`WEIGHS` in `make.py`). What reaches out to the sides of a flyer are its wings, whatever bones they have. `gape.py` finds the open mouth: a pocket with flesh
 above, below and behind it that narrows to the back. What its floor is part of becomes the jaw, and is turned shut. When one comes out wrong, fix the rule that
 misread its shape, and rerun the others: a rule about one animal doesn't belong there.
 

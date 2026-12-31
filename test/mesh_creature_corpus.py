@@ -29,6 +29,7 @@ import skeleton
 
 BODIES = Path.home() / '.cache/work/supplydrop/creatures/anything'
 WAYS = dict.fromkeys(('centipede', 'slug', 'snail', 'cobra'), 'crawls') | dict.fromkeys(('shark', 'ray', 'turtle'), 'swims') | dict.fromkeys(('bat', 'dragon', 'moth', 'butterfly', 'eye', 'owlbear', 'skull'), 'flies')
+HEAVY = {'dragon': 'heavy'}
 MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b', 'M4c', 'M4d', 'M5', 'M6')
 AIR = ('Fly', 'Dash', 'Hover', 'TakeOff', 'Land')
 # Clips that stretch more skin than before for a good reason, looked at frame by frame, with how much they may, in percent.
@@ -262,7 +263,7 @@ def path_up(par, i):
 
 def one(job):
     """Everything about one body. folder: where its clips are written, or None."""
-    name, place, fits, folder = job
+    name, place, fits, folder, weight = job
     way = WAYS.get(Path(name).name, 'walks')
     f, d = np.load(place / 'body.npz')['f'], bones(place / 'body.npz', fits)
     made = {}
@@ -285,7 +286,7 @@ def one(job):
 
     plain, anybody.Mover = anybody.Mover, Watched
     try:
-        rig, clips, looping = anybody.build(d, f, way)
+        rig, clips, looping = anybody.build(d, f, way, weight or HEAVY.get(Path(name).name, 'normal'))
     except anybody.Reject as reason:
         return name, out | dict(reject=str(reason), clips={})
     finally:
@@ -406,6 +407,7 @@ def main():
     ask.add_argument('--through', choices=MILESTONES, default='M0')
     ask.add_argument('--only', help='names such as dragon,compare/bat')
     ask.add_argument('--save', default='', help='the same')
+    ask.add_argument('--weight', choices=('light', 'normal', 'heavy'), help='for every body, instead of its own')
     ask.add_argument('--workers', type=int, default=2)
     ask = ask.parse_args()
     named = lambda name, words: name in words.split(',') or Path(name).name in words.split(',')
@@ -416,7 +418,7 @@ def main():
         first.setdefault(sha((p / 'body.npz').read_bytes()), name)
     names = {name: first[sha((p / 'body.npz').read_bytes())] for name, p in wanted.items()}
     ask.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(name, wanted[name], ask.out.parent / 'fits', ask.out / name if named(name, ask.save) else None) for name in sorted(first.values(), key=lambda name: -(wanted[name] / 'body.npz').stat().st_size)]
+    jobs = [(name, wanted[name], ask.out.parent / 'fits', ask.out / name if named(name, ask.save) else None, ask.weight) for name in sorted(first.values(), key=lambda name: -(wanted[name] / 'body.npz').stat().st_size)]
     done = {}
     with Pool(ask.workers) as pool:
         for name, facts in pool.imap_unordered(one, jobs):

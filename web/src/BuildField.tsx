@@ -1,11 +1,11 @@
 import { FilterSelect } from "@/FilterSelect";
 
 /** Builds that are no animal but a way to get around. */
-const anyShape: Record<string, string> = {
-  walker: "Any shape that walks",
-  crawler: "Any shape that crawls",
-  swimmer: "Any shape that swims",
-  flyer: "Any shape that flies",
+export const anyShape: Record<string, string> = {
+  walker: "Any walker",
+  crawler: "Any crawler",
+  swimmer: "Any swimmer",
+  flyer: "Any flyer",
 };
 
 /** The animal a creature is built like. */
@@ -20,23 +20,33 @@ export function BuildField({
 }) {
   return (
     <div className="flex flex-col items-start gap-1.5 text-sm">
-      <span className="font-medium">Built like a</span>
+      <span className="font-medium">Body</span>
       <FilterSelect
-        label="Built like a"
+        label="Body"
         value={value}
         onChange={onChange}
         items={[
-          ...builds.filter((build) => anyShape[build]),
-          ...builds.filter((build) => !anyShape[build]).toSorted(),
-        ].map((build) => ({
-          value: build,
-          label: anyShape[build] ?? build[0].toUpperCase() + build.slice(1),
-        }))}
+          ...builds
+            .filter((build) => anyShape[build])
+            .map((build) => ({
+              value: build,
+              label: anyShape[build],
+              group: "Any shape, by how it moves",
+            })),
+          ...builds
+            .filter((build) => !anyShape[build])
+            .toSorted()
+            .map((build) => ({
+              value: build,
+              label: build[0].toUpperCase() + build.slice(1),
+              group: "One animal, with its own moves",
+            })),
+        ]}
       />
       <span className="text-xs text-muted-foreground">
         {anyShape[value]
-          ? "Reads the bones from its shape, so describe any body you like."
-          : "Sets its body, teeth and how it moves. Pick the closest one, or any shape for a body like none of them."}
+          ? "Works for any body, also a dragon or a wolf. Say how many legs it has."
+          : "Drawn over this animal's body, and moves like one. For another body, pick any walker, crawler, swimmer or flyer."}
       </span>
     </div>
   );

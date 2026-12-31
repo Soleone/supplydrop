@@ -38,6 +38,8 @@ export const anyShape = build => ['any', 'winged'].includes(creatureBuilds[build
 const anywhere = ['head', 'back', 'tail'];
 export const partPlaces = { legs: anywhere, hanging: anywhere, heavy: anywhere, bear: anywhere, bull: anywhere, satyr: ['back'], minotaur: ['back'], werewolf: ['back'] };
 export const buildsWith = place => Object.keys(creatureBuilds).filter(name => partPlaces[creatureBuilds[name]]?.includes(place)).join(', ');
+// How heavy a creature of any shape moves. Auto goes by its size.
+export const weights = ['auto', 'light', 'normal', 'heavy'];
 export const partNames = Object.keys(creatureParts);
 export function checkParts(build, parts) {
   if (!Array.isArray(parts) || parts.some(part => !partNames.includes(part))) throw new Error(`Choose its parts: ${partNames.join(', ')}`);
@@ -112,7 +114,7 @@ function checked(draft) {
   oneOf('a mesh model', settings.meshModel, Object.keys(meshModels));
   oneOf('a quality', settings.quality, ['draft', 'standard']);
   if (settings.quality === 'draft' && !meshModels[settings.meshModel].rough) throw new Error(`${meshModels[settings.meshModel].label} has no rough detail. Choose Standard or another mesh model`);
-  const { glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts } = settings;
+  const { glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, weight } = settings;
   if (match !== undefined && typeof match !== 'boolean') throw new Error('Match the colors of the picture: true or false');
   if (glassy !== undefined && typeof glassy !== 'boolean') throw new Error('Make its metal glass: true or false');
   if (glassy && kind !== 'prop') throw new Error('Only props can be glass');
@@ -128,6 +130,7 @@ function checked(draft) {
   else if (build) throw new Error('Only creatures are built like an animal');
   if (heads !== undefined) oneOf('how many heads it has', heads, kind === 'creature' && !oneHeaded.includes(creatureBuilds[build]) ? headCounts : [1]);
   if (parts !== undefined) checkParts(build, parts);
+  if (weight !== undefined) oneOf('how heavy it moves', weight, anyShape(build) ? weights : ['auto']);
   if (assembly && (kind !== 'character' || !humanAssemblies.includes(assembly))) throw new Error(`Choose a character assembly: ${humanAssemblies.join(', ')}`);
   if (pivot) oneOf('a use', pivot, kind === 'prop' ? pivots : ['stands']);
   if (underside && (kind !== 'prop' || typeof underside !== 'string' || underside.length > 300)) throw new Error('Describe the underside of a prop in up to 300 characters');
@@ -149,7 +152,7 @@ function redirected({ direction, prompt: before }, prompt) {
   return { ...direction, raw: prompt, effective: prompt.trim() + direction.effective.slice(old.length) };
 }
 
-function withChanges(draft, { prompt, style, size, imageModel, takes, aspect, meshModel, quality, triangles, glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm }) {
+function withChanges(draft, { prompt, style, size, imageModel, takes, aspect, meshModel, quality, triangles, glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, weight, llm }) {
   if (llm && draft.takes.image.length) throw new Error('This asset is built from its picture. Make a new one to build with a language model');
   const given = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
   // Another painter starts at its own number of pictures.
@@ -159,7 +162,7 @@ function withChanges(draft, { prompt, style, size, imageModel, takes, aspect, me
   }
   if (parts && draft.takes.image.length && !sameParts(parts, draft.settings.parts)) throw new Error('Its picture was drawn with other parts. Make a new creature with these');
   return checked({ ...draft, ...given({ prompt, style: typeof style === 'string' ? style.trim() : style, size }), direction: redirected(draft, prompt),
-    settings: { ...draft.settings, ...given({ imageModel, takes, aspect, meshModel, quality, triangles, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, llm,
+    settings: { ...draft.settings, ...given({ imageModel, takes, aspect, meshModel, quality, triangles, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, weight, llm,
       glow: glow && { strength: glow.strength, colors: glow.colors } }) } });
 }
 
@@ -369,7 +372,7 @@ export function draftStore(root) {
     },
     async finish(draft, dir, { run, estimateSize, refinish }) {
       const mesh = picked(draft, 'mesh');
-      const { triangles, glow, underside, assembly, match = false, glassy = false, opens, build, heads = 1, parts = [] } = draft.settings;
+      const { triangles, glow, underside, assembly, match = false, glassy = false, opens, build, heads = 1, parts = [], weight = 'auto' } = draft.settings;
       const mode = draft.kind === 'character' ? (assembly || 'freeform') : undefined;
       let { size } = draft;
       let pivot = opens ? 'stands' : draft.settings.pivot;
@@ -384,7 +387,7 @@ export function draftStore(root) {
       }
       pivot ??= 'stands';
       const done = !refinish && draft.takes.finish.findLast(take => take.from === mesh.id && !take.animated && take.triangles === triangles && take.size === size
-        && take.build === build && (take.heads ?? 1) === heads && sameGlow(glow, take.glow) && (take.underside || '') === (underside || '') && (take.match ?? false) === match && (take.glassy ?? false) === glassy && sameLid(opens, take.opens) && (take.pivot ?? 'stands') === pivot
+        && take.build === build && (take.heads ?? 1) === heads && (take.weight ?? 'auto') === weight && sameGlow(glow, take.glow) && (take.underside || '') === (underside || '') && (take.match ?? false) === match && (take.glassy ?? false) === glassy && sameLid(opens, take.opens) && (take.pivot ?? 'stands') === pivot
         && (draft.kind !== 'character' || (take.assembly || 'freeform') === mode));
       if (done) return [done];
       const id = randomUUID();
@@ -394,12 +397,12 @@ export function draftStore(root) {
         ...(size ? ['--size', size] : []), '--pivot', pivot, '--triangles', triangles, ...(underside ? [`--underside=${underside}`] : []), ...(match ? ['--match'] : []), ...(glassy ? ['--glassy'] : []),
         ...(opens ? ['--opens', ...Object.entries(opens).map(([name, value]) => `--${name}=${value}`)] : []),
         ...(mode && mode !== 'freeform' ? ['--assembly', mode] : []),
-        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []),
+        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(weight !== 'auto' ? ['--weight', weight] : []),
         ...(glow ? ['--glow', glow.strength, ...(glow.colors ? ['--glow-colors', ...glow.colors] : [])] : [])]);
       const inside = file => relative(dir, file).replaceAll('\\', '/');
       const files = Object.fromEntries(['glb', 'fbx', 'hands', 'preview', 'stats', 'rig', 'master'].flatMap(key => built[key] ? [[key, inside(built[key])]] : []));
       const textures = built.textures ? Object.fromEntries(Object.entries(built.textures).map(([k, v]) => [k, inside(v)])) : undefined;
-      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(opens && { opens, clips: ['Open'], lid: built.delivery.opens }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), ...(built.clips && { clips: Object.keys(built.clips) }), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview,
+      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(opens && { opens, clips: ['Open'], lid: built.delivery.opens }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), ...(weight !== 'auto' && { weight }), ...(built.delivery.weight && { weighs: built.delivery.weight }), ...(built.clips && { clips: Object.keys(built.clips) }), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview,
         files, ...(textures && { textures }), warnings: built.delivery.warnings, built: { ...built, ...files, image: undefined } }];
     },
   };

@@ -42,7 +42,7 @@ import {
   takeUrl,
   giveCutout,
 } from "@/api";
-import { BuildField } from "@/BuildField";
+import { BuildField, anyShape } from "@/BuildField";
 import { HeadChoices } from "@/HeadChoices";
 import { HeadsField } from "@/HeadsField";
 import { partLabel } from "@/mixes";
@@ -75,6 +75,7 @@ import { Segments } from "@/Segments";
 import { ReplayPanel } from "@/showcase/ReplayPanel";
 import { SizeField, realSize } from "@/SizeField";
 import { TriangleField } from "@/TriangleField";
+import { WeightField } from "@/WeightField";
 import { LidField } from "@/LidField";
 import { Skins } from "@/Skins";
 import { IconButton } from "@/Tip";
@@ -221,6 +222,7 @@ export function AssetPage({
       form.opens?.seam !== current?.opens?.seam ||
       form.opens?.front !== current?.opens?.front ||
       form.build !== current?.build ||
+      (form.weight ?? "auto") !== (current?.weight ?? "auto") ||
       (form.heads ?? 1) !== (current?.heads ?? 1) ||
       (draft.kind === "character" &&
         (form.assembly ?? "freeform") !== (current?.assembly ?? "freeform")) ||
@@ -945,6 +947,13 @@ export function AssetPage({
                       )}
                       value={form.build}
                       onChange={(build) => change({ build })}
+                    />
+                  )}
+                  {form.build && anyShape[form.build] && (
+                    <WeightField
+                      value={form.weight}
+                      weighs={current?.weighs}
+                      onChange={(weight) => change({ weight })}
                     />
                   )}
                   {form.parts && form.parts.length > 0 && (

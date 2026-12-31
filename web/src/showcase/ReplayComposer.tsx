@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 const wording: Record<MeshKind, { question: string; create: string }> = {
   prop: { question: "What should it be?", create: "Create prop" },
   character: { question: "Who should it be?", create: "Create character" },
-  creature: { question: "What animal should it be?", create: "Create creature" },
+  creature: { question: "What creature should it be?", create: "Create creature" },
 };
 
 /** Stands in for the composer in the demo, which can only make what was made before. */
