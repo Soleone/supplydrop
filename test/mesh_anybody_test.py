@@ -135,7 +135,8 @@ assert wide is not None and 40 < wide['open'] <= 54, wide
 
 # Wings of any bones beat, and the body between them hardly moves. A flyer with legs can also walk, take off and land.
 flyer = rigged(*creature(((0, -.4, .55), (0, .4, .55), .12), ((0, -.4, .6), (0, -.7, .7), .09), *(((s * .1, 0, .6), (s * .9, .1 * k, .75), .03) for s in (-1, 1) for k in (-1, 1)), *legs([(-.12, 0), (.12, 0)])))
-fclips = Mover(flyer, 'flies').deliver()
+flight = Mover(flyer, 'flies')
+fclips = flight.deliver()
 assert {'Idle', 'Walk', 'Run', 'Hover', 'Fly', 'Dash', 'TakeOff', 'Land', 'Attack', 'Threat', 'Hit', 'Death'} == set(fclips)
 A, P, speed, _, loops = fclips['Fly']
 tips, middle = abs(flyer.v[:, 0]) > .8, abs(flyer.v[:, 0]) < .08
@@ -152,6 +153,18 @@ drake = Mover(rigged(*creature(((0, -.4, .55), (0, .4, .55), .12), ((0, -.4, .6)
 wide = lambda P: np.ptp(P[..., 0], axis=1).max()
 dclips = drake.deliver()
 assert drake.folds and wide(dclips['Walk'][1]) < .75 * wide(dclips['Fly'][1]) and dclips['Death'][1][..., 2].min() > -.01
+
+# It climbs without a stop, however heavy it is, and one on four legs with a long neck lifts its front feet first.
+assert drake.heavy and not flight.heavy
+for mover, made in ((drake, dclips), (flight, fclips)):
+    P = made['TakeOff'][1]
+    z = P[:, mover.body, 2].mean(1)
+    z = z[z[:len(z) // 2].argmin():]
+    z = z[:np.flatnonzero(z >= z[0] + .95 * (z[-1] - z[0]))[0] + 1]
+    assert (z[5:-4] - z[1:-8]).min() > .2 * 4 / len(z) * (z[-1] - z[0]), z.round(3)
+P = dclips['TakeOff'][1]
+leaves = lambda front: min(np.flatnonzero(P[:, leg['foot'], 2].min(1) > .02)[0] for leg in drake.legs if (leg['goal'][1] < 0) == front)
+assert leaves(True) < leaves(False), (leaves(True), leaves(False))
 
 # On two legs the weight goes over the foot that stands, and with a long neck it cocks its head and holds it.
 bird = rigged(*creature(((0, -.3, .7), (0, .3, .7), .14), ((0, -.35, .75), (0, -.65, 1.25), .07), ((0, -.65, 1.25), (0, -.9, 1.25), .08), ((0, .3, .7), (0, .9, .75), .05), *legs([(-.15, 0), (.15, 0)], .65)))

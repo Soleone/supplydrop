@@ -29,7 +29,7 @@ import skeleton
 
 BODIES = Path.home() / '.cache/work/supplydrop/creatures/anything'
 WAYS = dict.fromkeys(('centipede', 'slug', 'snail', 'cobra'), 'crawls') | dict.fromkeys(('shark', 'ray', 'turtle'), 'swims') | dict.fromkeys(('bat', 'dragon', 'moth', 'butterfly', 'eye', 'owlbear', 'skull'), 'flies')
-MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b', 'M4c', 'M4d', 'M5')
+MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b', 'M4c', 'M4d', 'M5', 'M6')
 AIR = ('Fly', 'Dash', 'Hover', 'TakeOff', 'Land')
 # Clips that stretch more skin than before for a good reason, looked at frame by frame, with how much they may, in percent.
 FALLS = 'its body now folds its legs and lies on the ground; before, it sank through it or stayed in the air'
@@ -41,7 +41,7 @@ REVIEWED = {
     'mino Death': (0.3, FALLS), 'anky Death': (0.15, FALLS), 'raptor Death': (0.15, FALLS), 'snail Death': (1.8, FALLS), 'wolf Death': (0.45, SWINGS), 'wolf Hit': (0.4, SWINGS),
     'kangaroo Run': (0.55, CREASES), 'sixleg Run': (0.4, CREASES), 'rhino Attack': (0.26, CREASES), 'tortoise Walk': (1.85, CREASES), 'tortoise Threat': (0.36, CREASES), 'tortoise Hit': (1.0, CREASES),
     'hut Walk': (0.18, HINGES), 'hut Run': (0.3, HINGES), 'kangaroo Walk': (0.17, HINGES), 'mimic Walk': (0.68, HINGES), 'wolf Run': (0.21, HINGES),
-    'centipede Death': (0.28, FALLS), 'skull Death': (0.19, FALLS),
+    'centipede Death': (0.28, FALLS), 'skull Death': (0.19, FALLS), 'skull Threat': (0.16, 'its mouth is found now and opens'),
     'shark Dash': (0.97, 'a hundredth of a percent more than before')}
 # what the specialized builds call the same move
 OLD_NAMES = {'Attack': 'Bite', 'Crawl': 'Slither'}
@@ -168,6 +168,28 @@ def flown(mover, clips):
         # stubs have nothing to tuck
         if leg['long'] > 0.15 * mover.a.size.max():
             drops.append((z(hip) - z(ankle)) / (mover.J[hip, 2] - mover.J[ankle, 2]))
+    # from its deepest crouch on, how much of an even climb its trunk makes in the slowest four frames
+    z = clips['TakeOff'][1][:, mover.body, 2].mean(1)
+    z = z[z[:len(z) // 2].argmin():]
+    z = z[:np.flatnonzero(z >= z[0] + 0.95 * (z[-1] - z[0]))[0] + 1]
+    out['climb'] = float((z[5:-4] - z[1:-8]).min() / (z[-1] - z[0]) * len(z) / 4)
+    feet = [leg['foot'] for leg in mover.legs]
+    out['sunk'] = -1000 * min(float(clips[name][1][:, on, 2].min()) for name in ('TakeOff', 'Land') for on in feet)
+    # how much sharper than usual the skin changes its speed where one clip follows another
+    jerk = lambda p: float(np.sqrt((p ** 2).sum(-1).mean()))
+    seam = lambda x, y: jerk((skin[y][1] - skin[y][0]) - (skin[x][-1] - skin[x][-2]))
+    usual = {name: 2 * np.quantile([jerk(x) for x in np.diff(skin[name], n=2, axis=0)], 0.95) + 0.001 for name in skin}
+    out['seam'] = max(float(seam(x, y) / max(usual[x], usual[y])) for x, y in joins)
+    if len(mover.legs) >= 6:
+        turned, raised = 0, -1
+        for name in ('Fly', 'Dash', 'Hover'):
+            A = clips[name][0]
+            for leg in mover.legs:
+                hip, knee = leg['joints'][:2]
+                R = A[:, mover.a.par[hip], :3, :3].swapaxes(-1, -2) @ A[:, hip, :3, :3]
+                turned = max(turned, float(np.degrees(np.arccos(np.clip((np.trace(R, axis1=1, axis2=2) - 1) / 2, -1, 1))).max()))
+                raised = max(raised, float((R @ (mover.J[knee] - mover.J[hip]) - (mover.J[knee] - mover.J[hip]))[:, 2].max() / leg['long']))
+        out |= dict(turned=turned, raised=raised)
     return {k: round(x, 2) if isinstance(x, float) else x for k, x in (out | dict(drop=float(max(drops, default=0)))).items()}
 
 
@@ -320,10 +342,19 @@ def check(now, base, through):
                 say(name, f"jumps between its clips in the air, {fly['gap']} mm and {fly['jump']} mm per frame")
             if fly['folds'] and fly['width'] > 0.75:
                 say(name, f"stands with its wings {100 * fly['width']:.0f}% open")
-            if abs(fly.get('trunk', 0)) > 20 or fly['drop'] > 0.6:
+            if abs(fly.get('trunk', 0)) > 20 or fly['drop'] > 0.6 and 'turned' not in fly:
                 say(name, 'does not stretch out in flight:', fly)
             if low := {clip: a['clips'][clip]['low'] for clip in ('Fly', 'Dash', 'Hover') if a['clips'][clip]['low'] < 200}:
                 say(name, 'flies too low:', low)
+            if due('M6'):
+                if fly['climb'] < 0.2:
+                    say(name, f"stops in its climb, {100 * fly['climb']:.0f}% of its mean speed")
+                if fly['seam'] > 1:
+                    say(name, f"jolts between its clips in the air, {fly['seam']} times as much as it may")
+                if fly['sunk'] > 10:
+                    say(name, f"puts a foot {fly['sunk']} mm into the ground as it takes off or lands")
+                if fly.get('turned', 0) > 30 or fly.get('raised', 0) > 0.15:
+                    say(name, 'throws its legs up in the air:', fly)
         if due('M4b') and Path(name).name == 'cobra':
             head = a.get('snake', dict(up=0, back=0, far=0, slip=0))
             if head['up'] < 4 or head['back'] < 4 or head['far'] < 12 or head['slip'] > 3:
