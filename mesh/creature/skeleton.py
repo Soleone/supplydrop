@@ -2,7 +2,8 @@
 The mesh is filled with small cells. The thickest place is the middle of the body. The way from there to the farthest cell, through the
 middle of the flesh, is the first branch; what lies around it is done, and the farthest cell that is left starts the next branch, until
 nothing sticks out any more (TEASAR, Sato 2000). So every leg, horn or tail that a mesh has gets its bones, however many there are.
-usage: python skeleton.py in.npz out.npz    in: v, f. out: v, turned to face -Y with its soles at Z=0, joints, parents, skin, feet, sockets"""
+usage: python skeleton.py in.npz out.npz    in: v, f. out: v, turned to face -Y with its soles at Z=0, joints, parents, skin, feet, sockets,
+and of an open mouth: hinge, jaw (its share in each point of the skin), open and yaw in degrees, long"""
 import sys
 import numpy as np
 from scipy import ndimage
@@ -23,19 +24,24 @@ def points(v, f, n):
     n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     return t[:, 0] + b[:, :1] * (t[:, 1] - t[:, 0]) + b[:, 1:] * (t[:, 2] - t[:, 0]), n / np.linalg.norm(n, axis=1, keepdims=True)
 
-def inside(wall, normal):
-    """The cells that see the back of the skin in most directions, or skin in all but one, so neither a hole nor an open mouth or door empties the body."""
+def seen(wall, normal):
+    """For each cell in how many directions it sees the back of the skin, less those in which it sees the front, and in how many it sees any."""
     votes, shut = np.zeros(wall.shape, np.int8), np.zeros(wall.shape, np.int8)
     for axis in range(3):
         for way in (1, -1):
             w, n = (np.moveaxis(x, axis, 0)[::-way] for x in (wall, normal[axis]))
-            seen = np.zeros(w.shape[1:])
+            last = np.zeros(w.shape[1:])
             out = np.zeros(w.shape, np.int8)
             for i in range(len(w)):
-                seen = np.where(w[i], n[i] * way, seen)
-                out[i] = np.sign(np.where(abs(seen) > 0.15, seen, 0))
+                last = np.where(w[i], n[i] * way, last)
+                out[i] = np.sign(np.where(abs(last) > 0.15, last, 0))
             votes += np.moveaxis(out[::-way], 0, axis)
             shut += np.moveaxis(np.maximum.accumulate(w)[::-way], 0, axis)
+    return votes, shut
+
+def inside(wall, normal):
+    """The cells that see the back of the skin in most directions, or skin in all but one, so neither a hole nor an open mouth or door empties the body."""
+    votes, shut = seen(wall, normal)
     return (votes >= 3) | (shut >= 5)
 
 class Volume:
@@ -285,6 +291,20 @@ def skeleton(v, f):
     skin = shares(vol, joints, parents, v)
     return vol.low + (joints + 0.5) * vol.cell, parents, skin, feet, sockets
 
+def open_mouth(v, f, joints, parents, skin, feet, sockets):
+    from anatomy import Anatomy
+    from gape import mouth
+    a = Anatomy(v, joints, parents.tolist(), skin, feet, sockets)
+    head = v[a.under[a.skull]] if a.head is not None and a.under[a.skull].any() else v
+    way = np.array([0, -1.0, 0])
+    if a.head is not None:
+        neck = a.path(a.head)
+        behind = [k for k in neck if np.linalg.norm(joints[k] - joints[a.head]) > 0.12 * np.ptp(v, 0).max()]
+        way = joints[a.head] - joints[behind[-1] if behind else neck[0]]
+        way = way if np.linalg.norm(way[:2]) > 0.05 else np.array([0, -1.0, 0])
+    ahead = head[:, :2] @ way[:2]
+    return mouth(v, f, head[ahead >= np.quantile(ahead, 0.95)].mean(0), way)
+
 if __name__ == '__main__':
     source, out = sys.argv[1:]
     d = np.load(source)
@@ -295,4 +315,5 @@ if __name__ == '__main__':
     v, joints = level(v, joints, feet)
     # its middle over the origin, its soles on the ground
     place = np.r_[(v[:, :2].min(0) + v[:, :2].max(0)) / 2, v[:, 2].min()]
-    np.savez(out, v=v - place, joints=joints - place, parents=parents, skin=skin, feet=feet, sockets=np.array(sockets, int).reshape(-1, 2))
+    v, joints = v - place, joints - place
+    np.savez(out, v=v, joints=joints, parents=parents, skin=skin, feet=feet, sockets=np.array(sockets, int).reshape(-1, 2), **(open_mouth(v, d['f'], joints, parents, skin, feet, sockets) or {}))

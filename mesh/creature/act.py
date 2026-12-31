@@ -45,9 +45,9 @@ def reach(line, goal, bow):
 
 class Mover:
 
-    def __init__(self, a, way=None, jaw=None):
-        """way: walks, crawls or swims. What stands on legs walks unless told otherwise. jaw: the joint that opens its mouth, if it has one."""
-        self.jaw = jaw
+    def __init__(self, a, way=None, jaw=None, yaw=0):
+        """way: walks, crawls or swims. What stands on legs walks unless told otherwise. jaw: the joint that opens its mouth, if it has one. yaw: how far its head is turned."""
+        self.jaw, self.side = jaw, turn(0, yaw)
         self.way = way or ('walks' if a.legs else 'crawls')
         if self.way in ('crawls', 'swims'):
             a.release_legs()
@@ -159,7 +159,7 @@ class Mover:
                 share = 1 if i == 0 else 0.35
                 g[k] = turn(-swing * share, 0, -limb.side * up * share)
         if self.jaw is not None:
-            g[self.jaw] = turn(c['jaw'])
+            g[self.jaw] = self.side @ turn(c['jaw']) @ self.side.T
         R = turn(*c['turn'])
         for k in self.order:
             if k == self.a.root:

@@ -216,7 +216,7 @@ def jaws(v, f, head):
         # and stays behind the lips
         out = shut[jaw > 0.99, 1].min() + 0.15 * long - shut[tongue, 1].min()
         shut[tongue, 1] += max(out, 0) * step(ahead[tongue] / long)
-    return dict(hinge=hinge, jaw=jaw, shut=shut, open=2 * open_)
+    return dict(hinge=hinge, jaw=jaw, shut=shut)
 
 def askew(v, f, hinge, way, down, long, drop, wide, turn):
     """How far the lower jaw goes to one side, as a share of the way to its tip."""

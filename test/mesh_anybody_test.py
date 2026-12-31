@@ -7,6 +7,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mesh/creature'))
 from act import Mover
 from anatomy import Anatomy
+from gape import mouth
 from skeleton import skeleton
 
 
@@ -71,3 +72,19 @@ assert not snake.legs and 'Crawl' in Mover(snake).deliver()
 assert 'Swim' in Mover(rigged(*creature(((0, -.5, .5), (0, .5, .5), .2), ((-.7, 0, .5), (.7, 0, .5), .04))), 'swims').deliver()
 person = rigged(*creature(((0, 0, .8), (0, 0, 1.3), .15), ((0, 0, 1.4), (0, 0, 1.65), .1), ((-.6, 0, 1.2), (.6, 0, 1.2), .05), *legs([(-.2, 0), (.2, 0)], .8)))
 assert len(person.legs) == 2 and sum(part.kind == 'limb' for part in person.parts) == 2, str(person)
+
+
+def snout(open_):
+    """A round head with two jaws this many degrees apart, or with none."""
+    a = np.radians(open_ / 2)
+    return creature(((0, 0, .5), (0, .8, .5), .2), *(((0, 0, .5 + s * .1), (0, -.4 * np.cos(a), .5 + s * (.1 + .4 * np.sin(a))), .1) for s in (-1, 1))) if open_ else creature(((0, -.4, .5), (0, .8, .5), .2))
+
+
+# A mouth is found where one was modelled open, and its lower jaw is what lies below it.
+front = np.array([0, -1.0, 0])
+v, f = snout(30)
+found = mouth(v, f, np.array([0, -.45, .5]), front)
+assert 20 < found['open'] < 60 and abs(found['yaw']) < 5, found['open']
+tips = v[:, 1] < -.4
+assert found['jaw'][tips & (v[:, 2] < .4)].min() > .9 and found['jaw'][tips & (v[:, 2] > .6)].max() < .1
+assert mouth(*snout(0), np.array([0, -.6, .5]), front) is None
