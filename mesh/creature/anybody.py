@@ -6,7 +6,7 @@ import sys, bpy, numpy as np
 from pathlib import Path
 from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).parent))
-from act import Mover
+from act import Mover, turn
 from anatomy import Anatomy
 from body import Reject, load, save, without_scraps
 from gate import torn
@@ -23,19 +23,31 @@ def read(source, folder):
     save(body, v, folder / 'body.blend')
     np.savez(folder / 'body.npz', v=v, f=f)
 
+def length(mouth):
+    return mouth['hinge'][1] - mouth['shut'][mouth['jaw'] > 0.99, 1].min()
+
+def torn_by(v, f, mouth):
+    """The share of the edges on a jaw that get much longer when it opens."""
+    share, hinge = mouth['jaw'][:, None], mouth['hinge']
+    opened = mouth['shut'] * (1 - share) + ((mouth['shut'] - hinge) @ turn(32).T + hinge) * share
+    E = np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0)
+    E = E[(mouth['jaw'][E] > 0).any(1)]
+    longer = np.linalg.norm(opened[E[:, 0]] - opened[E[:, 1]], axis=1) - np.linalg.norm(v[E[:, 0]] - v[E[:, 1]], axis=1)
+    return (longer > 0.1 * length(mouth)).mean()
+
 def give_jaw(a, f):
     """Shuts a mouth that was modelled open and gives it a joint. Returns the joint, or None if there is no mouth."""
     # the skull ends at one of the joints between the snout and the middle of the body
     spine = a.path(a.head if a.head is not None else a.root)
     ahead = [k for k in spine[::-1] if a.at[k, 1] > a.v[:, 1].min() + 0.06 * LENGTH]
-    # what gapes wider than any jaw is the space below a hat or a horn
-    mouth = next((m for m in (jaws(a.v, f, a.at[k]) for k in ahead) if m and m['open'] < 80), None)
-    if not mouth:
+    # what gapes wider than any jaw is the space below a hat or a horn, or between the chin and the chest
+    found = [m for m in (jaws(a.v, f, a.at[k]) for k in ahead) if m and m['open'] < 70 and (m['jaw'] > 0.99).any()]
+    mouth = min(found, key=lambda m: torn_by(a.v, f, m), default=None)
+    # a lip, a tongue or half a trunk is no jaw: the skin around it tears when it opens
+    if not mouth or torn_by(a.v, f, mouth) > 0.01:
         return None
-    hinge, share = mouth['hinge'], mouth['jaw']
+    hinge, share, long = mouth['hinge'], mouth['jaw'], length(mouth)
     a.v = mouth['shut']
-    front = a.v[share > 0.99, 1]
-    long = hinge[1] - (front.min() if len(front) else a.v[:, 1].min())
     # the bones that ended in the snout and in the chin are part of the skull
     for k in a.below(a.root)[::-1]:
         if a.par[k] >= 0 and a.at[k, 1] < hinge[1] - 0.05 * long and np.linalg.norm(a.at[k] - hinge) < 1.3 * long:
