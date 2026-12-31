@@ -85,6 +85,7 @@ class Mover:
             bow = off[np.linalg.norm(off, axis=1).argmax()]
             bow = unit(bow) if np.linalg.norm(bow) > 0.02 * np.linalg.norm(line[k] - line[0]) else np.array([0, -1.0, 0])
             self.legs.append(dict(joints=leg.joints, k=k, foot=foot, bow=bow, side=leg.side, goal=line[k], long=np.linalg.norm(np.diff(line[:k + 1], axis=0), axis=1).sum()))
+        self.still = self.settle()
         self.h = np.median([self.J[l['joints'][0], 2] for l in self.legs]) if self.legs else 0.4 * a.size.max()
         # what it turns about: above its feet
         feet = np.mean([l['goal'] for l in self.legs], 0) if self.legs else a.v.mean(0)
@@ -98,6 +99,21 @@ class Mover:
         body = a.v[self.core]
         self.belly = body[:, 2].min()
         self.flat = np.ptp(body[:, 0]) > 0.95 * np.ptp(body[:, 2])
+
+    def settle(self):
+        """Leaves each point of the skin to the four joints that move it most. Those inside the body that never bend by themselves count as
+        the one they follow, or they would take the place of joints that do. Returns them."""
+        a = self.a
+        bend = {a.root, self.jaw, *self.spine, *self.neck, *self.tail} | {k for part in a.legs + self.limbs + self.bits for k in part.joints}
+        # a wave goes through all of them
+        still = [k for k in self.order if k not in bend and self.way == 'walks']
+        for k in still[::-1]:
+            a.w[:, a.par[k]] += a.w[:, k]
+            a.w[:, k] = 0
+        np.put_along_axis(a.w, np.argsort(a.w, 1)[:, :-4], 0, 1)
+        a.w[a.w < 0.02] = 0
+        a.w /= a.w.sum(1, keepdims=True)
+        return still
 
     def long(self, part):
         return np.linalg.norm(np.diff(self.J[part.joints], axis=0), axis=1).sum()

@@ -234,13 +234,11 @@ def shares(vol, joints, parents, v):
     m = coo_matrix((np.ones(2 * len(vol.a)), (np.r_[vol.a, vol.b], np.r_[vol.b, vol.a])), (len(vol.at),) * 2).tocsr()
     count = np.asarray(m.sum(1)).ravel()[:, None]
     w = (w / np.maximum(w.sum(0), 1e-9)).T
-    for _ in range(5):
+    for _ in range(20):
         w = 0.4 * w + 0.6 * (m @ w) / count
     d, i = tree.query((v - vol.low) / vol.cell - 0.5, 4)
     k = 1 / np.maximum(d, 0.1)
     skin = (w[i] * (k / k.sum(1, keepdims=True))[..., None]).sum(1)
-    np.put_along_axis(skin, np.argsort(skin, 1)[:, :-4], 0, 1)
-    skin[skin < 0.02] = 0
     return skin / skin.sum(1, keepdims=True)
 
 def facing(v, f):

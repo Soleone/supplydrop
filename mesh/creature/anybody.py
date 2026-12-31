@@ -82,14 +82,19 @@ def move(folder, way):
         raise Reject('No legs stand apart on this mesh')
     jaw = give_jaw(a, f)
     print('jaw', jaw is not None)
-    clips = Mover(a, way, jaw).deliver()
+    mover = Mover(a, way, jaw)
+    clips = mover.deliver()
     bpy.ops.wm.open_mainfile(filepath=str(folder / 'body.blend'))
     bpy.data.objects['Creature'].data.vertices.foreach_set('co', a.v.astype(np.float32).ravel())
     bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'mouth.blend'))
-    bind = np.tile(np.eye(4), (len(a.at), 1, 1))
-    bind[:, :3, 3] = a.at
-    rig = SimpleNamespace(names=names(a, jaw), par=np.array(a.par), bind=bind, v=a.v, f=f, w=a.w, legs=False)
-    deliver(folder, rig, {name: (A, P, speed, 1000 * miss) for name, (A, P, speed, miss, _) in clips.items()}, [name for name, clip in clips.items() if clip[4]])
+    # joints that only follow another are no use in a game
+    keep = [k for k in range(len(a.par)) if k not in mover.still]
+    par = [next((keep.index(j) for j in a.path(k)[-2::-1] if j in keep), -1) for k in keep]
+    bind = np.tile(np.eye(4), (len(keep), 1, 1))
+    bind[:, :3, 3] = a.at[keep]
+    label = names(a, jaw)
+    rig = SimpleNamespace(names=[label[k] for k in keep], par=np.array(par), bind=bind, v=a.v, f=f, w=a.w[:, keep], legs=False)
+    deliver(folder, rig, {name: (A[:, keep], P, speed, 1000 * miss) for name, (A, P, speed, miss, _) in clips.items()}, [name for name, clip in clips.items() if clip[4]])
 
 if __name__ == '__main__':
     what, *args = sys.argv[sys.argv.index('--') + 1:]
