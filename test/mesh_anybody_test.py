@@ -67,6 +67,10 @@ for places in ([(-.2, 0), (.2, 0)],
         # Every foot reaches its place, and none goes through the ground.
         assert miss < .01 and P[..., 2].min() > -.02, (places, name, miss, P[..., 2].min())
     assert clips['Run'][2] > clips['Walk'][2] > 0
+    # It falls on the ground, never into it, and lies still.
+    P = clips['Death'][1]
+    assert P[..., 2].min() > -.01 and abs(P[-1, :, 2].min()) < .005 and P[-1, :, 2].max() < .8 * P[0, :, 2].max(), (places, P[..., 2].min(), P[-1, :, 2].min())
+    assert np.sqrt((np.diff(P[-5:], axis=0) ** 2).sum(-1).mean(1)).max() < .003
 
 # A snake that lies in curves looks along its length with its thick end ahead, however it is turned.
 curve = [(.18 * np.sin(4 * y), y, .1) for y in np.linspace(-1, 1, 12)]

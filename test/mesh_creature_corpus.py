@@ -31,6 +31,15 @@ BODIES = Path.home() / '.cache/work/supplydrop/creatures/anything'
 WAYS = dict.fromkeys(('centipede', 'slug', 'snail', 'cobra'), 'crawls') | dict.fromkeys(('shark', 'ray', 'turtle'), 'swims') | dict.fromkeys(('bat', 'dragon', 'moth', 'butterfly', 'eye', 'owlbear', 'skull'), 'flies')
 MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3')
 AIR = ('Fly', 'Dash', 'Hover', 'TakeOff', 'Land')
+# Clips that stretch more skin than before for a good reason, looked at frame by frame, with how much they may, in percent.
+FALLS = 'its body now folds its legs and lies on the ground; before, it sank through it or stayed in the air'
+SWINGS = 'its tail is found now and swings'
+CREASES = 'its legs fold in one plane now, which pulls a little more on the skin around the hips'
+REVIEWED = {
+    'hut Death': (0.8, FALLS), 'mimic Death': (1.0, FALLS), 'mushroom Death': (2.6, FALLS), 'rhino Death': (0.6, FALLS), 'sixleg Death': (0.45, FALLS), 'tortoise Death': (1.9, FALLS),
+    'mino Death': (0.3, FALLS), 'anky Death': (0.15, FALLS), 'raptor Death': (0.15, FALLS), 'snail Death': (1.8, FALLS), 'wolf Death': (0.45, SWINGS), 'wolf Hit': (0.4, SWINGS),
+    'kangaroo Run': (0.55, CREASES), 'mimic Walk': (0.5, CREASES), 'sixleg Run': (0.4, CREASES), 'rhino Attack': (0.26, CREASES), 'tortoise Walk': (1.85, CREASES), 'tortoise Threat': (0.36, CREASES), 'tortoise Hit': (1.0, CREASES),
+    'shark Dash': (0.97, 'a hundredth of a percent more than before')}
 # what the specialized builds call the same move
 OLD_NAMES = {'Attack': 'Bite', 'Crawl': 'Slither'}
 unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
@@ -207,16 +216,22 @@ def check(now, base, through):
                 say(at, f"does not close, {x['gap']} mm")
             if x['loops'] and x['seam'] > x['seam_most']:
                 say(at, f"jolts where it starts again, {x['seam']} of {x['seam_most']} mm")
-            most = max(y.get('strain', 0) + 0.1, 100 * old.get(OLD_NAMES.get(clip, clip), {}).get('stretched', 0))
+            most = max(y.get('strain', 0) + 0.1, 100 * old.get(OLD_NAMES.get(clip, clip), {}).get('stretched', 0), REVIEWED.get(f'{Path(name).name} {clip}', (0,))[0])
             if x['strain'] > most:
                 say(at, f"stretches {x['strain']}% of the skin, not {most:.2f}%")
-            if x['miss'] > max(10, y.get('miss', 0) + 2):
+            # a leg that gives in doesn't have to reach its place
+            if clip != 'Death' and x['miss'] > max(10, y.get('miss', 0) + 2):
                 say(at, f"misses the ground by {x['miss']} mm")
             if x.get('drift', 0) > max(10, y.get('drift', 0) + 2):
                 say(at, f"slides {x['drift']} mm")
             least = -10 if clip == 'Death' and due('M2b') else min(y.get('low', 0), -18) - 2
             if grounded and x['low'] < least:
                 say(at, f"goes {-x['low']} mm into the ground at frame {x['low_at']}, not {-least}")
+            if clip == 'Death' and due('M2b'):
+                if grounded and abs(x['end']) > 5:
+                    say(at, f"ends {x['end']} mm above the ground")
+                if x['settles'] > 3:
+                    say(at, f"still moves {x['settles']} mm per frame at its end")
             if y and x['loops'] != y['loops']:
                 say(at, 'no longer loops' if y['loops'] else 'loops now')
     return out

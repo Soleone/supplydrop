@@ -110,10 +110,11 @@ class Leg:
         R = frame(way, held @ self.axis) @ frame(unit(end), self.axis).T @ R
         return hip + np.r_[np.zeros((1, 3)), np.cumsum(np.einsum('iab,ib->ia', R, self.bones), 0)], R
 
-def off_ground(A, chains, below, path, joints, v, w, floor=0.0, rounds=12):
-    """Turns the joints of each chain up until none of its skin lies in the ground. A: one pose, changed in place."""
+def to_ground(A, chains, below, path, joints, v, w, rounds=16):
+    """Turns the joints of each chain up until none of its skin lies in the ground, or down until some does.
+    A: one pose, changed in place. chains: (its joints, how far in radians it may fall)."""
     main = w.argmax(1)
-    for chain in chains:
+    for chain, fall in chains:
         under = below(chain[0])
         on = np.flatnonzero(w[:, under].sum(1) > 0.5)
         if not len(on):
@@ -122,19 +123,23 @@ def off_ground(A, chains, below, path, joints, v, w, floor=0.0, rounds=12):
         for _ in range(rounds):
             z = np.einsum('vb,vb->v', share @ A[:, 2], skin)
             i = z.argmin()
-            if z[i] > floor - 0.001:
+            up = -z[i]
+            if abs(up) < 0.001 or up < 0 and fall < 0.01:
                 break
             point = np.einsum('ab,b->a', np.einsum('j,jab->ab', share[i], A[:, :3]), skin[i])
-            turning = [k for k in path(main[on[i]]) if k in under]
-            at = np.array([A[k, :3, :3] @ joints[k] + A[k, :3, 3] for k in turning])
-            arm = point - at
+            # one that falls does so from where it hangs, one that lies in the ground bends all the way
+            turning = [k for k in path(main[on[i]]) if k in under][:None if up > 0 else max(len(chain) // 2, 1)]
+            arm = point - np.array([A[k, :3, :3] @ joints[k] + A[k, :3, 3] for k in turning]).reshape(-1, 3)
             arm[:, 2] = 0
             reach = np.linalg.norm(arm, axis=1)
             if (reach ** 2).sum() < 1e-6:
                 break
-            angles = np.clip((floor - z[i]) * reach / (reach ** 2).sum(), 0, 0.35)
-            for k, o, flat, angle in list(zip(turning, at, arm, angles))[::-1]:
-                if angle > 1e-5:
+            angles = np.clip(up * reach / (reach ** 2).sum(), -0.2, 0.35)
+            if up < 0:
+                angles *= min(1, fall / abs(angles).sum())
+                fall -= abs(angles).sum()
+            for k, flat, angle in list(zip(turning, arm, angles))[::-1]:
+                if abs(angle) > 1e-5:
                     R = spin(unit(np.cross(flat, [0, 0, 1.0])), angle)
                     parts = below(k)
                     o = A[k, :3, :3] @ joints[k] + A[k, :3, 3]
