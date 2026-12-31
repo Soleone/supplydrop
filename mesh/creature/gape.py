@@ -66,12 +66,18 @@ def lips(solid, at):
                 line = np.flatnonzero(solid[i, y])
                 under, over = line[line < z], line[line > z]
                 out.append((under[-1] + 1 if len(under) else -999, over[0] - 1 if len(over) else 999))
-        return np.median(out, 0) if len(out) > len(columns) / 3 else None
+        if len(out) <= len(columns) / 3:
+            return None
+        under, over = np.median(out, 0)
+        return under if under >= 0 else np.nan, over if over < solid.shape[2] else np.nan
     def follow(way):
         y, z, rows, last = y0, int(np.median(start)), {}, None
         while (seen := run(y, z)) is not None:
             under, over = seen
-            if last is not None:
+            if last is None:
+                if np.isnan(under) or np.isnan(over):
+                    break
+            else:
                 # what lies far below a lip is the chest, and what lies far above it a hat
                 jump = max(3, 0.25 * (last[1] - last[0]))
                 under = under if last[0] - under < jump else np.nan
@@ -85,7 +91,7 @@ def lips(solid, at):
         return rows
     rows = follow(1) | follow(-1)
     y = np.array(sorted(rows, reverse=True))
-    return y, np.array([rows[k] for k in y], float)
+    return y, np.array([rows[k] for k in y], float).reshape(-1, 2)
 
 def bite(solid, at):
     """Where a pocket opens like a mouth: hinge, places from its back to its lips with the lowest and highest air at each, and how many degrees it is open."""
@@ -112,7 +118,7 @@ def bite(solid, at):
     # a tongue may fill the middle further back than the corners of the mouth
     back = at[(at[:, 1] > hinge[1]) & (abs(at[:, 2] - hinge[2]) < 0.5 * tall.max())]
     if len(back) > 10:
-        hinge[1:] = np.percentile(back[:, 1], 95), back[back[:, 1] > np.percentile(back[:, 1], 80), 2].mean()
+        hinge[1:] = np.percentile(back[:, 1], 95), back[back[:, 1] >= np.percentile(back[:, 1], 80), 2].mean()
         y, z = np.r_[np.arange(int(hinge[1]), y.max(), -1), y], np.r_[np.tile(z[0], (int(hinge[1]) - y.max(), 1)), z]
     # the angle between floor and roof all along the front half, where the teeth meet first
     ahead = y.max() - y

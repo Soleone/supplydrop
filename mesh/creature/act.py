@@ -64,7 +64,7 @@ class Mover:
         # the part of the trunk between the hips and the neck
         self.spine = [k for k in path[1:] if k not in self.neck]
         self.wings, self.raised = self.spread() if self.way == 'flies' else ({}, 0)
-        self.limbs, self.bits = ([p for p in parts if p.joints[0] not in self.wings] for parts in (self.limbs, self.bits))
+        self.limbs, self.bits = ([p for p in parts if not self.wings.keys() & p.joints] for parts in (self.limbs, self.bits))
         self.legs = []
         for leg in a.legs:
             line = self.J[leg.joints]
@@ -93,14 +93,15 @@ class Mover:
         feet = np.mean([l['goal'] for l in self.legs], 0) if self.legs else a.v.mean(0)
         self.pivot = np.array([0, feet[1], self.h])
         # how hard each joint is pulled to its place and how much of its speed it keeps: muscles hold an arm, a tail swings
-        self.loose = {k: how for kind, how in (('tail', (0.4, 0.45)), ('limb', (0.7, 0.2)), ('bit', (0.7, 0.2))) for p in kinds[kind] if kind != 'bit' or self.long(p) > 0.15 * a.size.max() for k in p.joints if k not in self.wings}
+        self.loose = {k: how for kind, how, parts in (('tail', (0.4, 0.45), kinds['tail']), ('limb', (0.7, 0.2), self.limbs), ('bit', (0.7, 0.2), self.bits)) for p in parts if kind != 'bit' or self.long(p) > 0.15 * a.size.max() for k in p.joints}
         self.ends = {k: self.J[a.kids[k]].mean(0) if a.kids[k] else self.tip(k) for k in range(self.n)}
         self.thick = {k: self.around(k) for k in range(self.n)}
         fixed = [k for k in range(self.n) if k not in self.wings and not any(k in a.below(j) for j in self.loose) and not any(k in a.below(l['joints'][0]) for l in self.legs)]
         self.core = a.w[:, fixed].sum(1) > 0.6
         body = a.v[self.core]
         self.belly = body[:, 2].min()
-        self.flat = np.ptp(body[:, 0]) > 0.95 * np.ptp(body[:, 2])
+        wide, long, tall = np.ptp(body, 0)
+        self.flat, self.upright = wide > 0.95 * tall, tall > long
 
     def spread(self):
         """The joints of its wings, whatever their bones look like, with how far each is from where they begin (0) to their tips (1),
@@ -478,7 +479,8 @@ class Mover:
             head={0: o, 5: (-10, 0), 20: (10, 0), 48: (8, 0)}, tail={0: o, 6: (14, 30), 24: (-6, -14), 48: (-6, -10)}, jaw={0: (0,), 5: (26,), 20: (8,), 28: (14,), 48: (12,)}, arms={0: o, 5: (20, 30), 22: (6, 14), 48: (6, 10)}, free={0: (0,), 9: (0,), 19: (1,), 48: (1,)})
         if self.way == 'flies':
             # its wings give up first, and it comes down on its belly between them
-            fall |= dict(turn={0: z, 5: (-8, -5, -6), 16: (14, 4, 10), 26: (0, 4, 4), 48: (0, 4, 4)}, wings={0: rest, 6: (52, 20), 18: (30, 30), 27: (0, -4), 48: (0, 0)})
+            down = 78 if self.upright else 0
+            fall |= dict(turn={0: z, 5: (-8, -5, -6), 16: (14 + 0.5 * down, 4, 10), 26: (down, 4, 4), 48: (down, 4, 4)}, wings={0: rest, 6: (52, 20), 18: (30, 30), 27: (0, -4), 48: (0, 0)})
         out['Death'] = self.keyed(48, **fall), False, 0
         return out
 

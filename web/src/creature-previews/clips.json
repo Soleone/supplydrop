@@ -19,6 +19,7 @@
   "dragonfly": ["Walk", "Fly"],
   "eldritch": ["Idle", "Lash"],
   "fish": ["Swim", "Dash"],
+  "flyer": ["Dash", "Fly"],
   "griffin": ["Walk", "Run", "Fly"],
   "ground": ["Idle", "Lash"],
   "horse": ["Walk", "Run"],
