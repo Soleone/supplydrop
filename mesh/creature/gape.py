@@ -125,7 +125,7 @@ def bite(solid, at):
     front = ahead > 0.45 * long
     angle = np.degrees(np.arctan2(z[front, 1] + 1 - hinge[2], ahead[front]) - np.arctan2(z[front, 0] - hinge[2], ahead[front]))
     gape = np.percentile(angle, 30)
-    return (hinge, y, z, gape) if gape < 60 else None
+    return (hinge, y, z, gape) if gape < 88 else None
 
 def mouth(v, f, snout, way):
     """snout: the foremost point of its head. way: where its head points. Returns hinge, the share of the lower jaw in each point of the skin, how many degrees it is open, how long it is and how far the head is turned.
@@ -204,4 +204,4 @@ def mouth(v, f, snout, way):
     k = 1 / np.maximum(d, 0.1)
     jaw = (share[i] * k).sum(1) / k.sum(1) * (d[:, 0] < 3)
     jaw[jaw < 0.02] = 0
-    return dict(hinge=aside @ (low + (hinge + 0.5) * cell), jaw=jaw, open=gape, long=long * cell, yaw=np.degrees(yaw) + np.clip(-np.degrees(np.arctan(lead)), -40, 40))
+    return dict(hinge=aside @ (low + (hinge + 0.5) * cell), jaw=jaw, open=min(gape, 54), long=long * cell, yaw=np.degrees(yaw) + np.clip(-np.degrees(np.arctan(lead)), -40, 40))

@@ -88,10 +88,15 @@ assert 20 < found['open'] < 60 and abs(found['yaw']) < 5, found['open']
 tips = v[:, 1] < -.4
 assert found['jaw'][tips & (v[:, 2] < .4)].min() > .9 and found['jaw'][tips & (v[:, 2] > .6)].max() < .1
 assert mouth(*snout(0), np.array([0, -.6, .5]), front) is None
+wide = mouth(*snout(50), np.array([0, -.45, .5]), front)
+assert wide is not None and 40 < wide['open'] <= 54, wide
 
-# Wings of any bones beat, and the body between them hardly moves.
+# Wings of any bones beat, and the body between them hardly moves. A flyer with legs can also walk, take off and land.
 flyer = rigged(*creature(((0, -.4, .55), (0, .4, .55), .12), ((0, -.4, .6), (0, -.7, .7), .09), *(((s * .1, 0, .6), (s * .9, .1 * k, .75), .03) for s in (-1, 1) for k in (-1, 1)), *legs([(-.12, 0), (.12, 0)])))
-A, P, speed, _, loops = Mover(flyer, 'flies').deliver()['Fly']
+fclips = Mover(flyer, 'flies').deliver()
+assert {'Idle', 'Walk', 'Run', 'Hover', 'Fly', 'Dash', 'TakeOff', 'Land', 'Attack', 'Threat', 'Hit', 'Death'} == set(fclips)
+A, P, speed, _, loops = fclips['Fly']
 tips, middle = abs(flyer.v[:, 0]) > .8, abs(flyer.v[:, 0]) < .08
 assert loops and speed > 0 and np.allclose(P[0], P[-1])
 assert np.ptp(P[:, tips, 2], axis=0).min() > .5 and np.ptp(P[:, middle, 2], axis=0).max() < .35
+assert fclips['Walk'][3] < .01 and fclips['Walk'][1][..., 2].min() > -.02
