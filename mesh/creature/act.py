@@ -60,6 +60,10 @@ class Mover:
         middle = np.mean([l['goal'][1] for l in self.legs]) if self.legs else 0
         for l in self.legs:
             l['tuck'] = 0.7 if len(self.legs) > 2 and l['goal'][1] < middle else 1
+            # of six legs or more, those that reach to the front stay there, half folded
+            l['hang'] = np.array([1.0, 1])
+            if len(self.legs) >= 6 and self.J[l['joints'][0], 1] - l['goal'][1] > 0.3 * l['long']:
+                l['hang'] = np.array([-0.8, -0.2])
         self.still = self.settle()
         self.hinge_wings()
         self.h = np.median([self.J[l['joints'][0], 2] for l in self.legs]) if self.legs else 0.4 * a.size.max()
@@ -80,6 +84,8 @@ class Mover:
         wide, long, tall = np.ptp(body, 0)
         self.alert, self.proud = self.way == 'walks' and len(self.legs) == 2 and len(self.neck) >= 3, self.folds and bool(self.legs) and len(self.neck) >= 2
         self.flat, self.upright = wide > 0.95 * tall, tall > long or (self.way == 'flies' and self.belly < 0.15 * tall)
+        # one that flies comes down on its belly, or on its face when it stands taller than it is long
+        self.kneels = self.way == 'flies' and tall <= long
 
     def spread(self):
         """The joints of its wings, whatever their bones look like, with how far each is from where they begin (0) to their tips (1),
@@ -129,7 +135,8 @@ class Mover:
             shares.append(on.sum() / max(np.isin(main, [j for j in self.wings if np.sign(self.J[j, 0]) == side]).sum(), 1))
         self.folds = len(wide) == 2 and max(wide) < 0.6 and min(shares) > 0.9
         # up from level, curl of the tips, folded, held as in flight
-        self.rest = (10, 0, 1, 0) if self.folds and self.legs else (self.raised, 0, 0, 0)
+        # a bat wraps itself in them, one that stands on four legs carries them half open over its back
+        self.rest = (self.raised, 0, 0, 0) if not (self.folds and self.legs) else (10, 0, 1, 0) if len(a.legs) == 2 else (0, 35, 0.68, 0)
         if self.folds:
             self.chord = np.mean(slopes)
             # they lie along its back, but not in the ground
@@ -274,7 +281,7 @@ class Mover:
         flat = turn(tip)
         share, back, down, toes = hang
         hung = leg['bend'].line[-1] - leg['bend'].line[0]
-        hung = (1 - share) * hung + share * leg['tuck'] * np.array([0.6 * hung[0], back * leg['long'], -down * min(leg['long'], np.linalg.norm(hung[1:]))])
+        hung = (1 - share) * hung + share * leg['tuck'] * np.array([0.6 * hung[0], back * leg['hang'][0] * leg['long'], -down * leg['hang'][1] * min(leg['long'], np.linalg.norm(hung[1:]))])
         goal = (1 - free) * self.ground(leg, off, tip) + free * (line[0] + stiff[:3, :3] @ hung)
         x, turns = leg['bend'].solve(line[0], goal, stiff[:3, :3])
         if free < 0.5:
@@ -589,8 +596,11 @@ class Mover:
             head={0: o, 5: (-10, 0), 20: (10, 0), 40: (8, 0)}, tail={0: o, 6: (10, 16), 24: (-3, -7), 40: (-6, -10)}, jaw={0: (0,), 5: (26,), 20: (8,), 28: (14,), 40: (12,)}, arms={0: o, 5: (20, 30), 22: (6, 14), 40: (6, 10)}, hang={0: (0, 0, 0, 0), 12: (0, 0, 0, 0), 26: (0.4, 0.1, 1.0, 25), 40: (0.4, 0.1, 1.0, 25)})
         if self.way == 'flies':
             # its wings give up first, and it comes down on its belly between them, a little to one side
-            down = 78 if self.upright else 0
-            fall |= dict(turn={0: z, 5: (-8, -5, -6), 16: (14 + 0.5 * down, 4, 10), 26: (down, 4 + 5 * self.folds, 4 + 5 * self.folds), 40: (down, 4 + 5 * self.folds, 4 + 5 * self.folds)},
+            down = 0 if self.kneels else 78
+            # one that sat on its belly already hardly rears up and falls over to one side
+            sat = self.kneels and self.belly < 0.05 * self.a.tall
+            side = 4 + 5 * self.folds + 30 * sat
+            fall |= dict(turn={0: z, 5: (-8 + 5 * sat, -5, -6), 16: (14 + 0.5 * down, 4, 10), 26: (down, 4 + 5 * self.folds, side), 40: (down, 4 + 5 * self.folds, side)},
                 wings={0: rest, 6: wing(52, 20, 0.5), 18: wing(30, 30, 0.25), 27: wing(-14 * self.folds, -4, 0.45), 40: wing(-18 * self.folds, 0, 0.55)})
         if self.way == 'swims':
             # it turns over slowly and drifts up a little
@@ -603,13 +613,12 @@ class Mover:
                 out[name] = [c | {k: hover[t % 48][k] for k in ('wings', 'high')} for t, c in enumerate(poses)], *rest_
             fall |= dict(wings={0: hover[0]['wings'], 6: (52, 20, 0, 1), 18: (30, 30, 0, 0), 27: (0, -4, 0, 0), 40: (0, 0, 0, 0)}, high={0: (1,), 5: (1,), 22: (0,), 48: (0,)})
         poses = self.keyed(48, **fall)
-        belly = self.way == 'flies' and not self.upright
         middle = np.mean([l['goal'][1] for l in self.legs]) if self.legs else 0
         for t, c in enumerate(poses):
-            # the legs give in one after the other, those on the side to which it falls first; on its belly they slide apart instead
+            # the legs give in one after the other, those on the side to which it falls first; on its belly they fold under it instead
             first = [7 + 3 * (l['side'] <= 0) + 1.5 * self.row(l) for l in self.legs]
-            out_ = 0.3 * step((t - 8) / 14)
-            c['feet'] = [((out_ * 0.5 * l['side'], out_ * np.sign(l['goal'][1] - middle), 0), 0, 0) if belly else ((0, 0, 0), 0, step((t - at) / 7)) for l, at in zip(self.legs, first)]
+            out_ = step((t - 8) / 14) * min(self.belly / (0.3 * self.h), 1)
+            c['feet'] = [((*np.multiply((0.4 * l['side'], 0.2) if l['goal'][1] > middle else (0.1 * l['side'], -0.3), out_), 0), 0, 0) if self.kneels else ((0, 0, 0), 0, step((t - at) / 7)) for l, at in zip(self.legs, first)]
         out['Death'] = poses, False, 0
         return out
 
@@ -651,18 +660,42 @@ class Mover:
         """How far everything has come to rest in each frame of a death."""
         return step((np.arange(n) - 30) / 12)
 
-    def collapse(self, A):
+    def fall_smoothly(self, was, A, chains):
+        """Each frame was laid on the ground by itself, and joints that could turn either way would twitch: evens out over time what that
+        added to the frames as they were."""
+        near = np.exp(-0.5 * (np.arange(-6, 7) / 2.5) ** 2)
+        near /= near.sum()
+        out = A.copy()
+        for k in [k for k in self.order if any(k in self.a.below(chain[0]) for chain, _ in chains)]:
+            p = self.a.par[k]
+            before, after = (np.linalg.inv(B[:, p]) @ B[:, k] for B in (was, A))
+            more = np.pad(after[:, :3, :3] @ before[:, :3, :3].swapaxes(1, 2), ((6, 6), (0, 0), (0, 0)), 'edge')
+            u, _, w = np.linalg.svd(np.stack([np.tensordot(near, more[t:t + 13], 1) for t in range(len(A))]))
+            M = before.copy()
+            M[:, :3, :3] = u @ w @ before[:, :3, :3]
+            M[:, :3, 3] += (before[:, :3, :3] - M[:, :3, :3]) @ self.J[k]
+            out[:, k] = out[:, p] @ M
+        return out
+
+    def collapse(self, A, poses):
         """The body comes to lie on the ground, and then all that hangs from it."""
         t = np.arange(len(A))
         fallen, limp = step((t - 8) / 12), step((t - 12) / 14)
         low = self.skin(A, self.body)[..., 2].min(1)
         A[:, :, 2, 3] += (np.maximum(-low, 0) * (1 - fallen) - low * fallen)[:, None]
+        if self.kneels:
+            # its legs fold under it as it comes down
+            for pose, c in zip(A, poses):
+                for leg, (off, tip, free) in zip(self.legs, c['feet']):
+                    self.place(pose, leg, np.array(off) * self.h, tip, free, c['hang'])
         A = self.swing(A, False, limp, self.at_rest(len(A)))
         # legs that point up from a body on its back stay up, and those of one on its belly stand beside it
         side = not self.flat and self.way != 'flies'
         falls = [(self.neck, 0.8)] * bool(self.neck) + [(p, 0.5 if p is self.tail else 0.3) for p in self.hanging()] + [(l['joints'], 0.3 * side) for l in self.legs] + [(k, 0.6 * self.folds) for k in self.tops()]
+        was = A.copy()
         for pose, much in zip(A, limp):
             self.lay(pose, [(joints, much * fall) for joints, fall in falls])
+        A = self.fall_smoothly(was, A, falls)
         # what still lies in the ground lifts the whole body, a little before it would
         low = self.skin(A)[..., 2].min(1)
         up = np.maximum(-low, 0)
@@ -690,7 +723,7 @@ class Mover:
                 miss = max(miss, self.miss)
             A = np.array(A)
             if name == 'Death' and self.way != 'swims':
-                A = self.collapse(A)
+                A = self.collapse(A, poses)
             else:
                 if self.way != 'swims':
                     A[:, :, 2, 3] += np.maximum(-self.skin(A, self.core)[..., 2].min(1), 0)[:, None]
