@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mesh/creature'))
 from act import Mover
 from anatomy import Anatomy
 from gape import mouth
-from skeleton import skeleton
+from controls import Leg, spin
+from skeleton import facing, skeleton
 
 
 def tube(a, b, r, n=16):
@@ -67,10 +68,46 @@ for places in ([(-.2, 0), (.2, 0)],
         assert miss < .01 and P[..., 2].min() > -.02, (places, name, miss, P[..., 2].min())
     assert clips['Run'][2] > clips['Walk'][2] > 0
 
+# A snake that lies in curves looks along its length with its thick end ahead, however it is turned.
+curve = [(.18 * np.sin(4 * y), y, .1) for y in np.linspace(-1, 1, 12)]
+v, f = creature(*((a, b, .09) for a, b in zip(curve, curve[1:])), ((*curve[0][:2], .12), (curve[0][0] - .02, -1.12, .12), .13))
+for angle in (0, 35, 90, 180):
+    c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
+    there = v @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
+    back = facing(there, f)
+    c, s = np.cos(back), np.sin(back)
+    there = there @ np.array([[c, s, 0], [-s, c, 0], [0, 0, 1]])
+    assert np.degrees(np.arccos(np.clip(np.cos(back + np.radians(angle)), -1, 1))) < 10, (angle, np.degrees(back))
+    assert there[-160:, 1].mean() < there[:160, 1].mean() < 0 or there[-160:, 1].mean() < -.8
+
+# A leg reaches its goal in the plane of its knee, keeps its lengths and never bends the other way.
+random = np.random.default_rng(0)
+for line in ([(0, 0, 1), (0, .02, .5), (0, 0, 0)], [(0, 0, 1), (0, -.1, .6), (0, .15, .3), (0, 0, .1)], [(0, 0, .5), (.4, 0, .6), (.8, 0, 0)], [(.1, 0, 1), (.1, 0, .5), (.1, 0, 0)]):
+    line = np.array(line, float)
+    leg = Leg(line)
+    assert np.allclose(leg.solve(line[0], line[-1], np.eye(3))[0], line, atol=1e-6)
+    for goal in [line[0], line[0] - [0, 0, 5], *(line[0] + (line[-1] - line[0]) * random.uniform(.2, 1.1) + random.normal(0, .15, 3) for _ in range(100))]:
+        held = spin([0, 0, 1.0], random.uniform(-.5, .5))
+        x, R = leg.solve(line[0], goal, held)
+        assert np.allclose(np.linalg.norm(np.diff(x, axis=0), axis=1), np.linalg.norm(np.diff(line, axis=0), axis=1), atol=1e-9)
+        far = np.linalg.norm(goal - x[0])
+        if leg.spans[-1] < far < leg.long:
+            assert np.linalg.norm(x[-1] - goal) < 1e-5
+        # its hinge stays square to its bones, and the knee on its side of it
+        hinge = R[0] @ leg.axis
+        assert abs(np.diff(x, axis=0) @ hinge).max() < 1e-3
+        bends = [np.cross(a, b) @ hinge for a, b in zip(np.diff(x, axis=0), np.diff(x, axis=0)[1:])]
+        assert all(b * k > -1e-6 for b, k in zip(bends, leg.fold)), (bends, leg.fold)
+
 # Without legs it crawls or swims, and an arm is not taken for a leg.
 snake = rigged(*creature(((0, -.9, .1), (0, .9, .1), .1)))
 assert not snake.legs and 'Crawl' in Mover(snake).deliver()
 assert 'Swim' in Mover(rigged(*creature(((0, -.5, .5), (0, .5, .5), .2), ((-.7, 0, .5), (.7, 0, .5), .04))), 'swims').deliver()
+# Water has no floor: it moves the same wherever it is.
+fish = lambda high: Mover(rigged(*creature(((0, -.5, .5 + high), (0, .5, .5 + high), .2), ((-.7, 0, .5 + high), (.7, 0, .5 + high), .04), ((0, .5, .5 + high), (0, 1, .6 + high), .05))), 'swims').deliver()
+here, up = fish(0), fish(.5)
+for name in here:
+    assert abs(up[name][1] - [0, 0, .5] - here[name][1]).max() < 1e-5, name
 person = rigged(*creature(((0, 0, .8), (0, 0, 1.3), .15), ((0, 0, 1.4), (0, 0, 1.65), .1), ((-.6, 0, 1.2), (.6, 0, 1.2), .05), *legs([(-.2, 0), (.2, 0)], .8)))
 assert len(person.legs) == 2 and sum(part.kind == 'limb' for part in person.parts) == 2, str(person)
 

@@ -3,7 +3,7 @@ Not part of `pnpm check`: the bodies are private files. Run with $MESH_MODELS/tr
 
     test/mesh_creature_corpus.py OUT                                      measures all into OUT/report.json
     test/mesh_creature_corpus.py OUT --against BASE/report.json --through M1   and checks it against an earlier report
-    test/mesh_creature_corpus.py OUT --only dragon,bat --save             also writes their clips, for rendering
+    test/mesh_creature_corpus.py OUT --save dragon,bat       also writes their clips, for rendering
 
 --through: the last finished milestone of the plan, in the order of MILESTONES. Its checks and those before it count."""
 import argparse
@@ -49,9 +49,12 @@ def sha(*data):
     return hashlib.sha256(b''.join(data)).hexdigest()[:16]
 
 
+FITTING = [(CODE / name).read_bytes() for name in ('skeleton.py', 'anatomy.py', 'gape.py')]
+
+
 def bones(body, fits):
     """The fitted skeleton, kept until the body or the code that fits it changes."""
-    kept = fits / f"{sha(body.read_bytes(), *((CODE / name).read_bytes() for name in ('skeleton.py', 'anatomy.py', 'gape.py')))}.npz"
+    kept = fits / f"{sha(body.read_bytes(), *FITTING)}.npz"
     if not kept.exists():
         fits.mkdir(parents=True, exist_ok=True)
         d = np.load(body)
@@ -69,13 +72,16 @@ def normals(v, f):
     return np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
 
 
-def measure(rig, A, P, loops):
-    """What is wrong with one clip. Lengths in millimeters, shares in percent."""
+def at_rest(rig):
     E = edges(rig.f)
     rest = np.linalg.norm(rig.v[E[:, 0]] - rig.v[E[:, 1]], axis=1)
-    E, rest = E[rest > 1e-6], rest[rest > 1e-6]
-    main = rig.w.argmax(1)
-    on, still = main[rig.f[:, 0]], unit(normals(rig.v, rig.f))
+    return E[rest > 1e-6], rest[rest > 1e-6], rig.w.argmax(1), unit(normals(rig.v, rig.f))
+
+
+def measure(rig, A, P, loops):
+    """What is wrong with one clip. Lengths in millimeters, shares in percent."""
+    E, rest, main, still = rig.still = getattr(rig, 'still', None) or at_rest(rig)
+    on = main[rig.f[:, 0]]
     pulled, pressed, flipped, worst = np.zeros(len(E), bool), np.zeros(len(E), bool), np.zeros(len(rig.f), bool), (0, 0, 0)
     for t, (a, p) in enumerate(zip(A, P)):
         long = np.linalg.norm(p[E[:, 0]] - p[E[:, 1]], axis=1)
@@ -222,17 +228,18 @@ def main():
     ask.add_argument('--against', type=Path)
     ask.add_argument('--through', choices=MILESTONES, default='M0')
     ask.add_argument('--only', help='names such as dragon,compare/bat')
-    ask.add_argument('--save', action='store_true')
+    ask.add_argument('--save', default='', help='the same')
     ask.add_argument('--workers', type=int, default=2)
     ask = ask.parse_args()
-    wanted = {name: p for name, p in places().items() if not ask.only or name in ask.only.split(',') or Path(name).name in ask.only.split(',')}
+    named = lambda name, words: name in words.split(',') or Path(name).name in words.split(',')
+    wanted = {name: p for name, p in places().items() if not ask.only or named(name, ask.only)}
     # the same body may lie in two places
     first = {}
     for name, p in wanted.items():
         first.setdefault(sha((p / 'body.npz').read_bytes()), name)
     names = {name: first[sha((p / 'body.npz').read_bytes())] for name, p in wanted.items()}
     ask.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(name, wanted[name], ask.out.parent / 'fits', ask.out / name if ask.save else None) for name in first.values()]
+    jobs = [(name, wanted[name], ask.out.parent / 'fits', ask.out / name if named(name, ask.save) else None) for name in sorted(first.values(), key=lambda name: -(wanted[name] / 'body.npz').stat().st_size)]
     done = {}
     with Pool(ask.workers) as pool:
         for name, facts in pool.imap_unordered(one, jobs):
