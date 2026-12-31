@@ -32,6 +32,7 @@ class Mover:
         self.many, self.creeps = self.way in ('walks', 'crawls') and a.many_legs(), self.way == 'crawls'
         if self.many:
             self.way = 'walks'
+            a.find_feelers()
         if self.way != 'walks' and (self.way != 'flies' or len(a.legs) < 2):
             a.release_legs()
         if self.way == 'crawls':
@@ -521,9 +522,19 @@ class Mover:
         s = (self.J[:, 1] - front) / long
         out = []
         for t in range(frames + 1):
+            if self.many:
+                arms = self.feeling(p)
             p = 2 * np.pi * beat * t / frames
             A = np.tile(np.eye(4), (self.n, 1, 1))
             if self.way != 'crawls' and wide > 0.75 * long:
+    def feeling(self, p, up=0):
+        """Feelers held up off the ground, wherever they point, that take turns to reach higher."""
+        out = []
+        for limb in self.limbs:
+            way = unit((self.ends[limb.joints[-1]] - self.J[limb.joints[0]])[:2])
+            out.append((20 + up + 9 * np.sin(2 * np.pi * p + limb.side)) * np.array([abs(way[0]), -way[1]]))
+        return out
+
                 # wings of flesh: the tips move most, and the back edge follows the front
                 side = self.J[:, 0] / (wide / 2)
                 bend = np.degrees(reach * 1.6) * abs(side) ** 0.8 * np.sin(p - 2.2 * s) * np.sign(side)
@@ -561,7 +572,7 @@ class Mover:
             for one in ('jaw', 'high', 'sway', 'rear', 'over'):
                 c[one] = c.pop(one, (0,))[0]
             arm = c.pop('arms', (0, 0))
-            c['limbs'] = [arm if self.hangs(l) else (arm[0] * 0.6 + arm[1] * 0.4, 0) for l in self.limbs]
+            c['limbs'] = self.feeling(0) if self.many else [arm if self.hangs(l) else (arm[0] * 0.6 + arm[1] * 0.4, 0) for l in self.limbs]
             c['feet'] = [((0, 0, 0), 0, free)] * len(self.legs)
             if self.way == 'crawls':
                 # its front rises, the rest stays on the ground
@@ -784,6 +795,8 @@ class Mover:
             return A
         ids = [k for k in self.order if k in self.a.below(self.tail[0])]
         n = len(A) - 1 if loops else len(A)
+                # they begin and end as in its Idle
+                c['limbs'] = self.feeling(t / (len(poses) - 1), 0.6 * c['rear'])
         R = A[:n, [self.a.par[k] for k in ids], :3, :3].swapaxes(-1, -2) @ A[:n, ids, :3, :3]
         for _ in range(300):
             after = np.roll(R, -1, 0)
@@ -813,6 +826,7 @@ class Mover:
         low = self.skin(A, self.body)[..., 2].min(1)
         A[:, :, 2, 3] += (np.maximum(-low, 0) * (1 - fallen) - low * fallen)[:, None]
         if self.kneels:
+                c['limbs'] = self.feeling(t / frames)
             # its legs fold under it as it comes down
             for pose, c in zip(A, poses):
                 for leg, (off, tip, free) in zip(self.legs, c['feet']):

@@ -215,6 +215,20 @@ class Anatomy:
         under = [self.v[on & (abs(self.v[:, 1] - y) < 0.02 * self.size.max()), 2].min(initial=self.tall) for y in places]
         return np.median(under) > 0.15 * self.tall
 
+    def find_feelers(self):
+        """The first pair of many legs is feelers when both reach further ahead than all that isn't leg, and clearly more to the front than the pair behind them."""
+        rows = sorted(((i, j) for i, j in enumerate(pairs(self)) if j is not None and i < j), key=lambda ij: sum(self.at[self.legs[i].joints[0], 1] for i in ij))
+        if len(rows) < 5:
+            return
+        body = np.isin(self.w.argmax(1), [k for leg in self.legs for k in self.below(leg.joints[0])], invert=True)
+        def ahead(i):
+            way = self.at[self.legs[i].joints[-1]] - self.at[self.legs[i].joints[0]]
+            return np.degrees(np.arctan2(-way[1], abs(way[0])))
+        first, second = rows[0], rows[1]
+        if all(self.at[self.legs[i].joints[-1], 1] < self.v[body, 1].min() for i in first) and min(ahead(i) for i in first) > max(ahead(i) for i in second) + 15:
+            self.parts += [Part('limb', self.legs[i].joints, self.legs[i].side) for i in first]
+            self.legs = [leg for i, leg in enumerate(self.legs) if i not in first]
+
     def release_legs(self):
         """What doesn't walk has fins where another has legs."""
         self.parts += [Part('limb' if leg.side else 'bit', leg.joints, leg.side) for leg in self.legs]

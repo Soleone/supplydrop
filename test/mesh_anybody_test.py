@@ -242,3 +242,15 @@ for bow, lost in ((0, ()), (.12, ()), (0, (7,))):
     assert P[36][front, 2].mean() > many.v[front, 2].mean() + .15 and abs(P[36][rear, 2].mean() - many.v[rear, 2].mean()) < .05
     P = mclips['Death'][1]
     assert P[..., 2].min() > -.01 and abs(P[-1, :, 2].min()) < .005
+
+# Feelers that rest on the ground ahead of it are found as legs, but it doesn't walk on them.
+back = [(0, y, .17) for y in np.linspace(-1, 1, 9)]
+feet = [(s, y) for y in np.linspace(-.85, .85, 10) for s in (-1, 1)]
+probing = rigged(*creature(*((a, b, .06) for a, b in zip(back, back[1:])), ((0, -1, .18), (0, -1.12, .18), .09), ((0, 1, .17), (0, 1.3, .22), .03),
+    *(tube_ for s in (-1, 1) for tube_ in (((s * .05, -1.1, .18), (s * .17, -1.3, .2), .025), ((s * .17, -1.3, .2), (s * .25, -1.5, .03), .025))),
+    *(tube_ for s, y in feet for tube_ in (((0, y, .17), (s * .2, y, .2), .025), ((s * .2, y, .2), (s * .3, y, .03), .025)))))
+assert len(probing.legs) == 22 and probing.many_legs(), str(probing)
+prober = Mover(probing, 'crawls')
+assert len(prober.legs) == 20 and len(prober.limbs) == 2
+P = prober.deliver()['Crawl'][1]
+assert P[:, probing.v[:, 1] < -1.4, 2].min() > .015, P[:, probing.v[:, 1] < -1.4, 2].min()
