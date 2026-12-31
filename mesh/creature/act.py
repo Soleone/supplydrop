@@ -46,10 +46,10 @@ def reach(line, goal, bow):
 class Mover:
 
     def __init__(self, a, way=None, jaw=None, yaw=0):
-        """way: walks, crawls or swims. What stands on legs walks unless told otherwise. jaw: the joint that opens its mouth, if it has one. yaw: how far its head is turned."""
+        """way: walks, crawls, swims or flies. What stands on legs walks unless told otherwise. jaw: the joint that opens its mouth, if it has one. yaw: how far its head is turned."""
         self.jaw, self.side = jaw, turn(0, yaw)
         self.way = way or ('walks' if a.legs else 'crawls')
-        if self.way in ('crawls', 'swims'):
+        if self.way != 'walks':
             a.release_legs()
         if self.way == 'crawls':
             # its sole lies on the ground and is part of the body
@@ -63,6 +63,8 @@ class Mover:
         path = a.path(self.neck[0]) if self.neck else []
         # the part of the trunk between the hips and the neck
         self.spine = [k for k in path[1:] if k not in self.neck]
+        self.wings, self.raised = self.spread() if self.way == 'flies' else ({}, 0)
+        self.limbs, self.bits = ([p for p in parts if p.joints[0] not in self.wings] for parts in (self.limbs, self.bits))
         self.legs = []
         for leg in a.legs:
             line = self.J[leg.joints]
@@ -91,22 +93,54 @@ class Mover:
         feet = np.mean([l['goal'] for l in self.legs], 0) if self.legs else a.v.mean(0)
         self.pivot = np.array([0, feet[1], self.h])
         # how hard each joint is pulled to its place and how much of its speed it keeps: muscles hold an arm, a tail swings
-        self.loose = {k: how for kind, how in (('tail', (0.4, 0.45)), ('limb', (0.7, 0.2)), ('bit', (0.7, 0.2))) for p in kinds[kind] if kind != 'bit' or self.long(p) > 0.15 * a.size.max() for k in p.joints}
+        self.loose = {k: how for kind, how in (('tail', (0.4, 0.45)), ('limb', (0.7, 0.2)), ('bit', (0.7, 0.2))) for p in kinds[kind] if kind != 'bit' or self.long(p) > 0.15 * a.size.max() for k in p.joints if k not in self.wings}
         self.ends = {k: self.J[a.kids[k]].mean(0) if a.kids[k] else self.tip(k) for k in range(self.n)}
         self.thick = {k: self.around(k) for k in range(self.n)}
-        fixed = [k for k in range(self.n) if not any(k in a.below(j) for j in self.loose) and not any(k in a.below(l['joints'][0]) for l in self.legs)]
+        fixed = [k for k in range(self.n) if k not in self.wings and not any(k in a.below(j) for j in self.loose) and not any(k in a.below(l['joints'][0]) for l in self.legs)]
         self.core = a.w[:, fixed].sum(1) > 0.6
         body = a.v[self.core]
         self.belly = body[:, 2].min()
         self.flat = np.ptp(body[:, 0]) > 0.95 * np.ptp(body[:, 2])
 
+    def spread(self):
+        """The joints of its wings, whatever their bones look like, with how far each is from where they begin (0) to their tips (1),
+        and how many degrees they are raised: all that reaches out to the sides further than its body and what hangs below that."""
+        a, half = self.a, abs(self.a.v[:, 0]).max()
+        hang = {k for p in self.limbs + self.bits if abs(self.J[p.joints[-1], 0]) < 0.6 * half and self.J[p.joints[-1], 2] < self.J[a.root, 2] for k in p.joints}
+        middle = {a.root, *self.spine, *self.neck, *self.tail}
+        body = np.isin(a.w.argmax(1), list(middle))
+        self.begin = np.clip(np.quantile(abs(a.v[body, 0]), 0.8), 0.06 * half, 0.4 * half)
+        out = {k: (abs(self.J[k, 0]) - self.begin) / (half - self.begin) for k in range(self.n) if k not in hang | middle and abs(self.J[k, 0]) > self.begin}
+        self.half = half
+        near = [self.J[k, 2] for k, u in out.items() if u < 0.3]
+        self.shoulder = np.median(near) if near else self.J[a.root, 2]
+        # how far they are raised as they were modelled
+        far = np.array([self.J[k] for k, u in out.items() if u > 0.5]).reshape(-1, 3)
+        return out, np.degrees(np.arctan2(far[:, 2] - self.shoulder, abs(far[:, 0]) - self.begin)).mean() if len(far) else 0
+
+    def flap(self, A, up, curl):
+        """Turns the wings about where they begin, up from level by some degrees, and their tips by curl more."""
+        u = np.linspace(0, 1, 65)
+        way = np.radians(up - self.raised + curl * u)
+        along = np.r_[0, np.cumsum((np.cos(way[1:]) + np.cos(way[:-1])) / 128)], np.r_[0, np.cumsum((np.sin(way[1:]) + np.sin(way[:-1])) / 128)]
+        long = self.half - self.begin
+        for k, at in self.wings.items():
+            side, p = np.sign(self.J[k, 0]), self.a.par[k]
+            while p in self.wings:
+                p = self.a.par[p]
+            R = turn(0, 0, -side * (up - self.raised + curl * at))
+            base = [side * (self.begin + long * np.interp(at, u, along[0])), 0, self.shoulder + long * np.interp(at, u, along[1])]
+            M = np.eye(4)
+            M[:3, :3], M[:3, 3] = R, base - R @ [side * (self.begin + long * at), 0, self.shoulder]
+            A[k] = A[max(p, 0)] @ M
+
     def settle(self):
         """Leaves each point of the skin to the four joints that move it most. Those inside the body that never bend by themselves count as
         the one they follow, or they would take the place of joints that do. Returns them."""
         a = self.a
-        bend = {a.root, self.jaw, *self.spine, *self.neck, *self.tail} | {k for part in a.legs + self.limbs + self.bits for k in part.joints}
+        bend = {a.root, self.jaw, *self.spine, *self.neck, *self.tail, *self.wings} | {k for part in a.legs + self.limbs + self.bits for k in part.joints}
         # a wave goes through all of them
-        still = [k for k in self.order if k not in bend and self.way == 'walks']
+        still = [k for k in self.order if k not in bend and self.way in ('walks', 'flies')]
         for k in still[::-1]:
             a.w[:, a.par[k]] += a.w[:, k]
             a.w[:, k] = 0
@@ -169,6 +203,8 @@ class Mover:
                 M = np.eye(4)
                 M[:3, :3], M[:3, 3] = g[k], J[k] - g[k] @ J[k]
                 A[k] = A[self.a.par[k]] @ M
+        if self.wings:
+            self.flap(A, *c['wings'])
         A[:, :3, 3] += self.pulled(A, c['feet'])
         self.miss = 0
         for leg, (off, tip, free) in zip(self.legs, c['feet']):
@@ -278,7 +314,7 @@ class Mover:
     # the clips
 
     def calm(self, **more):
-        return dict(move=(0, 0, 0), turn=(0, 0, 0), spine=(0, 0), neck=(0, 0), head=(0, 0), tail=(0, 0), wag=0, time=0, jaw=0, limbs=[(0, 0)] * len(self.limbs),
+        return dict(move=(0, 0, 0), turn=(0, 0, 0), spine=(0, 0), neck=(0, 0), head=(0, 0), tail=(0, 0), wag=0, time=0, jaw=0, wings=(self.raised, 0), limbs=[(0, 0)] * len(self.limbs),
             feet=[((0, 0, 0), 0, 0)] * len(self.legs)) | more
 
     def slack(self, low):
@@ -395,10 +431,25 @@ class Mover:
             out.append(self.calm(**c))
         return out
 
+    def beat(self, frames, times, size, lean, mean=12):
+        """Wing beats: down fast and wide, up slower with the tips trailing, and the body rises as they go down."""
+        out = []
+        for t in range(frames + 1):
+            p = 2 * np.pi * times * t / frames
+            q = p + 0.35 * np.sin(p)
+            out.append(self.calm(move=(0, 0, -0.10 * size / 45 * np.cos(q - 0.5)), turn=(lean + 2 * np.sin(q), 0, 0), neck=(-0.7 * lean - 1.5 * np.sin(q), 0), wag=4, time=t / frames,
+                wings=(mean + size * np.cos(q), 0.55 * size * np.sin(q)), limbs=[(2 * np.sin(q), -0.6 * lean)] * len(self.limbs)))
+        return out
+
+    def flight(self):
+        return {'Idle': (self.beat(48, 2, 32, 0), True, 0), 'Fly': (self.beat(18, 1, 42, 10), True, 1.6 * 2 * self.half), 'Dash': (self.beat(12, 1, 46, 18), True, 3.2 * 2 * self.half)}
+
     def clips(self):
         """name -> (poses, whether it loops, meters per second)"""
         o = (0, 0)
         z = (0, 0, 0)
+        # where the wings are when a beat begins
+        rest = (44, 0)
         breath = 2 * np.pi * np.arange(73) / 72
         out = {'Idle': ([self.calm(move=(0, 0, -0.012 * (1 - np.cos(b))), spine=(0.6 * np.sin(b), 0), neck=(1.5 * np.sin(b), 5 * np.sin(b)), head=(0, 4 * np.sin(b)), wag=5, time=b / 2 / np.pi, jaw=1.5 * (1 - np.cos(b)),
             limbs=[(2.5 * np.sin(b), 2 * np.sin(b))] * len(self.limbs)) for b in breath], True, 0)}
@@ -409,20 +460,25 @@ class Mover:
             poses, speed = self.gait(15, 1.7, 0.42, 0.26, 0.10, 0.035, 6 if two else 2)
             out['Run'] = poses, True, speed
         else:
-            for name, frames, reach, far in ((('Swim', 40, 0.07, 0.6), ('Dash', 20, 0.1, 0.9)) if self.way == 'swims' else (('Crawl', 40, 0.06, 0.4), ('Dash', 22, 0.08, 0.5))):
+            for name, frames, reach, far in () if self.way == 'flies' else ((('Swim', 40, 0.07, 0.6), ('Dash', 20, 0.1, 0.9)) if self.way == 'swims' else (('Crawl', 40, 0.06, 0.4), ('Dash', 22, 0.08, 0.5))):
                 if self.a.size[0] > 0.75 * self.a.size[1] and self.way == 'swims':
                     reach *= 5
                 out[name] = self.wave(frames, reach), True, far * self.a.size[1] * FPS / frames
+        if self.way == 'flies':
+            out |= self.flight()
         reach_ = 0.3 if self.legs else 0.2
         out['Attack'] = self.keyed(30, move={0: z, 9: (0, 0.6 * reach_, -0.10), 13: (0, -reach_, -0.06), 17: (0, -0.8 * reach_, -0.05), 30: z}, turn={0: z, 9: (-7, 0, 0), 13: (9, 0, 0), 17: (6, 0, 0), 30: z},
-            neck={0: o, 9: (-22, 0), 13: (18, 0), 17: (12, 0), 30: o}, head={0: o, 9: (-14, 0), 13: (6, 0), 15: (8, 8), 18: (6, -8), 30: o}, tail={0: o, 9: (14, 0), 13: (-10, 0), 30: o}, jaw={0: (0,), 8: (12,), 12: (36,), 15: (1,), 30: (0,)}, arms={0: o, 9: (18, -35), 13: (4, 75), 17: (2, 55), 30: o}), False, 0
+            wings={0: rest, 9: (50, 10), 14: (-28, -14), 30: rest}, neck={0: o, 9: (-22, 0), 13: (18, 0), 17: (12, 0), 30: o}, head={0: o, 9: (-14, 0), 13: (6, 0), 15: (8, 8), 18: (6, -8), 30: o}, tail={0: o, 9: (14, 0), 13: (-10, 0), 30: o}, jaw={0: (0,), 8: (12,), 12: (36,), 15: (1,), 30: (0,)}, arms={0: o, 9: (18, -35), 13: (4, 75), 17: (2, 55), 30: o}), False, 0
         out['Threat'] = self.keyed(56, move={0: z, 10: (0, 0.12 * reach_, -0.12), 18: (0, 0, 0.02), 42: (0, 0, 0.01), 56: z}, turn={0: z, 10: (4, 0, 0), 18: (-7, 0, 0), 24: (-6, 5, 2), 31: (-6, -5, -2), 38: (-6, 4, 1), 56: z},
-            neck={0: o, 10: (14, 0), 18: (-18, 0), 42: (-14, 0), 56: o}, head={0: o, 10: (8, 0), 18: (-10, 0), 24: (-8, 10), 31: (-8, -10), 38: (-8, 8), 56: o}, tail={0: o, 18: (16, 0), 42: (12, 0), 56: o}, jaw={0: (0,), 10: (2,), 18: (32,), 26: (24,), 34: (32,), 42: (26,), 56: (0,)}, arms={0: o, 10: (4, -10), 18: (38, 30), 42: (34, 26), 56: o}), False, 0
-        out['Hit'] = self.keyed(18, move={0: z, 3: (0.05, 0.14, -0.10), 18: z}, turn={0: z, 3: (-6, -9, 6), 9: (2, 3, -2), 18: z}, spine={0: o, 3: (-4, -8), 18: o}, neck={0: o, 3: (-16, 18), 9: (5, -5), 18: o}, tail={0: o, 4: (10, -30), 11: (0, 10), 18: o}, jaw={0: (0,), 3: (20,), 10: (4,), 18: (0,)}, arms={0: o, 3: (14, 20), 18: o}), False, 0
+            wings={0: rest, 10: (-5, -10), 18: (48, 8), 26: (36, -8), 34: (48, 8), 42: (40, 0), 56: rest}, neck={0: o, 10: (14, 0), 18: (-18, 0), 42: (-14, 0), 56: o}, head={0: o, 10: (8, 0), 18: (-10, 0), 24: (-8, 10), 31: (-8, -10), 38: (-8, 8), 56: o}, tail={0: o, 18: (16, 0), 42: (12, 0), 56: o}, jaw={0: (0,), 10: (2,), 18: (32,), 26: (24,), 34: (32,), 42: (26,), 56: (0,)}, arms={0: o, 10: (4, -10), 18: (38, 30), 42: (34, 26), 56: o}), False, 0
+        out['Hit'] = self.keyed(18, move={0: z, 3: (0.05, 0.14, -0.10), 18: z}, turn={0: z, 3: (-6, -9, 6), 9: (2, 3, -2), 18: z}, spine={0: o, 3: (-4, -8), 18: o}, wings={0: rest, 3: (45, 20), 9: (-10, -10), 18: rest}, neck={0: o, 3: (-16, 18), 9: (5, -5), 18: o}, tail={0: o, 4: (10, -30), 11: (0, 10), 18: o}, jaw={0: (0,), 3: (20,), 10: (4,), 18: (0,)}, arms={0: o, 3: (14, 20), 18: o}), False, 0
         # a tall body falls on its side, a flat one rolls on its back
         roll = {0: z, 5: (-6, -5, -6), 14: (4, 0, 50), 25: (0, 4, 182), 29: (0, 4, 174), 33: (0, 4, 178), 48: (0, 4, 178)} if self.flat else {0: z, 5: (-6, -5, -6), 14: (4, 0, 30), 23: (0, 4, 88), 27: (0, 4, 84), 31: (0, 4, 87), 48: (0, 4, 87)}
         fall = dict(turn=roll, move={0: z, 5: (0, 0.08, 0.02), 14: (0.05, 0.05, -0.35), 48: (0.05, 0.05, -0.35)}, neck={0: o, 5: (-20, 14), 20: (10, 0), 26: (4, 0), 48: (6, 0)},
             head={0: o, 5: (-10, 0), 20: (10, 0), 48: (8, 0)}, tail={0: o, 6: (14, 30), 24: (-6, -14), 48: (-6, -10)}, jaw={0: (0,), 5: (26,), 20: (8,), 28: (14,), 48: (12,)}, arms={0: o, 5: (20, 30), 22: (6, 14), 48: (6, 10)}, free={0: (0,), 9: (0,), 19: (1,), 48: (1,)})
+        if self.way == 'flies':
+            # its wings give up first, and it comes down on its belly between them
+            fall |= dict(turn={0: z, 5: (-8, -5, -6), 16: (14, 4, 10), 26: (0, 4, 4), 48: (0, 4, 4)}, wings={0: rest, 6: (52, 20), 18: (30, 30), 27: (0, -4), 48: (0, 0)})
         out['Death'] = self.keyed(48, **fall), False, 0
         return out
 

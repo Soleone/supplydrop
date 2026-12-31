@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fitting, links } from '../src/catalog.js';
 import { briefStore } from '../src/briefs.js';
-import { creatureBuilds, wanted } from '../src/drafts.js';
+import { anyShape, creatureBuilds, wanted } from '../src/drafts.js';
 import { addProject, planFetch, setProjectSettings } from '../src/fetch.js';
 import { meshJobs } from '../src/mesh-generate.js';
 import { brief } from '../src/openai-images.js';
@@ -253,9 +253,9 @@ test('generate.models: nothing goes to OpenAI until someone chose it', async t =
 });
 
 test('generate.creature: every animal has a body to be drawn over', () => {
-  for (const body of new Set(Object.values(creatureBuilds))) {
+  for (const [build, body] of Object.entries(creatureBuilds)) {
     // A creature of any shape is drawn from its description alone.
-    if (body !== 'any') assert.ok(existsSync(new URL(`../mesh/creature/pose-${body}.png`, import.meta.url)), body);
+    if (!anyShape(build)) assert.ok(existsSync(new URL(`../mesh/creature/pose-${body}.png`, import.meta.url)), body);
     assert.doesNotMatch(brief.creature('a beast', 'plain', body), /undefined/, body);
   }
 });

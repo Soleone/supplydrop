@@ -135,7 +135,7 @@ CLOSE_UP = ("Sharpen this blurry picture and add fine detail. Change nothing els
 # hair grows some.
 TIDY = "Remove every loose strand of hair beside the face, at the ears and at the neck, so that the ears and the neck are bare. "
 # Not an animal but how it gets around, for a creature of any shape. Its bones are read from the mesh.
-ANYBODY = {"walker": "walks", "crawler": "crawls", "swimmer": "swims"}
+ANYBODY = {"walker": "walks", "crawler": "crawls", "swimmer": "swims", "flyer": "flies"}
 BUGS = ("spider", "scorpion", "crab", "ant", "beetle", "wasp", "dragonfly", "moth")
 HUMAN_ASSEMBLIES = ("freeform", "metahuman-garment")
 

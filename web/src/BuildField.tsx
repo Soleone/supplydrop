@@ -5,6 +5,7 @@ const anyShape: Record<string, string> = {
   walker: "Any shape that walks",
   crawler: "Any shape that crawls",
   swimmer: "Any shape that swims",
+  flyer: "Any shape that flies",
 };
 
 /** The animal a creature is built like. */

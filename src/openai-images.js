@@ -94,7 +94,7 @@ export const brief = {
   // A horned monster on the legs of a rex gets the head of a bull and a second tail unless the model is called a dinosaur.
   creature: (subject, style = defaultStyle, body = 'legs', heads = 1, parts = [], build = body) => {
     // Naming limbs, feet or a stance makes a painter add legs to a snail.
-    if (body === 'any') return `${subject}, with exactly the anatomy the description says and nothing added to it. The whole creature is in frame and centered, isolated on a plain light grey background, in three-quarter view from slightly above, heading to the left and towards the camera. It rests calmly, its body straight and level, and nothing about it is folded, crossed or hidden behind something else. Its mouth, if it has one, is wide open. Soft even neutral studio lighting, no cast shadows, no text. Game creature${withStyle(style)}. Realistic PBR materials.`;
+    if (['any', 'winged'].includes(body)) return `${subject}, with exactly the anatomy the description says and nothing added to it. The whole creature is in frame and centered, isolated on a plain light grey background, in three-quarter view from slightly above, heading to the left and towards the camera. It rests calmly, its body straight and level, and nothing about it is folded, crossed or hidden behind something else. ${body === 'winged' ? 'Its wings are spread wide to its left and right, a little above level, and seen from tip to tip. ' : ''}Its mouth, if it has one, is wide open. Soft even neutral studio lighting, no cast shadows, no text. Game creature${withStyle(style)}. Realistic PBR materials.`;
     let pose = parts.length ? hybridPose(body, parts) : creaturePose[body];
     // FLUX draws horns wherever it reads the word, so a bull without them is described without it.
     if (hornless.test(subject) && pose.includes(ownHorns)) {
@@ -140,7 +140,7 @@ export function pictureBrief({ kind, prompt, style, assembly, body, build, heads
   if (reference) return referenceBrief + asked;
   if (!examples.length) return asked;
   // FLUX.2 follows a word like realistic over the pictures.
-  return exampleBrief(examples.length, ['prop', 'image'].includes(kind) || body === 'any' ? 1 : 2) + asked.replace(' Realistic PBR materials.', '');
+  return exampleBrief(examples.length, ['prop', 'image'].includes(kind) || ['any', 'winged'].includes(body) ? 1 : 2) + asked.replace(' Realistic PBR materials.', '');
 }
 
 // Draws with the ChatGPT plan's image model and returns PNG bytes. pose is the picture a new character or creature is

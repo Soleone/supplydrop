@@ -1,6 +1,6 @@
 """A creature of any shape, by what its mesh looks like and not by what animal it is.
 blender -b -P anybody.py -- read in.glb folder             writes body.blend and body.npz (v, f) for skeleton.py
-blender -b -P anybody.py -- move folder walks|crawls|swims  reads bones.npz and writes mouth.blend, rigged.npz, one file per clip and clips.json
+blender -b -P anybody.py -- move folder walks|crawls|swims|flies  reads bones.npz and writes mouth.blend, rigged.npz, one file per clip and clips.json
 Either writes reject.txt when the mesh is not worth rigging."""
 import sys, bpy, numpy as np
 from pathlib import Path
@@ -70,6 +70,8 @@ def move(folder, way):
     jaw = give_jaw(a, d) if 'jaw' in d else None
     print('jaw', jaw is not None)
     mover = Mover(a, way, jaw, d['yaw'] if 'jaw' in d else 0)
+    if way == 'flies' and {np.sign(a.at[k, 0]) for k in mover.wings} != {-1, 1}:
+        raise Reject('No wings stand out on both sides of this mesh')
     clips = mover.deliver()
     bpy.ops.wm.open_mainfile(filepath=str(folder / 'body.blend'))
     bpy.data.objects['Creature'].data.vertices.foreach_set('co', a.v.astype(np.float32).ravel())
