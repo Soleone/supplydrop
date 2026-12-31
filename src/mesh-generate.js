@@ -16,7 +16,7 @@ import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
 import { judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
 import { buildWithLlm, llmOf } from './llm-builder.js';
-import { creatureBuilds, draftStore, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, stepsFor, wanted } from './drafts.js';
+import { anyShape, creatureBuilds, draftStore, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, stepsFor, wanted } from './drafts.js';
 import { finishedNote } from './finished-note.js';
 import { soundModel } from './generate.js';
 import { generationQueue, onlineQueue } from './generation-queue.js';
@@ -603,7 +603,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // What characters and creatures are painted over.
   function posePicture(kind, build) {
-    if (kind === 'prop' || kind === 'image') return;
+    if (kind === 'prop' || kind === 'image' || anyShape(build)) return;
     if (kind === 'creature') return readFileSync(script(`creature/pose-${creatureBuilds[build]}.png`));
     return host.read('mannequin/pose-open.png');
   }

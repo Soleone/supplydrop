@@ -272,6 +272,13 @@ and prefers pictures where both are right. If none is, the best one is still bui
 Satyrs, minotaurs and werewolves are cut at the waist the same way. `upright.py` gives what is left, two legs and maybe a tail, the rig of a bird
 without its neck and wings, and `human.py` puts the rest on top, animal's head and all. `mouth.py` opens the muzzle of a minotaur or werewolf, from the folder `head`; one without a clear mouth keeps it closed.
 
+The builds `walker`, `crawler` and `swimmer` are for a creature of any shape and know no animals. `anybody.py` calls three steps that
+know nothing but geometry. `skeleton.py` fills the mesh with small cells and finds a branch for everything that sticks out, then
+weighs the skin by its distance through the flesh. `anatomy.py` tells from those branches which are legs, the head, a tail, arms or just
+bits. `act.py` has one set of moves for what these parts do, measured in the creature's own legs: feet keep their place, any number of
+legs take turns, and what hangs loose swings. An open mouth gets a jaw from `shut.py`. When one comes out wrong, fix the rule that
+misread its shape, and rerun the others: a rule about one animal doesn't belong there.
+
 With wings, `waist.py` takes those off first, `upright.py` adds the clips in the air, and `soar.py` puts new wings on the ribs, in the
 colors of the old ones. Lying face down, a human back is like that of an animal, so `soar.py` uses the wings of `graft.py` and
 only turns them (`lay` in `wing.py`). Their pose pictures are `pose-<build>-<wings>.png`, with the hands and the head where they are without wings.

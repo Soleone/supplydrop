@@ -1,0 +1,88 @@
+"""A creature of any shape, by what its mesh looks like and not by what animal it is.
+blender -b -P anybody.py -- read in.glb folder             writes body.blend and body.npz (v, f) for skeleton.py
+blender -b -P anybody.py -- move folder walks|crawls|swims  reads bones.npz and writes mouth.blend, rigged.npz, one file per clip and clips.json
+Either writes reject.txt when the mesh is not worth rigging."""
+import sys, bpy, numpy as np
+from pathlib import Path
+from types import SimpleNamespace
+sys.path.insert(0, str(Path(__file__).parent))
+from act import Mover
+from anatomy import Anatomy
+from body import Reject, load, save, without_scraps
+from gate import torn
+from reptile import deliver
+from shut import jaws
+# Meters. The later steps assume about this size; bake.py gives the creature its own back.
+LENGTH = 1.5
+
+def read(source, folder):
+    body, v, f = without_scraps(load(source)[0])
+    if reason := torn(v, f):
+        raise Reject(reason)
+    v = (v - v.min(0)) * LENGTH / np.ptp(v, 0).max()
+    save(body, v, folder / 'body.blend')
+    np.savez(folder / 'body.npz', v=v, f=f)
+
+def give_jaw(a, f):
+    """Shuts a mouth that was modelled open and gives it a joint. Returns the joint, or None if there is no mouth."""
+    # the skull ends at one of the joints between the snout and the middle of the body
+    spine = a.path(a.head if a.head is not None else a.root)
+    ahead = [k for k in spine[::-1] if a.at[k, 1] > a.v[:, 1].min() + 0.06 * LENGTH]
+    # what gapes wider than any jaw is the space below a hat or a horn
+    mouth = next((m for m in (jaws(a.v, f, a.at[k]) for k in ahead) if m and m['open'] < 80), None)
+    if not mouth:
+        return None
+    hinge, share = mouth['hinge'], mouth['jaw']
+    a.v = mouth['shut']
+    front = a.v[share > 0.99, 1]
+    long = hinge[1] - (front.min() if len(front) else a.v[:, 1].min())
+    # the bones that ended in the snout and in the chin are part of the skull
+    for k in a.below(a.root)[::-1]:
+        if a.par[k] >= 0 and a.at[k, 1] < hinge[1] - 0.05 * long and np.linalg.norm(a.at[k] - hinge) < 1.3 * long:
+            a.w[:, a.par[k]] += a.w[:, k]
+            a.w[:, k] = 0
+    skull = spine[a.w[(share < 0.01) & (np.linalg.norm(a.v - hinge, axis=1) < long)][:, spine].sum(0).argmax()]
+    a.w = np.c_[a.w * (1 - share)[:, None], share]
+    a.at = np.r_[a.at, [hinge]]
+    a.par.append(int(skull))
+    a.kids[skull].append(len(a.par) - 1)
+    a.kids.append([])
+    return len(a.par) - 1
+
+def names(a, jaw):
+    out = [f'Body_{i}' for i in range(len(a.par))]
+    count = {}
+    for part in a.legs + a.parts:
+        kind = part.kind.capitalize() + {1: '_L', -1: '_R', 0: ''}[part.side]
+        count[kind] = count.get(kind, 0) + 1
+        for i, k in enumerate(part.joints):
+            out[k] = f'{kind}_{count[kind]}_{i + 1}'
+    out[a.root] = 'Root'
+    if jaw is not None:
+        out[jaw] = 'Jaw'
+    return out
+
+def move(folder, way):
+    f, d = np.load(folder / 'body.npz')['f'], np.load(folder / 'bones.npz')
+    a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'], d['feet'].tolist(), d['sockets'].tolist())
+    print('found', a)
+    if way == 'walks' and len(a.legs) < 2:
+        raise Reject('No legs stand apart on this mesh')
+    jaw = give_jaw(a, f)
+    print('jaw', jaw is not None)
+    clips = Mover(a, way, jaw).deliver()
+    bpy.ops.wm.open_mainfile(filepath=str(folder / 'body.blend'))
+    bpy.data.objects['Creature'].data.vertices.foreach_set('co', a.v.astype(np.float32).ravel())
+    bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'mouth.blend'))
+    bind = np.tile(np.eye(4), (len(a.at), 1, 1))
+    bind[:, :3, 3] = a.at
+    rig = SimpleNamespace(names=names(a, jaw), par=np.array(a.par), bind=bind, v=a.v, f=f, w=a.w, legs=False)
+    deliver(folder, rig, {name: (A, P, speed, 1000 * miss) for name, (A, P, speed, miss, _) in clips.items()}, [name for name, clip in clips.items() if clip[4]])
+
+if __name__ == '__main__':
+    what, *args = sys.argv[sys.argv.index('--') + 1:]
+    folder = Path(args[what == 'read'])
+    try:
+        read(args[0], folder) if what == 'read' else move(folder, args[1])
+    except Reject as reason:
+        (folder / 'reject.txt').write_text(str(reason))

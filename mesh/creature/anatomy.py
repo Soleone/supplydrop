@@ -9,10 +9,8 @@ Part = namedtuple('Part', 'kind joints side')
 
 class Anatomy:
 
-    def __init__(self, v, joints, parents, w, feet, sockets, legs=None):
-        """v: the skin, with its soles at z = 0. w: how much each joint carries each point of it. legs: how many it should
-        have, None if nobody knows."""
-        self.wanted = legs
+    def __init__(self, v, joints, parents, w, feet, sockets):
+        """v: the skin, with its soles at z = 0. w: how much each joint carries each point of it."""
         self.v, self.at, self.par, self.w = v, joints, list(parents), w
         n = len(joints)
         self.kids = [[k for k in range(n) if self.par[k] == i] for i in range(n)]
@@ -75,21 +73,20 @@ class Anatomy:
             far = self.at[i] - self.at[top]
             if not (self.side(i) == 0 and self.side(top) == 0 and abs(far[1]) > 1.2 * abs(far[2])):
                 legs[top] = i
-        while self.wanted and len(legs) < self.wanted:
-            # a foot in the middle of a step hangs in the air: the end closest to where a foot has no counterpart
+        # a foot in the middle of a step hangs in the air, across from one that stands alone
+        across = lambda i, j: np.linalg.norm((self.at[i] * [-1, 1, 1] - self.at[j])[[0, 0, 1]] * [1, 0, 1])
+        for i in [i for i in legs.values() if self.side(i) and not any(across(i, j) < 0.2 * big for j in legs.values())]:
             on = {k for top in legs for k in self.below(top)}
-            feet_ = [self.at[i] for i in legs.values()]
-            alone = [p * [-1, 1, 1] for p in feet_ if not any(np.linalg.norm(q[:2] + p[:2] * [1, -1]) < 0.12 * big for q in feet_)] or [np.zeros(3)]
-            low = [i for i in tips if i not in on and self.side(i) and self.at[i, 2] < 0.3 * self.tall]
-            if not low:
-                break
-            i = min(low, key=lambda i: min(np.linalg.norm(self.at[i] - p) for p in alone))
-            feet.append(i)
-            legs[leg_of(i)] = i
-        if self.wanted is not None and len(legs) > self.wanted:
-            # the ones that stick out the most
-            far = lambda top: np.linalg.norm(self.at[legs[top]] - self.at[self.chain(legs[top], {self.par[top]})[0]])
-            legs = {top: legs[top] for top in sorted(legs, key=far)[-self.wanted or len(legs):]}
+            other = [j for j in tips if j not in on and self.side(j) == -self.side(i) and self.at[j, 2] < 0.25 * self.tall and across(i, j) < 0.25 * big]
+            if other:
+                foot = min(other, key=lambda j: across(i, j))
+                feet.append(foot)
+                legs[leg_of(foot)] = foot
+        far = {top: np.linalg.norm(self.at[i] - self.at[self.chain(i, {self.par[top]})[0]]) for top, i in legs.items()}
+        # when the belly lies on the ground, some of what sticks out beside it is a toe or a fold of skin
+        trunk = [k for k in range(len(self.par)) if sum(top in self.below(k) for top in legs) > 1]
+        lies = self.v[np.isin(self.w.argmax(1), trunk), 2].min(initial=1) < 0.02 * big
+        legs = {top: i for top, i in legs.items() if not lies or far[top] > 0.55 * max(far.values())}
         self.legs = []
         for top, tip in legs.items():
             self.legs.append(Part('leg', self.chain(tip, {self.par[top]}), self.side(tip)))
@@ -121,6 +118,13 @@ class Anatomy:
                     self.tail = tail
         self.trunk = sorted(body)
         if self.head is not None:
+            # arms and wings hang from the chest, so the neck begins above them; horns grow where the head is nearly over
+            line = self.path(self.head)
+            on = lambda k, i: np.linalg.norm(self.at[i] - self.at[k])
+            for k, after in zip(line, line[1:]):
+                off = [i for i in free if i in self.below(k) and i not in self.below(after) and self.side(i) and on(k, i) > 0.2 * big]
+                if {self.side(i) for i in off} == {-1, 1} and on(k, self.head) > 0.14 * big:
+                    body |= set(self.path(k))
             # what grows out of the skull are ears, horns or a jaw, so the skull is where they part
             up = [k for k in self.path(self.head) if k not in body]
             skull = next((k for k in up if len(self.kids[k]) > 1 and self.under[k].mean() < 0.4), up[-1] if up else self.head)
@@ -160,7 +164,8 @@ class Anatomy:
 
     def near_leg(self, tip, top, foot):
         """Whether a short end belongs to a leg, such as a heel, instead of to the body the leg hangs from."""
-        return self.at[tip, 2] < (self.at[top, 2] + self.at[foot, 2]) / 2 and np.linalg.norm(self.at[tip] - self.at[foot]) < 0.6 * np.linalg.norm(self.at[top] - self.at[foot])
+        joint = [k for k in self.path(tip) if foot in self.below(k)][-1]
+        return self.at[tip, 2] < (self.at[top, 2] + self.at[foot, 2]) / 2 and np.linalg.norm(self.at[tip] - self.at[joint]) < 0.6 * np.linalg.norm(self.at[top] - self.at[foot])
 
     def __str__(self):
         n = lambda kind: sum(p.kind == kind for p in self.parts)

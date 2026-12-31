@@ -134,6 +134,8 @@ CLOSE_UP = ("Sharpen this blurry picture and add fine detail. Change nothing els
 # Loose strands melt into a flap on the game mesh. Asked for after the rest, more of them appear, and a naga told about
 # hair grows some.
 TIDY = "Remove every loose strand of hair beside the face, at the ears and at the neck, so that the ears and the neck are bare. "
+# Not an animal but how it gets around, for a creature of any shape. Its bones are read from the mesh.
+ANYBODY = {"walker": "walks", "crawler": "crawls", "swimmer": "swims"}
 BUGS = ("spider", "scorpion", "crab", "ant", "beetle", "wasp", "dragonfly", "moth")
 HUMAN_ASSEMBLIES = ("freeform", "metahuman-garment")
 
@@ -354,7 +356,9 @@ def free_gpu():
 
 
 def pose_of(animal, parts, out):
-    """The grey picture a creature is drawn over. One for a hybrid is put together first."""
+    """The grey picture a creature is drawn over, unless it can have any shape. One for a hybrid is put together first."""
+    if animal in ANYBODY:
+        return None
     if not parts:
         return POSES.get(animal, POSES["legs"])
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -757,7 +761,16 @@ def animate(mesh, folder, build, heads, parts, size):
             blender("creature/waist.py", mesh, work, build, *(["wings"] if wings else []))
             check()
             mesh = work / "beast.blend"
-        if build in REPTILES or build == "naga":
+        if build in ANYBODY:
+            step("Looking at its shape")
+            blender("creature/anybody.py", "read", mesh, work)
+            check()
+            step("Finding its bones")
+            run(python_of(TRELLIS / "env"), HERE / "creature/skeleton.py", work / "body.npz", work / "bones.npz")
+            step("Rigging and animating")
+            blender("creature/anybody.py", "move", work, ANYBODY[build])
+            check()
+        elif build in REPTILES or build == "naga":
             step("Straightening it out")
             blender("creature/straighten.py", mesh, work, build)
             check()
@@ -1033,7 +1046,7 @@ p.add_argument("--skin-of", type=Path)
 p.add_argument("--marked", type=Path, help="the --over picture with the part to change tinted: only that part is drawn, up close")
 p.add_argument("--examples", type=Path, nargs="+", default=[], help="pictures that show the look")
 p.add_argument("--over", type=Path, help="a picture to change as the prompt says")
-p.add_argument("--build", choices=(*BUILDS, *REPTILES, *SWIMMERS, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]))
+p.add_argument("--build", choices=(*ANYBODY, *BUILDS, *REPTILES, *SWIMMERS, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]))
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p = sub.add_parser("pose")
 p.add_argument("out", type=Path)
@@ -1082,7 +1095,7 @@ p.add_argument("--seam", type=float, help="where the lid begins, as a share of t
 p.add_argument("--front", choices=["-x", "x", "-y", "y"], help="the side with the lock, found by looking unless given")
 p.add_argument("--pivot", choices=["stands", "hangs", "wall", "door", "lid"], default="stands", help="how the prop is used, which decides its origin")
 p.add_argument("--assembly", choices=HUMAN_ASSEMBLIES, default="freeform")
-p.add_argument("--build", choices=(*BUILDS, *REPTILES, *SWIMMERS, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")
+p.add_argument("--build", choices=(*ANYBODY, *BUILDS, *REPTILES, *SWIMMERS, *BUGS, *FLYERS, *RUNNERS, *HALF_HUMAN[1:]), help="the animal a creature is built like")
 p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how many heads a creature gets, copied from its own")
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p = sub.add_parser("place", help="tints the marked places of a mesh in the picture it was built from")

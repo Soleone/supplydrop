@@ -254,7 +254,8 @@ test('generate.models: nothing goes to OpenAI until someone chose it', async t =
 
 test('generate.creature: every animal has a body to be drawn over', () => {
   for (const body of new Set(Object.values(creatureBuilds))) {
-    assert.ok(existsSync(new URL(`../mesh/creature/pose-${body}.png`, import.meta.url)), body);
+    // A creature of any shape is drawn from its description alone.
+    if (body !== 'any') assert.ok(existsSync(new URL(`../mesh/creature/pose-${body}.png`, import.meta.url)), body);
     assert.doesNotMatch(brief.creature('a beast', 'plain', body), /undefined/, body);
   }
 });

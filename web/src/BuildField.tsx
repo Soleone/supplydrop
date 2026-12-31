@@ -1,5 +1,12 @@
 import { FilterSelect } from "@/FilterSelect";
 
+/** Builds that are no animal but a way to get around. */
+const anyShape: Record<string, string> = {
+  walker: "Any shape that walks",
+  crawler: "Any shape that crawls",
+  swimmer: "Any shape that swims",
+};
+
 /** The animal a creature is built like. */
 export function BuildField({
   builds,
@@ -17,13 +24,18 @@ export function BuildField({
         label="Built like a"
         value={value}
         onChange={onChange}
-        items={builds.toSorted().map((build) => ({
+        items={[
+          ...builds.filter((build) => anyShape[build]),
+          ...builds.filter((build) => !anyShape[build]).toSorted(),
+        ].map((build) => ({
           value: build,
-          label: build[0].toUpperCase() + build.slice(1),
+          label: anyShape[build] ?? build[0].toUpperCase() + build.slice(1),
         }))}
       />
       <span className="text-xs text-muted-foreground">
-        Sets its body, teeth and how it moves. Pick the closest one.
+        {anyShape[value]
+          ? "Reads the bones from its shape, so describe any body you like."
+          : "Sets its body, teeth and how it moves. Pick the closest one, or any shape for a body like none of them."}
       </span>
     </div>
   );

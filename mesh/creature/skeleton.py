@@ -2,7 +2,7 @@
 The mesh is filled with small cells. The thickest place is the middle of the body. The way from there to the farthest cell, through the
 middle of the flesh, is the first branch; what lies around it is done, and the farthest cell that is left starts the next branch, until
 nothing sticks out any more (TEASAR, Sato 2000). So every leg, horn or tail that a mesh has gets its bones, however many there are.
-usage: python skeleton.py in.npz out.npz    in: v, f. out: joints, parents, skin"""
+usage: python skeleton.py in.npz out.npz    in: v, f. out: v, turned to face -Y with its soles at Z=0, joints, parents, skin, feet, sockets"""
 import sys
 import numpy as np
 from scipy import ndimage
@@ -290,5 +290,11 @@ def skeleton(v, f):
 if __name__ == '__main__':
     source, out = sys.argv[1:]
     d = np.load(source)
-    joints, parents, skin, feet, sockets = skeleton(d['v'].astype(float), d['f'])
-    np.savez(out, joints=joints, parents=parents, skin=skin, feet=feet, sockets=np.array(sockets).reshape(-1, 2))
+    v = d['v'].astype(float)
+    a = facing(v, d['f'])
+    v = v @ np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    joints, parents, skin, feet, sockets = skeleton(v, d['f'])
+    v, joints = level(v, joints, feet)
+    # its middle over the origin, its soles on the ground
+    place = np.r_[(v[:, :2].min(0) + v[:, :2].max(0)) / 2, v[:, 2].min()]
+    np.savez(out, v=v - place, joints=joints - place, parents=parents, skin=skin, feet=feet, sockets=np.array(sockets, int).reshape(-1, 2))

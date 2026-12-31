@@ -14,7 +14,7 @@ if ((!creatureBuilds[build] && !tentacles) || !input) throw new Error(`Give a bu
 const folder = fileURLToPath(new URL('../web/src/creature-previews/', import.meta.url));
 const triangles = 5000;
 // How it gets around. The first one a creature has is what the preview starts with.
-const moves = tentacles ? ['Idle', 'Lash'] : ['Walk', 'Slither', 'Swim', 'Run', 'Dash', 'Fly'];
+const moves = tentacles ? ['Idle', 'Lash'] : ['Walk', 'Slither', 'Crawl', 'Swim', 'Run', 'Dash', 'Fly'];
 
 await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready, MeshoptSimplifier.ready]);
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS)

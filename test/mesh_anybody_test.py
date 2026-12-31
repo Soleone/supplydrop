@@ -1,0 +1,73 @@
+"""Run with $MESH_MODELS/trellis2/env/bin/python test/mesh_anybody_test.py."""
+from pathlib import Path
+import sys
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mesh/creature'))
+from act import Mover
+from anatomy import Anatomy
+from skeleton import skeleton
+
+
+def tube(a, b, r, n=16):
+    """A closed tube with round ends."""
+    a, b = np.array(a, float), np.array(b, float)
+    way = (b - a) / np.linalg.norm(b - a)
+    side = np.cross(way, [0.3, 0.9, 0.1])
+    side /= np.linalg.norm(side)
+    turn = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    ring = np.outer(np.cos(turn), side) + np.outer(np.sin(turn), np.cross(way, side))
+    bow = np.linspace(-np.pi / 2, np.pi / 2, 10)
+    rows = [(a if t < 0 else b) + r * (np.sin(t) * way + np.cos(t) * ring) for t in bow]
+    v = np.concatenate(rows)
+    f = [t for i in range(len(rows) - 1) for j in range(n) for k in [(j + 1) % n]
+         for t in ((i * n + j, i * n + k, i * n + n + k), (i * n + j, i * n + n + k, i * n + n + j))]
+    return v, np.array(f)
+
+
+def creature(*tubes):
+    v, f, n = [], [], 0
+    for one in tubes:
+        a, b = tube(*one)
+        v.append(a)
+        f.append(b + n)
+        n += len(a)
+    return np.concatenate(v), np.concatenate(f)
+
+
+def legs(places, high=.5):
+    return [((x * .5, y, high), (x, y, .05), .05) for x, y in places]
+
+
+def rigged(v, f):
+    joints, parents, skin, feet, sockets = skeleton(v, f)
+    return Anatomy(v, joints, parents.tolist(), skin, feet, sockets)
+
+
+body, head, tail = ((0, -.4, .55), (0, .4, .55), .15), ((0, -.4, .6), (0, -.75, .8), .1), ((0, .4, .55), (0, .95, .7), .05)
+for places in ([(-.2, 0), (.2, 0)],
+               [(-.25, -.35), (.25, -.35), (.02, .35)],
+               [(x, y) for x in (-.25, .25) for y in (-.4, .4)],
+               [(x, y) for x in (-.3, .3) for y in (-.4, 0, .4)]):
+    a = rigged(*creature(body, head, tail, *legs(places)))
+    assert len(a.legs) == len(places), (places, str(a))
+    # The front is -Y, so the head lies there and the tail doesn't.
+    kinds = {part.kind: a.at[part.joints[-1], 1] for part in a.parts}
+    assert kinds['head'] < -.5 and kinds['tail'] > .7, kinds
+    assert abs(a.w.sum(1) - 1).max() < 1e-6
+    clips = Mover(a, 'walks').deliver()
+    assert set(clips) == {'Idle', 'Walk', 'Run', 'Attack', 'Threat', 'Hit', 'Death'}
+    for name in ('Idle', 'Walk', 'Run'):
+        A, P, speed, miss, loops = clips[name]
+        assert loops and np.allclose(P[0], P[-1]), name
+        # Every foot reaches its place, and none goes through the ground.
+        assert miss < .01 and P[..., 2].min() > -.02, (places, name, miss, P[..., 2].min())
+    assert clips['Run'][2] > clips['Walk'][2] > 0
+
+# Without legs it crawls or swims, and an arm is not taken for a leg.
+snake = rigged(*creature(((0, -.9, .1), (0, .9, .1), .1)))
+assert not snake.legs and 'Crawl' in Mover(snake).deliver()
+assert 'Swim' in Mover(rigged(*creature(((0, -.5, .5), (0, .5, .5), .2), ((-.7, 0, .5), (.7, 0, .5), .04))), 'swims').deliver()
+person = rigged(*creature(((0, 0, .8), (0, 0, 1.3), .15), ((0, 0, 1.4), (0, 0, 1.65), .1), ((-.6, 0, 1.2), (.6, 0, 1.2), .05), *legs([(-.2, 0), (.2, 0)], .8)))
+assert len(person.legs) == 2 and sum(part.kind == 'limb' for part in person.parts) == 2, str(person)
