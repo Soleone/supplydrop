@@ -305,15 +305,18 @@ def open_mouth(v, f, joints, parents, skin, feet, sockets):
     ahead = head[:, :2] @ way[:2]
     return mouth(v, f, head[ahead >= np.quantile(ahead, 0.95)].mean(0), way)
 
-if __name__ == '__main__':
-    source, out = sys.argv[1:]
-    d = np.load(source)
-    v = d['v'].astype(float)
-    a = facing(v, d['f'])
+def fit(v, f):
+    """All that is written to out.npz."""
+    a = facing(v, f)
     v = v @ np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]])
-    joints, parents, skin, feet, sockets = skeleton(v, d['f'])
+    joints, parents, skin, feet, sockets = skeleton(v, f)
     v, joints = level(v, joints, feet)
     # its middle over the origin, its soles on the ground
     place = np.r_[(v[:, :2].min(0) + v[:, :2].max(0)) / 2, v[:, 2].min()]
     v, joints = v - place, joints - place
-    np.savez(out, v=v, joints=joints, parents=parents, skin=skin, feet=feet, sockets=np.array(sockets, int).reshape(-1, 2), **(open_mouth(v, d['f'], joints, parents, skin, feet, sockets) or {}))
+    return dict(v=v, joints=joints, parents=parents, skin=skin, feet=np.array(feet, int), sockets=np.array(sockets, int).reshape(-1, 2), **(open_mouth(v, f, joints, parents, skin, feet, sockets) or {}))
+
+if __name__ == '__main__':
+    source, out = sys.argv[1:]
+    d = np.load(source)
+    np.savez(out, **fit(d['v'].astype(float), d['f']))

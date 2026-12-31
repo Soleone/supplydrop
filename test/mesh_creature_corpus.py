@@ -1,0 +1,251 @@
+"""Rigs and moves the creatures of any shape kept on this machine without Blender, measures every clip and compares it with an earlier run.
+Not part of `pnpm check`: the bodies are private files. Run with $MESH_MODELS/trellis2/env/bin/python:
+
+    test/mesh_creature_corpus.py OUT                                      measures all into OUT/report.json
+    test/mesh_creature_corpus.py OUT --against BASE/report.json --through M1   and checks it against an earlier report
+    test/mesh_creature_corpus.py OUT --only dragon,bat --save             also writes their clips, for rendering
+
+--through: the last finished milestone of the plan, in the order of MILESTONES. Its checks and those before it count."""
+import argparse
+import hashlib
+import json
+from multiprocessing import Pool
+import os
+from pathlib import Path
+import sys
+from unittest.mock import MagicMock
+
+for name in ('OMP_NUM_THREADS', 'OPENBLAS_NUM_THREADS'):
+    os.environ.setdefault(name, '1')
+import numpy as np
+
+CODE = Path(__file__).resolve().parents[1] / 'mesh/creature'
+if 'bpy' not in sys.modules:
+    sys.modules.update({name: MagicMock() for name in ('bpy', 'bmesh', 'mathutils', 'mathutils.kdtree', 'mathutils.bvhtree')})
+sys.path.insert(0, str(CODE))
+import anybody
+from anatomy import Anatomy
+import skeleton
+
+BODIES = Path.home() / '.cache/work/supplydrop/creatures/anything'
+WAYS = dict.fromkeys(('centipede', 'slug', 'snail', 'cobra'), 'crawls') | dict.fromkeys(('shark', 'ray', 'turtle'), 'swims') | dict.fromkeys(('bat', 'dragon', 'moth', 'butterfly', 'eye', 'owlbear', 'skull'), 'flies')
+MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3')
+AIR = ('Fly', 'Dash', 'Hover', 'TakeOff', 'Land')
+# what the specialized builds call the same move
+OLD_NAMES = {'Attack': 'Bite', 'Crawl': 'Slither'}
+unit = lambda v: v / np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-12)
+
+
+def places():
+    """name -> folder of every body."""
+    out = {f'{group}/{p.name}': p for group in ('app4', 'app5', 'app6') for p in sorted((BODIES / group).iterdir()) if p.is_dir()}
+    out |= {f'compare/{p.name}': p / 'gen' for p in sorted((BODIES / 'compare').iterdir()) if p.is_dir()}
+    count = [sum(name.startswith(group) for name in out) for group in ('app4', 'app5', 'app6', 'compare')]
+    assert count == [16, 11, 6, 6], f'bodies are missing: {count}'
+    return out
+
+
+def sha(*data):
+    return hashlib.sha256(b''.join(data)).hexdigest()[:16]
+
+
+def bones(body, fits):
+    """The fitted skeleton, kept until the body or the code that fits it changes."""
+    kept = fits / f"{sha(body.read_bytes(), *((CODE / name).read_bytes() for name in ('skeleton.py', 'anatomy.py', 'gape.py')))}.npz"
+    if not kept.exists():
+        fits.mkdir(parents=True, exist_ok=True)
+        d = np.load(body)
+        part = kept.with_suffix(f'.{os.getpid()}.npz')
+        np.savez(part, **skeleton.fit(d['v'].astype(float), d['f']))
+        part.replace(kept)
+    return dict(np.load(kept))
+
+
+def edges(f):
+    return np.unique(np.sort(np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]), 1), axis=0)
+
+
+def normals(v, f):
+    return np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+
+
+def measure(rig, A, P, loops):
+    """What is wrong with one clip. Lengths in millimeters, shares in percent."""
+    E = edges(rig.f)
+    rest = np.linalg.norm(rig.v[E[:, 0]] - rig.v[E[:, 1]], axis=1)
+    E, rest = E[rest > 1e-6], rest[rest > 1e-6]
+    main = rig.w.argmax(1)
+    on, still = main[rig.f[:, 0]], unit(normals(rig.v, rig.f))
+    pulled, pressed, flipped, worst = np.zeros(len(E), bool), np.zeros(len(E), bool), np.zeros(len(rig.f), bool), (0, 0, 0)
+    for t, (a, p) in enumerate(zip(A, P)):
+        long = np.linalg.norm(p[E[:, 0]] - p[E[:, 1]], axis=1)
+        more = long - rest
+        # the same as plant.strain
+        pulled |= (long > 1.5 * rest) & (more > 0.02)
+        pressed |= (long < 0.5 * rest) & (rest > 0.002)
+        flipped |= (np.einsum('fab,fb->fa', a[on, :3, :3], still) * unit(normals(p, rig.f))).sum(1) < -0.2
+        worst = max(worst, (float(more.max()), t, int(more.argmax())))
+    low = P[..., 2].min(1)
+    out = dict(frames=len(P), strain=100 * pulled.mean(), pressed=100 * pressed.mean(), flipped=100 * flipped.mean(), pull=1000 * worst[0], pull_at=[worst[1], *sorted(rig.names[main[i]] for i in E[worst[2]])],
+        low=1000 * low.min(), low_at=int(low.argmin()), end=1000 * low[-1], under=100 * (P[..., 2] < -0.01).mean(1).max())
+    # the exported joints alone have to give the same skin
+    v, off = np.c_[rig.v, np.ones(len(rig.v))], 0
+    for t in np.linspace(0, len(P) - 1, 5).astype(int):
+        off = max(off, abs(np.einsum('vab,vb->va', (rig.w @ A[t, :, :3].reshape(len(A[t]), 12)).reshape(-1, 3, 4), v) - P[t]).max())
+    R = A[..., :3, :3]
+    out |= dict(off=1000 * off, bent=float(max(abs(np.linalg.det(R) - 1).max(), abs(R @ R.swapaxes(-1, -2) - np.eye(3)).max())), finite=bool(np.isfinite(A).all() and np.isfinite(P).all()))
+    step = np.diff(P, axis=0)
+    jerk = np.sqrt((np.diff(step, axis=0) ** 2).sum(-1).mean(1))
+    out['settles'] = 1000 * float(np.sqrt((step[-4:] ** 2).sum(-1).mean(1)).max())
+    if loops:
+        out |= dict(gap=1000 * np.linalg.norm(P[0] - P[-1], axis=1).max(), seam=1000 * float(np.sqrt(((step[0] - step[-1]) ** 2).sum(-1).mean())), seam_most=1000 * float(2 * np.quantile(jerk, 0.95)) + 1)
+    return {k: round(x, 3) if isinstance(x, (float, np.floating)) else x for k, x in out.items()}
+
+
+def drift(mover, poses, P, speed):
+    """How far a foot that stands flat moves over the ground, in millimeters. poses: what Mover.clips made the clip from."""
+    n, most = len(P) - 1, 0
+    for i, leg in enumerate(mover.legs):
+        v = mover.a.v[leg['foot']]
+        sole = leg['foot'][v[:, 2] < v[:, 2].min() + 0.01 * np.ptp(mover.a.v, 0).max()]
+        flat = [(t, c['feet'][i]) for t, c in enumerate(poses[:-1])]
+        flat = {t for t, (off, tip, free) in flat if off[2] == 0 and not np.any(tip) and free == 0}
+        for first in (t for t in flat if t - 1 not in flat and (t or n - 1 not in flat)):
+            start, t = P[first][sole, :2].mean(0), first
+            # a stance may go on over the end of the loop
+            while t % n in flat and t - first < n:
+                most = max(most, np.linalg.norm(P[t % n][sole, :2].mean(0) - [0, speed * (t - first) / 24] - start))
+                t += 1
+    return round(1000 * float(most), 2)
+
+
+def check_rig(rig):
+    n = len(rig.names)
+    assert len(set(rig.names)) == n and sum(p < 0 for p in rig.par) == 1, 'names or roots'
+    assert all(p < i for i, p in enumerate(rig.par)) or all(len(path_up(rig.par, i)) <= n for i in range(n)), 'parents go in circles'
+    assert rig.w.min() >= 0 and abs(rig.w.sum(1) - 1).max() < 1e-6 and np.isfinite(rig.v).all(), 'weights'
+
+
+def path_up(par, i):
+    out = [i]
+    while par[out[-1]] >= 0 and len(out) <= len(par):
+        out.append(par[out[-1]])
+    return out
+
+
+def one(job):
+    """Everything about one body. folder: where its clips are written, or None."""
+    name, place, fits, folder = job
+    way = WAYS.get(Path(name).name, 'walks')
+    f, d = np.load(place / 'body.npz')['f'], bones(place / 'body.npz', fits)
+    made = {}
+    a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'], d['feet'].tolist(), d['sockets'].tolist())
+    out = dict(input=sha((place / 'body.npz').read_bytes()), way=way, size=a.size.round(3).tolist(), found=str(a), skull=round(100 * float(a.under[a.skull].mean()), 1) if a.head is not None else None)
+
+    class Watched(anybody.Mover):
+        def __init__(self, *args):
+            super().__init__(*args)
+            made['mover'] = self
+
+        def clips(self):
+            made['poses'] = super().clips()
+            return made['poses']
+
+    plain, anybody.Mover = anybody.Mover, Watched
+    try:
+        rig, clips, looping = anybody.build(d, f, way)
+    except anybody.Reject as reason:
+        return name, out | dict(reject=str(reason), clips={})
+    finally:
+        anybody.Mover = plain
+    m = made['mover']
+    check_rig(rig)
+    out |= dict(legs=[l['side'] for l in m.legs], neck=len(m.neck), spine=len(m.spine), tail=len(m.tail), wings=len(m.wings), limbs=[p.side for p in m.limbs], jaw=m.jaw is not None, hip=round(1000 * float(m.h)), clips={})
+    for clip, (A, P, speed, miss) in clips.items():
+        loops = clip in looping
+        facts = measure(rig, A, P, loops) | dict(loops=loops, speed=round(float(speed), 3), miss=round(miss, 2))
+        if loops and m.legs and isinstance(made['poses'][clip][0][0], dict):
+            facts['drift'] = drift(m, made['poses'][clip][0], P, speed)
+        out['clips'][clip] = facts
+    if folder:
+        folder.mkdir(parents=True, exist_ok=True)
+        np.savez(folder / 'rigged.npz', names=np.array(rig.names), parents=rig.par, bind=rig.bind, skin_v=rig.v, skin_f=rig.f, skin_w=rig.w)
+        for clip, (A, P, _, _) in clips.items():
+            np.savez(folder / f'{clip}.npz', M=np.array(A) @ rig.bind, P=np.array(P, np.float32))
+        (folder / 'clips.json').write_text(json.dumps({clip: dict(frames=x['frames'], loops=x['loops'], metres_per_second=x['speed']) for clip, x in out['clips'].items()}))
+    return name, out
+
+
+def check(now, base, through):
+    """Every way in which a report breaks a rule, as lines of text. Rules of later milestones don't count yet."""
+    due = lambda milestone: MILESTONES.index(milestone) <= MILESTONES.index(through)
+    out = []
+    say = lambda *words: out.append(' '.join(map(str, words)))
+    for name in base:
+        if name not in now:
+            say(name, 'is missing')
+            continue
+        a, b = now[name], base[name]
+        if 'reject' in a and 'reject' not in b:
+            say(name, 'is rejected:', a['reject'])
+        if gone := b['clips'].keys() - a['clips'].keys():
+            say(name, 'lost', *sorted(gone))
+        old = BODIES / name / 'old/clips.json'
+        old = json.loads(old.read_text()) if old.exists() else {}
+        for clip, x in a['clips'].items():
+            y, at = b['clips'].get(clip, {}), f'{name} {clip}'
+            grounded = a['way'] in ('walks', 'crawls') or a['way'] == 'flies' and clip not in AIR
+            if not x['finite'] or x['bent'] > 1e-4 or x['off'] > 0.01:
+                say(at, 'has broken transforms')
+            if x['loops'] and x['gap'] > 0.01:
+                say(at, f"does not close, {x['gap']} mm")
+            if x['loops'] and x['seam'] > x['seam_most']:
+                say(at, f"jolts where it starts again, {x['seam']} of {x['seam_most']} mm")
+            most = max(y.get('strain', 0) + 0.1, 100 * old.get(OLD_NAMES.get(clip, clip), {}).get('stretched', 0))
+            if x['strain'] > most:
+                say(at, f"stretches {x['strain']}% of the skin, not {most:.2f}%")
+            if x['miss'] > max(10, y.get('miss', 0) + 2):
+                say(at, f"misses the ground by {x['miss']} mm")
+            if x.get('drift', 0) > max(10, y.get('drift', 0) + 2):
+                say(at, f"slides {x['drift']} mm")
+            least = -10 if clip == 'Death' and due('M2b') else min(y.get('low', 0), -18) - 2
+            if grounded and x['low'] < least:
+                say(at, f"goes {-x['low']} mm into the ground at frame {x['low_at']}, not {-least}")
+            if y and x['loops'] != y['loops']:
+                say(at, 'no longer loops' if y['loops'] else 'loops now')
+    return out
+
+
+def main():
+    ask = argparse.ArgumentParser()
+    ask.add_argument('out', type=Path)
+    ask.add_argument('--against', type=Path)
+    ask.add_argument('--through', choices=MILESTONES, default='M0')
+    ask.add_argument('--only', help='names such as dragon,compare/bat')
+    ask.add_argument('--save', action='store_true')
+    ask.add_argument('--workers', type=int, default=2)
+    ask = ask.parse_args()
+    wanted = {name: p for name, p in places().items() if not ask.only or name in ask.only.split(',') or Path(name).name in ask.only.split(',')}
+    # the same body may lie in two places
+    first = {}
+    for name, p in wanted.items():
+        first.setdefault(sha((p / 'body.npz').read_bytes()), name)
+    names = {name: first[sha((p / 'body.npz').read_bytes())] for name, p in wanted.items()}
+    ask.out.mkdir(parents=True, exist_ok=True)
+    jobs = [(name, wanted[name], ask.out.parent / 'fits', ask.out / name if ask.save else None) for name in first.values()]
+    done = {}
+    with Pool(ask.workers) as pool:
+        for name, facts in pool.imap_unordered(one, jobs):
+            done[name] = facts
+            print(name, facts['found'], facts.get('reject', ''), flush=True)
+    report = {name: done[same] | (dict(same_as=same) if same != name else {}) for name, same in names.items()}
+    code = sha(*(p.read_bytes() for p in sorted(CODE.glob('*.py'))))
+    (ask.out / 'report.json').write_text(json.dumps(dict(code=code, python=sys.version.split()[0], numpy=np.__version__, bodies=report), indent=1))
+    base = json.loads(ask.against.read_text())['bodies'] if ask.against else report
+    wrong = check(report, {name: x for name, x in base.items() if name in wanted}, ask.through)
+    print(*wrong, f'{len(done)} bodies, {len(wrong)} rules broken', sep='\n')
+    sys.exit(bool(wrong))
+
+
+if __name__ == '__main__':
+    main()

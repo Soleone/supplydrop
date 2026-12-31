@@ -61,8 +61,8 @@ def names(a, jaw):
         out[jaw] = 'Jaw'
     return out
 
-def move(folder, way):
-    f, d = np.load(folder / 'body.npz')['f'], np.load(folder / 'bones.npz')
+def build(d, f, way):
+    """Its rig, its clips as reptile.deliver takes them, and which of them loop. d: what skeleton.py found."""
     a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'], d['feet'].tolist(), d['sockets'].tolist())
     print('found', a)
     if way == 'walks' and len(a.legs) < 2:
@@ -73,9 +73,6 @@ def move(folder, way):
     if way == 'flies' and {np.sign(a.at[k, 0]) for k in mover.wings} != {-1, 1}:
         raise Reject('No wings stand out on both sides of this mesh')
     clips = mover.deliver()
-    bpy.ops.wm.open_mainfile(filepath=str(folder / 'body.blend'))
-    bpy.data.objects['Creature'].data.vertices.foreach_set('co', a.v.astype(np.float32).ravel())
-    bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'mouth.blend'))
     # joints that only follow another are no use in a game
     keep = [k for k in range(len(a.par)) if k not in mover.still]
     par = [next((keep.index(j) for j in a.path(k)[-2::-1] if j in keep), -1) for k in keep]
@@ -83,7 +80,14 @@ def move(folder, way):
     bind[:, :3, 3] = a.at[keep]
     label = names(a, jaw)
     rig = SimpleNamespace(names=[label[k] for k in keep], par=np.array(par), bind=bind, v=a.v, f=f, w=a.w[:, keep], legs=False)
-    deliver(folder, rig, {name: (A[:, keep], P, speed, 1000 * miss) for name, (A, P, speed, miss, _) in clips.items()}, [name for name, clip in clips.items() if clip[4]])
+    return rig, {name: (A[:, keep], P, speed, 1000 * miss) for name, (A, P, speed, miss, _) in clips.items()}, [name for name, clip in clips.items() if clip[4]]
+
+def move(folder, way):
+    rig, clips, loops = build(np.load(folder / 'bones.npz'), np.load(folder / 'body.npz')['f'], way)
+    bpy.ops.wm.open_mainfile(filepath=str(folder / 'body.blend'))
+    bpy.data.objects['Creature'].data.vertices.foreach_set('co', rig.v.astype(np.float32).ravel())
+    bpy.ops.wm.save_as_mainfile(filepath=str(folder / 'mouth.blend'))
+    deliver(folder, rig, clips, loops)
 
 if __name__ == '__main__':
     what, *args = sys.argv[sys.argv.index('--') + 1:]

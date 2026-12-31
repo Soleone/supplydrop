@@ -1,6 +1,7 @@
 """Run with $MESH_MODELS/trellis2/env/bin/python test/mesh_anybody_test.py."""
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -100,3 +101,29 @@ tips, middle = abs(flyer.v[:, 0]) > .8, abs(flyer.v[:, 0]) < .08
 assert loops and speed > 0 and np.allclose(P[0], P[-1])
 assert np.ptp(P[:, tips, 2], axis=0).min() > .5 and np.ptp(P[:, middle, 2], axis=0).max() < .35
 assert fclips['Walk'][3] < .01 and fclips['Walk'][1][..., 2].min() > -.02
+
+# One without legs never lands.
+kite = rigged(*creature(((0, -.4, .55), (0, .4, .55), .12), ((0, -.4, .6), (0, -.7, .7), .09), *(((s * .1, 0, .6), (s * .9, .1 * k, .75), .03) for s in (-1, 1) for k in (-1, 1))))
+kclips = Mover(kite, 'flies').deliver()
+assert not kite.legs and set(kclips) == {'Idle', 'Fly', 'Dash', 'Attack', 'Threat', 'Hit', 'Death'}
+
+# The report on the kept creatures sees a loop that doesn't close, a pose in the ground and a stretched edge.
+from mesh_creature_corpus import check, measure
+v, f = creature(body, head, tail, *legs([(x, y) for x in (-.25, .25) for y in (-.4, .4)]))
+beast = rigged(v, f)
+mover = Mover(beast, 'walks')
+walk, skin, *_ = mover.deliver()['Walk']
+rig = SimpleNamespace(names=[str(i) for i in range(len(beast.par))], v=beast.v, f=f, w=beast.w)
+
+
+def broken(P):
+    say = lambda P: {'toy': dict(way='walks', clips={'Walk': measure(rig, walk, P, True) | dict(loops=True, miss=0)})}
+    return ' '.join(check(say(P), say(skin), 'M0'))
+
+
+assert broken(skin) == ''
+open_, sunk, pulled = skin.copy(), skin.copy(), skin.copy()
+open_[-1] += [0, 0, .001]
+sunk[5] -= [0, 0, .05]
+pulled[5, ::20] += [0, 0, .06]
+assert 'does not close' in broken(open_) and 'into the ground' in broken(sunk) and 'stretches' in broken(pulled)
