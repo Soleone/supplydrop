@@ -12,6 +12,8 @@ RUN_UP = {'Land': 48}
 HIP = 50
 # how much later each pair of many legs steps than the one ahead of it, in steps
 LAG = 0.12
+# how fast a joint of a tail may turn against the one it hangs on, in degrees per frame
+FLICK = 14
 
 def mix_pose(a, b, s):
     return {k: mix(a[k], b[k], s) for k in a}
@@ -124,6 +126,14 @@ class Mover:
         body = np.isin(a.w.argmax(1), list(middle))
         self.begin = np.clip(np.quantile(abs(a.v[body, 0]), 0.8), 0.06 * half, 0.4 * half)
         out = {k: (abs(self.J[k, 0]) - self.begin) / (half - self.begin) for k in range(self.n) if k not in hang | middle | legs and abs(self.J[k, 0]) > self.begin}
+        # a horn begins nearer to its head than to its wing
+        far = lambda k, others: np.linalg.norm(self.J[others] - self.J[k], axis=1).min()
+        for side in (-1, 1):
+            tops = [k for k in out if a.par[k] not in out and np.sign(self.J[k, 0]) == side]
+            root = max(tops, key=lambda k: a.under[k].sum(), default=None)
+            for k in tops:
+                if self.neck and k != root and far(k, self.neck) < far(k, [root]):
+                    out = {j: u for j, u in out.items() if j not in a.below(k)}
         self.half = half
         near = [self.J[k, 2] for k, u in out.items() if u < 0.3]
         self.shoulder = np.median(near) if near else self.J[a.root, 2]
@@ -768,6 +778,34 @@ class Mover:
             out[:, k] = out[:, p] @ M
         return out
 
+    def ease_tail(self, A, loops):
+        """A tail that turns faster than FLICK in some joint takes a few frames more for it."""
+        if not self.tail:
+            return A
+        ids = [k for k in self.order if k in self.a.below(self.tail[0])]
+        n = len(A) - 1 if loops else len(A)
+        R = A[:n, [self.a.par[k] for k in ids], :3, :3].swapaxes(-1, -2) @ A[:n, ids, :3, :3]
+        for _ in range(300):
+            after = np.roll(R, -1, 0)
+            fast = np.degrees(np.arccos(np.clip((np.einsum('tkab,tkab->tk', R, after) - 1) / 2, -1, 1))) > FLICK
+            # one that doesn't loop begins and ends as it did
+            fast[-1:] &= loops
+            if not fast.any():
+                break
+            near = sum(np.roll(fast, i, 0) for i in (-1, 0, 1, 2)) > 0
+            if not loops:
+                near[[0, -1]] = False
+            u, _, w = np.linalg.svd(0.25 * np.roll(R, 1, 0) + 0.5 * R + 0.25 * after)
+            R = np.where(near[..., None, None], u @ w, R)
+        out = A.copy()
+        for i, k in enumerate(ids):
+            M = np.tile(np.eye(4), (n, 1, 1))
+            M[:, :3, :3], M[:, :3, 3] = R[:, i], self.J[k] - R[:, i] @ self.J[k]
+            out[:n, k] = out[:n, self.a.par[k]] @ M
+        if loops:
+            out[-1] = out[0]
+        return out
+
     def collapse(self, A, poses):
         """The body comes to lie on the ground, and then all that hangs from it."""
         t = np.arange(len(A))
@@ -786,7 +824,7 @@ class Mover:
         was = A.copy()
         for pose, much in zip(A, limp):
             self.lay(pose, [(joints, much * fall) for joints, fall in falls])
-        A = self.fall_smoothly(was, A, falls)
+        A = self.ease_tail(self.fall_smoothly(was, A, falls), False)
         # what still lies in the ground lifts the whole body, a little before it would
         low = self.skin(A)[..., 2].min(1)
         up = np.maximum(-low, 0)
@@ -829,6 +867,8 @@ class Mover:
                 self.lead_over(A, made['Hover'][0][-10:])
             if name == 'Land':
                 self.lead_over(A, np.repeat(made['Idle'][0][:1], 10, 0))
+            if name != 'Death':
+                A = self.ease_tail(A, loops)
             P = self.skin(A)
             made[name] = A, P, speed, miss, loops
         return made

@@ -9,7 +9,7 @@ CLIPS = dict(Idle='Idle', Slither='Crawl', Dash='Dash', Strike='Attack', Rear='T
 NECK = 0.09, 0.14
 
 def middle(a):
-    """The joints from the snout to the tip of the tail, or None when it isn't much longer than thick."""
+    """The joints from the snout to the tip of the tail, and where that forks if it does, or None when it isn't much longer than thick."""
     if a.head is None or a.tail is None:
         return None
     head, tail = a.path(a.head), a.path(a.tail)
@@ -22,9 +22,9 @@ def middle(a):
         tips = [k for k in a.below(tail[fork]) if not a.kids[k]]
         line = np.r_[line[:len(line) - len(tail) + fork + 1], [a.at[tips].mean(0)]]
     thick = np.median(np.min([np.linalg.norm(a.v - p, axis=1) for p in line], 0))
-    return line if np.linalg.norm(np.diff(line, axis=0), axis=1).sum() > 10 * thick else None
+    return (line, None if fork is None else a.at[tail[fork]]) if np.linalg.norm(np.diff(line, axis=0), axis=1).sum() > 10 * thick else None
 
-def laid_out(a, f, line, jaw):
+def laid_out(a, f, line, fork, jaw):
     """Its rig, straight and on its belly."""
     v = a.v
     line = resample(line, 121)
@@ -44,11 +44,11 @@ def laid_out(a, f, line, jaw):
     line[:lo + 2] = centre + ((skull - centre) @ way)[:, None] * way
     line = resample(smooth(line, 4), 121)
     hinge = a.at[jaw] if jaw is not None else line[lo]
-    s, x, z, _ = along(np.r_[v, [hinge]], line, False)
-    big = LENGTH / np.ptp(s[:-1])
-    p = np.c_[x, s - s[:-1].min(), z] * big
+    s, x, z, _ = along(np.r_[v, [hinge, line[-1] if fork is None else fork]], line, False)
+    big = LENGTH / np.ptp(s[:-2])
+    p = np.c_[x, s - s[:-2].min(), z] * big
     u = np.linspace(0, LENGTH, 61)
-    slices = [np.flatnonzero(abs(p[:-1, 1] - at) < 0.015 * LENGTH) for at in u]
+    slices = [np.flatnonzero(abs(p[:-2, 1] - at) < 0.015 * LENGTH) for at in u]
     level = lambda q: np.array([np.percentile(p[i, 2], q) for i in slices])
     floor = smooth(level(0.5)[:, None], 2)[:, 0]
     floor[:lo // 2 + 2] = floor[lo // 2 + 2]
@@ -59,11 +59,17 @@ def laid_out(a, f, line, jaw):
     p[:, 1] -= LENGTH / 2
     mid = (low + high) / 2
     d = dict(y=u - LENGTH / 2, half=half, mid=mid, belly=low, head=np.array([0, u[neck] - LENGTH / 2, mid[neck]]))
-    return Rig(d, dict(v=p[:-1], f=f, hinge=p[-1], jaw=a.w[:, jaw] if jaw is not None else 0), 'snake')
+    rig = Rig(d, dict(v=p[:-2], f=f, hinge=p[-2], jaw=a.w[:, jaw] if jaw is not None else 0), 'snake')
+    # both tips of a fork lie beside its middle and would shear, so they are one stiff piece
+    last = min(np.searchsorted(rig.spine.y, p[-1, 1]), rig.count)
+    rig.w[:, last] += rig.w[:, last + 1:rig.count + 1].sum(1)
+    rig.w[:, last + 1:rig.count + 1] = 0
+    rig.held[last - 1:] = [np.concatenate(rig.held[last - 1:])] + [np.array([], int)] * (rig.count - last)
+    return rig
 
-def build(a, f, line, jaw):
+def build(a, f, line, fork, jaw):
     """Its rig and its clips, with those that go on forever."""
-    rig = laid_out(a, f, line, jaw)
+    rig = laid_out(a, f, line, fork, jaw)
     clips = {CLIPS[name]: clip for name, clip in snake_clips(rig, 42, (0.07, 0.07)).items() if name in CLIPS}
     loops = ['Idle', 'Crawl', 'Dash']
     for name in loops[1:]:

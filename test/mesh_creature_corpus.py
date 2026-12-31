@@ -29,7 +29,7 @@ import skeleton
 
 BODIES = Path.home() / '.cache/work/supplydrop/creatures/anything'
 WAYS = dict.fromkeys(('centipede', 'slug', 'snail', 'cobra'), 'crawls') | dict.fromkeys(('shark', 'ray', 'turtle'), 'swims') | dict.fromkeys(('bat', 'dragon', 'moth', 'butterfly', 'eye', 'owlbear', 'skull'), 'flies')
-MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b', 'M4c', 'M5')
+MILESTONES = ('M0', 'M1', 'M4a', 'M2a', 'M2b', 'M2c', 'M3', 'M4b', 'M4c', 'M4d', 'M5')
 AIR = ('Fly', 'Dash', 'Hover', 'TakeOff', 'Land')
 # Clips that stretch more skin than before for a good reason, looked at frame by frame, with how much they may, in percent.
 FALLS = 'its body now folds its legs and lies on the ground; before, it sank through it or stayed in the air'
@@ -41,7 +41,7 @@ REVIEWED = {
     'mino Death': (0.3, FALLS), 'anky Death': (0.15, FALLS), 'raptor Death': (0.15, FALLS), 'snail Death': (1.8, FALLS), 'wolf Death': (0.45, SWINGS), 'wolf Hit': (0.4, SWINGS),
     'kangaroo Run': (0.55, CREASES), 'sixleg Run': (0.4, CREASES), 'rhino Attack': (0.26, CREASES), 'tortoise Walk': (1.85, CREASES), 'tortoise Threat': (0.36, CREASES), 'tortoise Hit': (1.0, CREASES),
     'hut Walk': (0.18, HINGES), 'hut Run': (0.3, HINGES), 'kangaroo Walk': (0.17, HINGES), 'mimic Walk': (0.68, HINGES), 'wolf Run': (0.21, HINGES),
-    'centipede Death': (0.28, FALLS),
+    'centipede Death': (0.28, FALLS), 'skull Death': (0.19, FALLS),
     'shark Dash': (0.97, 'a hundredth of a percent more than before')}
 # what the specialized builds call the same move
 OLD_NAMES = {'Attack': 'Bite', 'Crawl': 'Slither'}
@@ -182,6 +182,16 @@ def twitch(rig, A):
     return round(float(np.sqrt(np.maximum(-(way[1:] * way[:-1]).sum(-1), 0)).max()), 1)
 
 
+def flick(rig, A):
+    """The most a joint of a tail turns against the one it hangs on, in degrees per frame."""
+    on = [k for k, name in enumerate(rig.names) if name.startswith('Tail')]
+    if not on:
+        return 0
+    R = A[:, [rig.par[k] for k in on], :3, :3].swapaxes(-1, -2) @ A[:, on, :3, :3]
+    D = R[1:] @ R[:-1].swapaxes(-1, -2)
+    return round(float(np.degrees(np.arccos(np.clip((np.trace(D, axis1=2, axis2=3) - 1) / 2, -1, 1))).max()), 1)
+
+
 def boneless(mover):
     """The least stiff bone between a knee and an ankle: how much of the skin around its middle moves with it alone, in percent, and the
     most by which the bones of a pair differ in their share of the leg."""
@@ -268,6 +278,7 @@ def one(job):
         facts = measure(rig, A, P, loops) | dict(loops=loops, speed=round(float(speed), 3), miss=round(miss, 2))
         if loops and m and m.legs and isinstance(made['poses'][clip][0][0], dict):
             facts['drift'] = drift(m, made['poses'][clip][0], P, speed)
+        facts['flick'] = flick(rig, A) if m else 0
         if clip == 'Death':
             facts['twitch'] = twitch(rig, A)
         out['clips'][clip] = facts
@@ -343,6 +354,8 @@ def check(now, base, through):
             least = -10 if clip == 'Death' and due('M2b') else min(y.get('low', 0), -18) - 2
             if grounded and x['low'] < least:
                 say(at, f"goes {-x['low']} mm into the ground at frame {x['low_at']}, not {-least}")
+            if due('M4d') and clip != 'Hit' and x.get('flick', 0) > 15:
+                say(at, f"flicks its tail, {x['flick']} degrees per frame")
             if due('M4b') and x.get('twitch', 0) > 20:
                 say(at, f"twitches with a leg, {x['twitch']} degrees per frame")
             if clip == 'Death' and due('M2b'):
