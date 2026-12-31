@@ -407,6 +407,8 @@ export type DraftTake = {
 export type Pivot = "stands" | "hangs" | "wall" | "door" | "lid";
 type DraftSettings = {
   imageModel: string;
+  /** Selected image models when drawing side by side across multiple providers. */
+  imageModels?: string[];
   takes: number;
   aspect?: ImageAspect;
   meshModel: string;
@@ -468,6 +470,7 @@ export type GenerationModel = {
   id: string;
   label: string;
   note: string;
+  online?: boolean;
   takes?: number;
   most?: number;
   /** A mesh model that can be shown the back too. */
@@ -785,7 +788,7 @@ export type GeneratedMesh = {
   skinOf?: SkinOf & { look: string };
   master?: { id: string };
   style?: string;
-  imageOrigin?: "supplied" | "openai" | "local";
+  imageOrigin?: "supplied" | "openai" | "gemini" | "local";
   imageModel?: string | null;
   imageSeed?: number;
   model?: string;

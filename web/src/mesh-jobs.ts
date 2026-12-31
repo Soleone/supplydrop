@@ -10,6 +10,7 @@ import {
   SHOWCASE,
   loadMeshJobs,
 } from "@/api";
+import { isOnlineModel } from "@/loaded-model";
 import { subscribeMeshChanges } from "@/server-events";
 
 export const activeMesh = (job: MeshJob) => (!job.action || job.action === "draft") && !job.endedAt;
@@ -75,14 +76,14 @@ export function useMeshJobs(soundsRunning: boolean) {
   return { state, error, refresh };
 }
 
-/** The model last used, or else one on this machine before OpenAI, which gets sent the description. */
+/** The model last used, or else one on this machine before online models, which get sent the description. */
 export const chosenModel = (
   models: MeshSnapshot["models"],
   type: "image" | "mesh",
   id = localStorage.getItem(`${type}Model`),
 ) =>
   models[type].find((model) => model.on && model.id === id) ??
-  models[type].find((model) => model.on && model.id !== "openai") ??
+  models[type].find((model) => model.on && !isOnlineModel(model)) ??
   models[type].find(({ on }) => on) ??
   models[type][0];
 

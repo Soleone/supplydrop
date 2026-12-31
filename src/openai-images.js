@@ -1,4 +1,4 @@
-import { codexPainter } from './labelers.js';
+import { agyPainter, codexPainter } from './labelers.js';
 
 export const defaultStyle = 'Dark fantasy dungeon, weathered';
 
@@ -150,6 +150,20 @@ export async function drawWithOpenAI({ takes, pose, signal, ...asked }) {
   const paint = codexPainter(signal);
   const shape = { portrait: 'vertical portrait', landscape: 'horizontal landscape' }[aspect] ?? 'square';
   const ask = `Use your built-in image_gen tool once to draw one ${shape} image of this brief, then stop: ${pose ? `Image 1 is a grey ${kind === 'creature' ? 'animal model' : 'mannequin'}. ` : ''}${pictureBrief(asked)}`;
+  const shown = (over ? [over, marked] : [pose, reference, ...examples]).filter(Boolean);
+  // One request per picture, so a slow or refused one doesn't take the others with it.
+  const drawn = await Promise.allSettled(Array.from({ length: takes }, () => paint(ask, shown)));
+  const pictures = drawn.flatMap(({ value }) => value?.slice(0, 1) ?? []);
+  if (!pictures.length) throw drawn[0].reason;
+  return pictures;
+}
+
+// Draws with Google Gemini (Nano Banana) through agy and returns PNG bytes.
+export async function drawWithGemini({ takes, pose, signal, ...asked }) {
+  const { kind, aspect, over, marked, reference, examples = [] } = asked;
+  const paint = agyPainter(signal);
+  const shape = { portrait: '3:4 vertical portrait', landscape: '4:3 horizontal landscape' }[aspect] ?? '1:1 square';
+  const ask = `${shape} image. ${pose ? `Image 1 is a grey ${kind === 'creature' ? 'animal model' : 'mannequin'}. ` : ''}${pictureBrief(asked)}`;
   const shown = (over ? [over, marked] : [pose, reference, ...examples]).filter(Boolean);
   // One request per picture, so a slow or refused one doesn't take the others with it.
   const drawn = await Promise.allSettled(Array.from({ length: takes }, () => paint(ask, shown)));

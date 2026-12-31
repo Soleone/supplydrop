@@ -41,9 +41,12 @@ test('generate.model-choice: a model turned off stays off after a restart, and t
   const { open, models } = library(t);
   assert.equal(models.first('image'), 'openai');
   await models.change('off', 'openai');
+  assert.equal(open().first('image'), 'gemini');
+  await models.change('off', 'gemini');
   assert.equal(open().first('image'), 'flux2');
   await assert.rejects(models.change('off', 'flux2'), /at least one/);
   await assert.rejects(models.change('on', 'pixal3d'), /Install it first/);
+  await assert.rejects(models.change('uninstall', 'gemini'), /online and has no local files/);
   await models.change('on', 'openai');
   assert.equal(models.first('image'), 'openai');
 });

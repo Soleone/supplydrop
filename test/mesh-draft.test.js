@@ -8,7 +8,7 @@ import { anyShape, creatureBuilds, wanted } from '../src/drafts.js';
 import { addProject, planFetch, setProjectSettings } from '../src/fetch.js';
 import { meshJobs } from '../src/mesh-generate.js';
 import { brief } from '../src/openai-images.js';
-import { fakeCodex, fixture, lid, mesh, run, seeingCodex, startJobs } from './mesh-fixture.js';
+import { fakeAgy, fakeCodex, fixture, lid, mesh, run, seeingCodex, startJobs } from './mesh-fixture.js';
 import sharp from 'sharp';
 
 test('generate.steps: stop after the pictures and the mesh, keep every take, and redo only what follows a change', async t => {
@@ -852,4 +852,65 @@ test('generate.image: an image draft draws in its aspect ratio, edits, saves as 
   assert.equal(plan.generated.length, 1);
   assert.equal(plan.generated[0].kind, 'texture');
   assert.equal(plan.generated[0].texture, source.file);
+});
+
+test('generate.image-compare: Gemini draws through agy, reports quota exhaustion, and saves with gemini origin', async t => {
+  const { db, meshes, pack, directory } = fixture(t);
+  await fakeAgy(t, directory, { limitAfter: 1 });
+  const created = await meshes.draft({ action: 'new', kind: 'image', prompt: 'Brass compass rose', aspect: 'square', imageModel: 'gemini', takes: 1 });
+  await meshes.wait();
+  const drawn = meshes.drafts().drafts.find(draft => draft.id === created.id);
+  assert.equal(drawn.error, undefined);
+  assert.equal(drawn.takes.image.length, 1);
+  assert.equal(drawn.takes.image[0].model, 'gemini');
+  assert.equal(readFileSync(meshes.draftFile(drawn.id, drawn.pick.image, 'picture')).subarray(1, 4).toString(), 'PNG');
+
+  await meshes.draft({ action: 'save', id: created.id, pack: pack.title });
+  await meshes.wait();
+  const saved = meshes.drafts().drafts.find(draft => draft.id === created.id);
+  const row = db.prepare('SELECT source FROM assets WHERE pack = ? AND path = ?').get(pack.pack, saved.saved[0].path);
+  assert.equal(JSON.parse(row.source).generated.imageOrigin, 'gemini');
+
+  // Next Gemini call hits image generation quota.
+  const second = await meshes.draft({ action: 'new', kind: 'image', prompt: 'Another compass', imageModel: 'gemini', takes: 1 });
+  await meshes.wait();
+  const failed = meshes.drafts().drafts.find(draft => draft.id === second.id);
+  assert.match(failed.error.message, /usage limit/i);
+});
+
+test('generate.image-compare: draws local and remote providers side by side, keeps partial wins, and builds mesh from picked provider', async t => {
+  const { db, meshes, pack, directory } = fixture(t);
+  await fakeCodex(t, directory);
+  await fakeAgy(t, directory, { limitAfter: 1 });
+  const created = await meshes.draft({
+    action: 'new', kind: 'prop', prompt: 'An ornate brass lantern', size: 0.4,
+    imageModels: ['flux2', 'openai', 'gemini'],
+  });
+  await meshes.wait();
+  const drawn = meshes.drafts().drafts.find(draft => draft.id === created.id);
+  assert.equal(drawn.error, undefined);
+  assert.deepEqual(drawn.settings.imageModels, ['flux2', 'openai', 'gemini']);
+  assert.equal(drawn.settings.takes, 1);
+  assert.deepEqual(drawn.takes.image.map(take => take.model).sort(), ['flux2', 'gemini', 'openai']);
+
+  // Pick the Gemini picture and build the mesh off of it.
+  const geminiTake = drawn.takes.image.find(take => take.model === 'gemini');
+  await meshes.draft({ action: 'pick', id: drawn.id, step: 'image', take: geminiTake.id });
+  await meshes.draft({ action: 'run', id: drawn.id, auto: true, pack: pack.title });
+  await meshes.wait();
+  const built = meshes.drafts().drafts.find(draft => draft.id === drawn.id);
+  assert.equal(built.error, undefined);
+  assert.equal(built.saved.length, 1);
+  const row = db.prepare('SELECT source FROM assets WHERE pack = ? AND path = ?').get(pack.pack, built.saved[0].path);
+  assert.equal(JSON.parse(row.source).generated.imageOrigin, 'gemini');
+
+  // If remote providers hit quota while local succeeds, the local take is still kept.
+  const partial = await meshes.draft({
+    action: 'new', kind: 'prop', prompt: 'A rusted key', size: 0.2,
+    imageModels: ['flux2', 'openai', 'gemini'],
+  });
+  await meshes.wait();
+  const kept = meshes.drafts().drafts.find(draft => draft.id === partial.id);
+  assert.equal(kept.error, undefined);
+  assert.deepEqual(kept.takes.image.map(take => take.model), ['flux2']);
 });

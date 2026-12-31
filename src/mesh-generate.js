@@ -11,12 +11,12 @@ import { addMissingSizes, indexFolderGlb, indexFolderTexture } from './folders.j
 import { uploadedCutout, uploadedPicture } from './mesh-reference.js';
 import { modelHost } from './model-host.js';
 import { nativePath } from './windows.js';
-import { creatureParts, drawWithOpenAI, imageSizes, pictureBrief } from './openai-images.js';
+import { creatureParts, drawWithGemini, drawWithOpenAI, imageSizes, pictureBrief } from './openai-images.js';
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
 import { judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
 import { buildWithLlm, llmOf } from './llm-builder.js';
-import { anyShape, creatureBuilds, draftStore, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, stepsFor, wanted } from './drafts.js';
+import { anyShape, creatureBuilds, draftStore, paintersOf, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, stepsFor, wanted } from './drafts.js';
 import { finishedNote } from './finished-note.js';
 import { soundModel } from './generate.js';
 import { generationQueue, onlineQueue } from './generation-queue.js';
@@ -179,11 +179,11 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   }
   useFolder(meshModels);
   const drafts = draftStore(packs.draftRoot);
-  // What drew the last picture, or else a model on this machine: nothing goes to OpenAI until someone chose it once.
+  // What drew the last picture, or else a model on this machine: nothing goes online until someone chose it once.
   function usualPainter(all = drafts.list()) {
     const on = models.list().image.filter(model => model.on).map(model => model.id);
     return all.filter(draft => !draft.skinOf).flatMap(draft => draft.takes.image).find(take => on.includes(take.model))?.model
-      ?? on.find(id => id !== 'openai');
+      ?? on.find(id => !imageModels[id]?.online);
   }
   const motions = motionStore(packs.motionRoot);
   const briefs = briefStore(db, packs.briefRoot);
@@ -352,22 +352,26 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       return results.map(result => Object.fromEntries(Object.entries(result).map(([key, value]) => [key, mapPaths(value)])));
     };
     const draw = async (asked, onPicture) => {
-      const { kind, model: painter, build, parts = [], takes, back } = asked;
+      const { kind, model: painter, build, parts = [], takes, back, parallel } = asked;
+      const emit = picture => { onPicture(picture); notify(); };
       const steps = back ? [backStep(painter)] : pictureSteps(painter, takes);
-      if (painter !== 'openai') {
-        queue.next(job, steps);
-        return useGpu(job, () => { queue.reach(job, steps[0].id); return drawLocally(job, join(work, 'images'), asked, onPicture); }, painter);
+      if (!imageModels[painter]?.online) {
+        if (!parallel) queue.next(job, steps);
+        return useGpu(job, () => { if (!parallel) queue.reach(job, steps[0].id); return drawLocally(job, join(work, 'images'), asked, emit); }, painter);
       }
+      const { label } = imageModels[painter];
+      const paintOnline = painter === 'gemini' ? drawWithGemini : drawWithOpenAI;
       // Blender puts the pose of a hybrid together, in the worker that makes one thing at a time.
-      const hybridPose = join(work, 'pose.png');
+      const hybridPose = join(work, `pose-${painter}.png`);
       if (parts.length && !asked.over) await useGpu(job, () => make(job, ['pose', hybridPose, '--build', build, '--parts', ...parts]));
       return online(async () => {
-        begin(job, 'Drawing with OpenAI');
+        begin(job, `Drawing with ${label}`);
+        const paint = () => paintOnline({ ...asked, body: creatureBuilds[build], signal: signalOf(job), pose: asked.over ? undefined : parts.length ? readFileSync(hybridPose) : posePicture(kind, build) });
         try {
-          const drawn = await timed(job, steps[0], () => drawWithOpenAI({ ...asked, body: creatureBuilds[build], signal: signalOf(job), pose: asked.over ? undefined : parts.length ? readFileSync(hybridPose) : posePicture(kind, build) }));
-          for (const bytes of drawn) onPicture({ bytes });
+          const drawn = parallel ? await paint() : await timed(job, steps[0], paint);
+          for (const bytes of drawn) emit({ bytes });
         } catch (error) {
-          throw new Error(`OpenAI drew no image: ${error.message}`, { cause: error });
+          throw new Error(`${label} drew no image: ${error.message}`, { cause: error });
         }
       }, signalOf(job));
     };
@@ -407,7 +411,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     if (draft.kind === 'image') {
       const image = drafts.picked(draft, 'image');
       if (!image) throw new Error('Draw a picture before saving it');
-      const local = image.model !== 'openai' && image.model !== 'supplied';
+      const local = !imageModels[image.model]?.online && image.model !== 'supplied';
       job.results = await saveImageToPack(job, join(dir, image.picture), {
         prompt: draft.prompt, style: draft.style, aspect: draft.settings.aspect ?? 'square', pack: job.pack,
         imageOrigin: local ? 'local' : image.model, imageModel: local ? imageModels[image.model].label : null, imageSeed: image.seed,
@@ -419,7 +423,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     if (!finish) throw new Error('Finish the asset before saving it');
     const files = Object.fromEntries(Object.entries(finish.files).map(([key, file]) => [key, join(dir, file)]));
     if (finish.textures) files.textures = Object.fromEntries(Object.entries(finish.textures).map(([k, v]) => [k, join(dir, v)]));
-    const local = image && image.model !== 'openai' && image.model !== 'supplied';
+    const local = image && !imageModels[image.model]?.online && image.model !== 'supplied';
     const metahuman = finish.metahuman ? { preset: finish.metahuman.preset, hair: finish.metahuman.hair ?? null, hairColor: finish.metahuman.hairColor ?? null } : undefined;
     job.results = await saveToPack(job, work, { ...finish.built, delivery: { ...finish.built.delivery, quality: mesh?.quality, warnings: [...finish.warnings] } },
       files, image && join(dir, image.picture), { kind: draft.kind, prompt: draft.skinOf ? `${draft.skinOf.prompt} Skin: ${draft.prompt}` : draft.prompt,
@@ -742,8 +746,9 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   const staysPut = () => { if (models.move().progress) throw new Error('Wait until the models have moved'); };
 
-  // OpenAI draws every picture at once.
-  const pictureSteps = (model, takes) => model === 'openai' ? [{ id: 'image 1', name: 'Draw with OpenAI', turn: 'image', time: 'image openai' }]
+  // Online models draw every picture at once.
+  const pictureSteps = (model, takes) => imageModels[model]?.online
+    ? [{ id: 'image 1', name: `Draw with ${imageModels[model].label}`, turn: 'image', time: `image ${model}` }]
     : Array.from({ length: takes }, (_, i) => ({ id: `image ${i + 1}`, name: takes > 1 ? `Draw picture ${i + 1}` : 'Draw the picture', turn: 'image', time: `image ${model}`, model }));
   const backStep = model => ({ ...pictureSteps(model, 1)[0], id: 'back', name: 'Draw its back', turn: 'back' });
   const placeStep = { id: 'place', name: 'Find the spot in the picture', turn: 'place', time: 'place' };
@@ -763,7 +768,14 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const sized = assembly === 'metahuman-garment' || (size && (kind !== 'prop' || pivot));
     return {
       place: () => [placeStep],
-      image: () => [...(marks ? [placeStep] : []), ...pictureSteps(imageModel, takes)],
+      image: () => {
+        const painters = paintersOf(draft.settings);
+        const local = painters.find(id => !imageModels[id]?.online);
+        const drawSteps = painters.length > 1
+          ? [{ id: 'image 1', name: `Draw with ${painters.map(id => imageModels[id].label).join(' & ')}`, turn: 'image', time: `image ${painters[0]}`, ...(local && { model: local }) }]
+          : pictureSteps(imageModel, takes);
+        return [...(marks ? [placeStep] : []), ...drawSteps];
+      },
       cutout: () => [cutout, ...(back && !skinOf && !place && meshModelInfo[meshModel].back ? [backStep(imageModel), { ...cutout, name: 'Cut out its back' }] : [])],
       mesh: () => [skinOf || paint ? { id: 'mesh', name: 'Paint the mesh', turn: 'mesh', time: 'skin', model: 'trellis2' }
         : head !== undefined ? { id: 'mesh', name: 'Put on another head', turn: 'mesh', time: 'head', model: 'trellis2' }
@@ -809,7 +821,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   function startDraft(id, { step, auto, pack, change, clipsOnly, llm, marks, touch, head, paint, refinish }) {
     const { prompt, kind, skinOf, settings, pick } = drafts.get(id);
-    const needsLocal = !(kind === 'image' && (step === 'save' || settings.imageModel === 'openai'));
+    const needsLocal = !(kind === 'image' && (step === 'save' || paintersOf(settings).every(model => imageModels[model]?.online)));
     const missing = needsLocal && setup();
     if (missing) throw new Error(missing);
     // A skin is painted over a shape that is known to be right.
@@ -859,8 +871,8 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const [supplied, reference] = await Promise.all([input.imageData, input.referenceData].map(data => data === undefined ? undefined : uploadedPicture(data)));
       const { style, examples } = project ? briefs.look(project) : {};
       const direction = input.direction ?? briefs.direct(medium[input.kind], input.prompt, { project, persona });
-      const painter = input.imageModel ?? usualPainter();
-      if (!painter && !supplied && !input.llm) throw new Error('Choose an image model. None is installed on this machine, and OpenAI only draws when you ask for it');
+      const painter = input.imageModels?.[0] ?? input.imageModel ?? usualPainter();
+      if (!painter && !supplied && !input.llm) throw new Error('Choose an image model. None is installed on this machine, and online models only draw when you ask for them');
       const created = drafts.create({ ...(input.kind !== 'image' && !painter && { back: false }), ...input, style: input.style ?? (project ? (style ?? '') : undefined), direction, examples, id, imageModel: painter, ...(input.kind !== 'image' && { meshModel: input.meshModel ?? models.first('mesh') }) }, { supplied, reference });
       startDraft(created.id, { auto, pack });
       return created;
@@ -1098,7 +1110,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const missing = setup();
       if (missing) throw new Error(missing);
       const model = Object.values(models.list()).flat().find(({ id }) => id === load);
-      if (!model || load === 'openai') throw new Error('Choose a model that runs on this machine');
+      if (!model || model.online) throw new Error('Choose a model that runs on this machine');
       if (!model.installed && !fake) throw new Error('Install it first');
       staysPut();
       loading = queue.add(undefined, async () => {

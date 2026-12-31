@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
+import { imageModels } from './generation-models.js';
 import { UsageLimit, askFirst, defaultLlms, firstAvailable } from './labelers.js';
 
 // One is drawn while the GPU builds another and a third is checked.
@@ -135,9 +136,9 @@ export async function collection(args, root, defaultPort, api, readPicture, { de
       const draft = await find(item.draft);
       if (!draft) throw new Error(`Draft ${item.draft} was removed while drawing`);
       if (draft.error?.step !== 'image') { item.rounds = (item.rounds ?? 0) + 1; save(); return; }
-      if (imageModel !== 'openai') throw new Error(draft.error.message);
+      if (!imageModels[imageModel]?.online) throw new Error(draft.error.message);
       console.error(`${draft.error.message}; treating it as a usage limit`);
-      throw new UsageLimit('OpenAI');
+      throw new UsageLimit(imageModels[imageModel].label);
     })));
     const tools = name => ({ find, post, run, draw, picture: (draft, take) => readPicture(port, draft.id, take.id), decide: stage => measure(look, stage, name) });
     // The picture of a whole that parts are drawn from. The first part to need it draws it, the others wait.

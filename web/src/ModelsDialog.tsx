@@ -190,7 +190,7 @@ function ModelRow({
   act: Act;
 }) {
   const [confirmingUninstall, setConfirmingUninstall] = useState(false);
-  const removable = model.installed && model.id !== "openai";
+  const removable = model.installed && !model.online;
   return (
     <li className={tile}>
       <div className="flex min-w-0 flex-1 flex-col gap-1">

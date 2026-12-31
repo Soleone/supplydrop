@@ -32,8 +32,9 @@ import {
   resolveDirection,
   selected,
 } from "@/direction";
+import { ImageModelsField } from "@/ImageModelsField";
 import { LlmField, chosenLlm } from "@/LlmField";
-import { startNote } from "@/loaded-model";
+import { isOnlineModel, startNote } from "@/loaded-model";
 import { chosenModel, usualSeconds } from "@/mesh-jobs";
 import { type Method, type Methods, MethodField } from "@/MethodField";
 import { ModelField } from "@/ModelField";
@@ -123,6 +124,7 @@ export function AssetComposer({
   const [picture, setPicture] = useState<AttachedPicture | null>(null);
   const [pictureUse, setPictureUse] = useState<PictureUse>("reference");
   const [imageModel, setImageModel] = useState(() => chosenModel(state.models, "image").id);
+  const [compareModels, setCompareModels] = useState<string[]>([]);
   const [aspect, setAspect] = useState<ImageAspect>("square");
   const [meshModel, setMeshModel] = useState(() => chosenModel(state.models, "mesh").id);
   const [quality, setQuality] = useState<Quality>(qualityPreset("standard", meshKind, limits[0]));
@@ -145,20 +147,41 @@ export function AssetComposer({
   const manyHeaded = !state.oneHeaded.includes(state.creatureBuilds[build]);
   const partPlaces = state.partPlaces[state.creatureBuilds[build]] ?? [];
   const fitting = parts.filter((part) => partPlaces.includes(state.creatureParts[part]));
-  // Only OpenAI draws from a reference, and only props and images so far.
-  const canReference =
-    (kind === "prop" || isImage) && state.models.image.some(({ id, on }) => on && id === "openai");
+  // Online models (OpenAI, Gemini) draw from a reference, for props and images.
+  const onlineImageModels = state.models.image.filter((model) => model.on && isOnlineModel(model));
+  const canReference = (kind === "prop" || isImage) && onlineImageModels.length > 0;
   // A language model looks at a picture but can't build from its pixels.
   const reference =
     written || (canReference && (isImage || pictureUse === "reference")) ? picture : null;
   const supplied = reference || isImage ? null : picture;
-  const painter = chosenModel(state.models, "image", reference && !written ? "openai" : imageModel);
+  const allowedImageModels = reference
+    ? state.models.image.filter((model) => isOnlineModel(model))
+    : state.models.image;
+  const painter = chosenModel(
+    state.models,
+    "image",
+    reference && !written
+      ? onlineImageModels.some(({ id }) => id === imageModel)
+        ? imageModel
+        : onlineImageModels[0]?.id
+      : imageModel,
+  );
+  const selectedPainters = [
+    painter.id,
+    ...compareModels.filter(
+      (id) => id !== painter.id && allowedImageModels.some((model) => model.on && model.id === id),
+    ),
+  ];
+  const localPainter = selectedPainters.find((id) => {
+    const model = state.models.image.find((entry) => entry.id === id);
+    return model && !isOnlineModel(model);
+  });
   const builder = chosenModel(state.models, "mesh", meshModel);
-  // The first model it needs before it stops. OpenAI draws elsewhere.
+  // The first model it needs before it stops. Online models draw elsewhere.
   const needs = written
     ? undefined
-    : !supplied && painter.id !== "openai"
-      ? painter.id
+    : !supplied && localPainter
+      ? localPainter
       : !isImage && (supplied || auto)
         ? builder.id
         : undefined;
@@ -202,7 +225,10 @@ export function AssetComposer({
         ...(supplied
           ? { imageData: supplied.data }
           : {
-              ...(!written && { imageModel: painter.id }),
+              ...(!written &&
+                (selectedPainters.length > 1
+                  ? { imageModels: selectedPainters }
+                  : { imageModel: painter.id })),
               project: project?.id,
               ...(!project?.style && { style: effectiveStyle.trim() }),
               ...(direction && { direction }),
@@ -224,8 +250,8 @@ export function AssetComposer({
 
   const choosePicture = (chosen: AttachedPicture) => {
     setPicture(chosen);
-    // A local painter was chosen on purpose, so OpenAI has to be too.
-    setPictureUse(painter.id === "openai" ? "reference" : "as-is");
+    // A local painter was chosen on purpose, so online reference drawing has to be too.
+    setPictureUse(isOnlineModel(painter) ? "reference" : "as-is");
   };
   const takeGiven = useEffectEvent(async () => {
     if (!given) return;
@@ -307,8 +333,8 @@ export function AssetComposer({
               {written
                 ? "The language model builds what it shows. Say above what should differ from it."
                 : reference
-                  ? "OpenAI draws a new picture from it. Say above what to take from it, such as its style or material."
-                  : `Nothing is drawn. It becomes the picture the mesh is made from.${canReference ? "" : " Drawing from a reference works for props with OpenAI."}`}
+                  ? "Draws a new picture from it using the selected online provider. Say above what to take from it, such as its style or material."
+                  : `Nothing is drawn. It becomes the picture the mesh is made from.${canReference ? "" : " Drawing from a reference works for props with OpenAI or Gemini."}`}
             </p>
           </div>
         ) : (
@@ -367,14 +393,16 @@ export function AssetComposer({
         {isImage && <Segments label="Shape" items={aspects} value={aspect} onChange={setAspect} />}
 
         {!written && !supplied && (
-          <ModelField
+          <ImageModelsField
             label="Draw it with"
-            models={state.models.image.filter(({ id }) => !reference || id === "openai")}
+            models={allowedImageModels}
             value={painter.id}
+            extra={compareModels}
             onChange={(next) => {
               setImageModel(next);
               localStorage.setItem("imageModel", next);
             }}
+            onExtra={setCompareModels}
           />
         )}
 

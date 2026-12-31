@@ -25,9 +25,11 @@ export function MeshHistory({
       words(
         made.imageOrigin === "openai"
           ? "OpenAI"
-          : made.imageOrigin === "supplied"
-            ? "Supplied"
-            : shortModel(made.imageModel),
+          : made.imageOrigin === "gemini"
+            ? "Gemini (Nano Banana)"
+            : made.imageOrigin === "supplied"
+              ? "Supplied"
+              : shortModel(made.imageModel),
         made.imageSeed !== undefined && `seed ${made.imageSeed}`,
       ),
     ],

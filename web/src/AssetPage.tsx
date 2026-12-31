@@ -56,8 +56,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { elapsed } from "@/FetchActivity";
 import { GlowField } from "@/GlowField";
 import { FilterSelect } from "@/FilterSelect";
+import { ImageModelsField } from "@/ImageModelsField";
 import { LlmField, chosenLlm } from "@/LlmField";
-import { startNote } from "@/loaded-model";
+import { isOnlineModel, startNote } from "@/loaded-model";
 import { JobProgress } from "@/JobProgress";
 import {
   draftState,
@@ -328,9 +329,9 @@ export function AssetPage({
         <section aria-label={names[step]} className="flex min-w-0 flex-col gap-3">
           {job && (current || job.look) && <JobProgress job={job} state={state} />}
           {step === "image" && choices.length > 1 ? (
-            // Up to four fit the window together, so they can be compared.
+            // Up to four fit the window together, so they can be compared side by side.
             <ul
-              className={`grid grid-cols-2 gap-3 ${choices.length > 2 ? "max-w-[calc(100vh-14rem)]" : ""}`}
+              className={`grid gap-3 ${choices.length === 3 ? "sm:grid-cols-3" : "grid-cols-2"} ${choices.length > 3 ? "max-w-[calc(100vh-14rem)]" : ""}`}
             >
               {choices.map((take, index) => (
                 <li key={take.id}>
@@ -794,16 +795,31 @@ export function AssetPage({
                           <p>Drawn with your reference</p>
                         </div>
                       )}
-                      <ModelField
+                      <ImageModelsField
                         label="Draw with"
                         models={state.models.image.filter(
-                          ({ id }) => !draft.reference || id === "openai",
+                          (model) => !draft.reference || isOnlineModel(model),
                         )}
                         value={form.imageModel}
-                        onChange={(imageModel) =>
+                        extra={(form.imageModels ?? []).filter((id) => id !== form.imageModel)}
+                        onChange={(imageModel) => {
+                          const extra = (form.imageModels ?? []).filter(
+                            (id) => id !== form.imageModel && id !== imageModel,
+                          );
                           change({
                             imageModel,
-                            takes: state.models.image.find(({ id }) => id === imageModel)?.takes,
+                            imageModels: extra.length ? [imageModel, ...extra] : [imageModel],
+                            takes: extra.length
+                              ? 1
+                              : state.models.image.find(({ id }) => id === imageModel)?.takes,
+                          });
+                        }}
+                        onExtra={(extra) =>
+                          change({
+                            imageModels: [form.imageModel, ...extra],
+                            takes: extra.length
+                              ? 1
+                              : state.models.image.find(({ id }) => id === form.imageModel)?.takes,
                           })
                         }
                       />
@@ -841,16 +857,21 @@ export function AssetPage({
                       label="How many pictures"
                       value={String(form.takes)}
                       onChange={(count) => change({ takes: Number(count) })}
-                      items={Array.from(
-                        {
-                          length:
-                            state.models.image.find(({ id }) => id === form.imageModel)?.most ?? 1,
-                        },
-                        (_, i) => ({
+                      items={(() => {
+                        const selected = form.imageModels?.length
+                          ? form.imageModels
+                          : [form.imageModel];
+                        const most = Math.min(
+                          ...selected.map(
+                            (id) => state.models.image.find((model) => model.id === id)?.most ?? 1,
+                          ),
+                        );
+                        const suffix = selected.length > 1 ? " each" : "";
+                        return Array.from({ length: most }, (_, i) => ({
                           value: String(i + 1),
-                          label: i ? `${i + 1} pictures` : "1 picture",
-                        }),
-                      )}
+                          label: i ? `${i + 1} pictures${suffix}` : `1 picture${suffix}`,
+                        }));
+                      })()}
                     />
                     <Button variant="outline" onClick={() => run("image")}>
                       {takes.length ? "Draw more" : "Draw"}

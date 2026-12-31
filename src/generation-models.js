@@ -8,7 +8,8 @@ import { nativePath } from './windows.js';
 // how many pictures one run draws unless asked otherwise. rough says a mesh model has a fast mode with less detail, back that it can be shown a second picture from behind. gigabytes is its size on disk with its Python environment, vram its approximate video memory in GB when running, gated the page where Hugging Face wants a license accepted first.
 // mesh/install.py installs those, the ones marked native only on Windows itself: elsewhere see mesh/README.md and motion/README.md. On Windows what every mesh needs comes with TRELLIS.2.
 export const imageModels = {
-  openai: { label: 'OpenAI', takes: 2, most: 4, note: 'Follows the description best. Sent to OpenAI, on your ChatGPT plan.' },
+  openai: { label: 'OpenAI', online: true, takes: 2, most: 4, note: 'Follows the description best. Sent to OpenAI, on your ChatGPT plan.' },
+  gemini: { label: 'Gemini (Nano Banana)', online: true, takes: 2, most: 4, note: 'Google Nano Banana through agy, on your Google AI plan.' },
   flux3: { label: 'FLUX 3 Klein', folder: 'flux3', takes: 2, most: 4, gigabytes: 26, vram: 20, license: 'FLUX Kommunity License', url: 'https://huggingface.co/black-forest-labs/flux-3-image-klein', gated: 'https://huggingface.co/black-forest-labs/flux-3-image-klein',
     note: 'Clean and detailed. On this machine, with about 20 GB of free video memory.' },
   hidream: { label: 'HiDream-O1', folder: 'hidream', takes: 1, most: 2, gigabytes: 41, vram: 20, license: 'MIT', url: 'https://huggingface.co/HiDream-ai/HiDream-O1-Image',
@@ -116,7 +117,7 @@ export function modelLibrary(db, root, python) {
       if (!root) throw new Error('Choose a folder for the models in Settings first');
       if (current) throw new Error('Wait until the models finish installing or moving');
       const { model } = find(id);
-      if (id === 'openai') throw new Error('OpenAI is online and has no local files');
+      if (model.online) throw new Error(`${model.label} is online and has no local files`);
       if (!model.installed) throw new Error('That model is not installed');
       await host.prepare();
       const [cmd, args, env] = python('model_files.py', ['uninstall', id]);

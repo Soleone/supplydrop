@@ -10,6 +10,7 @@ import sharp from 'sharp';
 // A test that forgets to choose the local painter must fail, not draw or ask on someone's plan.
 process.env.SUPPLYDROP_CODEX = '/no-codex-in-tests';
 process.env.SUPPLYDROP_CLAUDE = '/no-claude-in-tests';
+process.env.SUPPLYDROP_AGY = '/no-agy-in-tests';
 process.env.SUPPLYDROP_MESH_WORKER = fileURLToPath(new URL('./fake-mesh-worker.mjs', import.meta.url));
 
 // The mesh service outlives its jobs, so each test ends the one it started.
@@ -56,6 +57,36 @@ console.log(JSON.stringify({ type: 'thread.started', thread_id: 't1' }));`, { mo
   const env = { SUPPLYDROP_CODEX: process.env.SUPPLYDROP_CODEX, CODEX_HOME: process.env.CODEX_HOME };
   t.after(() => Object.entries(env).forEach(([name, value]) => value === undefined ? delete process.env[name] : process.env[name] = value));
   Object.assign(process.env, { SUPPLYDROP_CODEX: codex, CODEX_HOME: home });
+}
+
+// Draws one picture through agy (Gemini / Nano Banana), then reports image generation quota exhausted.
+export async function fakeAgy(t, directory, { limitAfter = 1 } = {}) {
+  const home = join(directory, 'agy-home');
+  const png = join(directory, 'agy-drawn.png');
+  const counter = join(directory, 'agy-count.txt');
+  writeFileSync(png, await sharp({ create: { width: 64, height: 64, channels: 3, background: '#6a8' } }).png().toBuffer());
+  writeFileSync(counter, '0');
+  const agy = join(directory, 'agy');
+  writeFileSync(agy, `#!/usr/bin/env node
+const fs = require('node:fs');
+const path = require('node:path');
+const count = Number(fs.readFileSync(${JSON.stringify(counter)}, 'utf8')) + 1;
+fs.writeFileSync(${JSON.stringify(counter)}, String(count));
+fs.writeFileSync(${JSON.stringify(join(directory, 'agy-asked.json'))}, JSON.stringify({ args: process.argv, images: fs.readdirSync('.').map(name => fs.readFileSync(name, 'base64')) }));
+const id = '11111111-1111-4111-8111-' + String(count).padStart(12, '0');
+const brain = path.join(${JSON.stringify(home)}, 'brain', id);
+fs.mkdirSync(path.join(brain, '.system_generated', 'logs'), { recursive: true });
+if (count > ${Number(limitAfter)}) {
+  fs.writeFileSync(path.join(brain, '.system_generated', 'logs', 'transcript.jsonl'),
+    JSON.stringify({ created_at: new Date().toISOString(), error: 'You have exhausted your image generation quota. Quota will reset after 2h.' }) + '\\n');
+} else {
+  fs.writeFileSync(path.join(brain, '.system_generated', 'logs', 'transcript.jsonl'), JSON.stringify({ created_at: new Date().toISOString() }) + '\\n');
+  fs.copyFileSync(${JSON.stringify(png)}, path.join(brain, 'generated.png'));
+}
+console.log(JSON.stringify({ type: 'tool', path: '/brain/' + id + '/generated.png' }));`, { mode: 0o755 });
+  const env = { SUPPLYDROP_AGY: process.env.SUPPLYDROP_AGY, AGY_HOME: process.env.AGY_HOME };
+  t.after(() => Object.entries(env).forEach(([name, value]) => value === undefined ? delete process.env[name] : process.env[name] = value));
+  Object.assign(process.env, { SUPPLYDROP_AGY: agy, AGY_HOME: home });
 }
 
 // Claude writing Blender code: each turn is what one session does. It writes the code, looks at it through the server it was

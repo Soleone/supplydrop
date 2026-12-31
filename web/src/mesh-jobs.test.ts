@@ -6,6 +6,7 @@ import {
   type MeshSnapshot,
   metahumanPreviewUrl,
 } from "@/api";
+import { localModels } from "@/loaded-model";
 import {
   chosenModel,
   draftFailed,
@@ -242,4 +243,38 @@ test("generate.activity: mesh:changed server events notify subscribers immediate
   } finally {
     globalThis.EventSource = previous;
   }
+});
+
+test("generate.image-compare: default image model prefers local over online providers and localModels excludes both openai and gemini", () => {
+  const models: MeshSnapshot["models"] = {
+    image: [
+      { id: "openai", label: "OpenAI", note: "", online: true, installed: true, on: true },
+      {
+        id: "gemini",
+        label: "Gemini (Nano Banana)",
+        note: "",
+        online: true,
+        installed: true,
+        on: true,
+      },
+      { id: "flux2", label: "FLUX.2 klein", note: "", installed: true, on: true, vram: 10 },
+    ],
+    mesh: [{ id: "trellis2", label: "TRELLIS.2", note: "", installed: true, on: true, vram: 18 }],
+    motion: [],
+  };
+  expect(chosenModel(models, "image", null).id).toBe("flux2");
+  expect(chosenModel(models, "image", "gemini").id).toBe("gemini");
+  const local = localModels({
+    models,
+    loaded: {
+      working: false,
+      keepMinutes: 10,
+      grouped: true,
+      order: [],
+      loadSeconds: {},
+      savesSeconds: 0,
+      sound: false,
+    },
+  });
+  expect(local.map(({ id }) => id)).toEqual(["flux2", "trellis2"]);
 });

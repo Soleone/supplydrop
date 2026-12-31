@@ -1,8 +1,11 @@
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readdirSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, extname, join } from 'node:path';
 import { promisify } from 'node:util';
+import sharp from 'sharp';
 import { agentCommand } from './windows.js';
 
 // The command-line agents that answer every question the app asks a language model: Codex (ChatGPT), Claude Code (Claude)
@@ -97,8 +100,9 @@ function parseLabels(provider, labels, count) {
 
 // Copies the images into a fresh directory as image-1.png, image-2.png, ... so no user path reaches the model or its flags.
 // An image is a file path or the bytes of a PNG.
-async function inBatchDirectory(images, run) {
-  const cwd = await mkdtemp(join(tmpdir(), 'supplydrop-vision-'));
+async function inBatchDirectory(images, run, base = tmpdir()) {
+  await mkdir(base, { recursive: true });
+  const cwd = await mkdtemp(join(base, 'supplydrop-vision-'));
   try {
     const filenames = await Promise.all(images.map(async (image, i) => {
       const filename = `image-${i + 1}${typeof image === 'string' ? /\.(png|jpe?g|webp)$/i.exec(image)?.[0] ?? '.png' : '.png'}`;
@@ -249,6 +253,94 @@ export function codexPainter(signal) {
       if (!files.length) throw new Error('Codex drew no image');
       return Promise.all(files.map(name => readFile(join(dir, name))));
     });
+  };
+}
+
+const agyImageExts = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+
+// Finds the agy CLI and its data folder. On WSL, prefers the Windows install where the sign-in lives.
+export function agyLocation() {
+  const fallbackHome = () => process.env.AGY_HOME || join(homedir(), '.gemini', 'antigravity-cli');
+  if (process.env.SUPPLYDROP_AGY) return { executable: process.env.SUPPLYDROP_AGY, home: fallbackHome() };
+  if (process.platform === 'linux' && existsSync('/mnt/c/Users')) {
+    for (const user of readdirSync('/mnt/c/Users')) {
+      const exe = join('/mnt/c/Users', user, 'AppData/Local/agy/bin/agy.exe');
+      if (existsSync(exe)) {
+        return { executable: exe, home: process.env.AGY_HOME || join('/mnt/c/Users', user, '.gemini/antigravity-cli'), windowsOnWsl: true };
+      }
+    }
+  }
+  if (process.platform === 'win32') {
+    const local = process.env.LOCALAPPDATA && join(process.env.LOCALAPPDATA, 'agy/bin/agy.exe');
+    return { executable: local && existsSync(local) ? local : 'agy', home: fallbackHome() };
+  }
+  return { executable: 'agy', home: fallbackHome() };
+}
+
+function agyResetAt(error, failedAt) {
+  const base = Number.isFinite(Date.parse(failedAt)) ? Date.parse(failedAt) : Date.now();
+  const match = /reset after ((?:[\d.]+[dhms])+)/i.exec(error);
+  if (!match) return base + 3600_000;
+  const units = { d: 86400_000, h: 3600_000, m: 60_000, s: 1000 };
+  let ms = 0;
+  for (const [, amount, unit] of match[1].matchAll(/([\d.]+)([dhms])/gi)) {
+    ms += Number(amount) * units[unit.toLowerCase()];
+  }
+  return base + ms;
+}
+
+async function findImages(folder) {
+  const found = [];
+  const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    const full = join(folder, entry.name);
+    if (entry.isDirectory()) found.push(...await findImages(full));
+    else if (agyImageExts.has(extname(entry.name).toLowerCase())) found.push(full);
+  }
+  return found;
+}
+
+// Draws with Google Gemini (Nano Banana) through the agy CLI's image-generator subagent.
+export function agyPainter(signal) {
+  return async (brief, images = []) => {
+    const { executable, home, windowsOnWsl } = agyLocation();
+    const base = windowsOnWsl ? join(dirname(home), 'image-gemini-workspace') : tmpdir();
+    return inBatchDirectory(images, async (cwd, filenames) => {
+      const name = `supplydrop-${randomUUID().slice(0, 8)}`;
+      const filesNote = filenames.length
+        ? ` Input image files in the current directory: ${filenames.join(', ')} (pass them to the image-generator subagent as ${filenames.map((_, i) => `Image ${i + 1}`).join(', ')}).`
+        : '';
+      const request = `Use the image-generator subagent to make exactly one image, then stop. Do not load any skill. Do not retry on failure.${filesNote} Image name: ${name}. Pass this prompt on unchanged: ${JSON.stringify(brief)}`;
+      const { stdout } = await run(executable, ['--model', 'gemini-helium-low', '--output-format', 'stream-json', '-p', request], { cwd, signal, provider: 'Gemini' })
+        .catch(error => {
+          if (error instanceof UsageLimit || error instanceof Unavailable) throw error;
+          if (/ENOENT/.test(error.message)) throw new Unavailable("agy isn't installed");
+          throw error;
+        });
+      const ids = [...new Set([...stdout.matchAll(/[/\\]brain[/\\]([0-9a-f-]{36})[/\\]/gi)].map(match => match[1]))];
+      if (!ids.length) throw usageLimit('Gemini', { stdout }) ?? new Error('Gemini did not start its image subagent');
+      const folders = ids.map(id => join(home, 'brain', id));
+      const errors = [];
+      for (const folder of folders) {
+        const log = await readFile(join(folder, '.system_generated/logs/transcript.jsonl'), 'utf8').catch(() => '');
+        for (const line of log.split('\n')) {
+          if (!line.trim()) continue;
+          try {
+            const step = JSON.parse(line);
+            if (step.error) errors.push(step);
+          } catch { /* ignore malformed log lines */ }
+        }
+      }
+      for (const step of errors) {
+        if (/image generation quota/i.test(step.error)) throw new UsageLimit('Gemini', agyResetAt(step.error, step.created_at));
+      }
+      const files = (await Promise.all(folders.map(findImages))).flat();
+      if (!files.length) throw new Error(errors.at(-1)?.error || 'Gemini drew no image');
+      const stamped = await Promise.all(files.map(async file => ({ file, mtime: (await stat(file)).mtimeMs })));
+      const newest = stamped.sort((a, b) => b.mtime - a.mtime)[0].file;
+      const bytes = await readFile(newest);
+      return [extname(newest).toLowerCase() === '.png' ? bytes : await sharp(bytes).png().toBuffer()];
+    }, base);
   };
 }
 

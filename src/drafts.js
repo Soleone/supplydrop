@@ -63,6 +63,7 @@ export const oneHeaded = ['spider', 'scorpion', 'crab', 'ant', 'beetle', 'wasp',
 export const foxBodies = ['legs', 'hanging', 'heavy', 'bear', 'bull', 'griffin', 'pegasus', 'dragon', 'triceratops', 'stegosaurus', 'ankylosaurus', 'sauropod', 'hydra', 'centaur'];
 export const medium = { prop: 'Prop', character: 'Character', creature: 'Creature', image: 'Image' };
 export { imageAspects };
+export const paintersOf = ({ imageModel, imageModels: selected }) => selected?.length ? selected : [imageModel];
 
 // What an asset has to show: its description, what was changed about the picture it is built from, and what the user
 // wanted fixed in its earlier meshes.
@@ -90,9 +91,10 @@ function checked(draft) {
   if (kind === 'image') {
     if (draft.skinOf) throw new Error('Only meshes can have skins');
     if (settings.llm) throw new Error('Images are drawn with an image model, not built with a language model');
-    oneOf('an image model', settings.imageModel, Object.keys(imageModels));
-    if (draft.reference && settings.imageModel !== 'openai') throw new Error('Only OpenAI can draw from a reference picture');
-    const { most } = imageModels[settings.imageModel];
+    const painters = paintersOf(settings);
+    for (const painter of painters) oneOf('an image model', painter, Object.keys(imageModels));
+    if (draft.reference && painters.some(id => !imageModels[id]?.online)) throw new Error('Only OpenAI or Gemini can draw from a reference picture');
+    const most = Math.min(...painters.map(id => imageModels[id].most));
     if (!Number.isInteger(settings.takes) || settings.takes < 1 || settings.takes > most) throw new Error(`Choose 1 to ${most} pictures`);
     oneOf('an aspect ratio', settings.aspect ?? 'square', imageAspects);
     return draft;
@@ -107,9 +109,10 @@ function checked(draft) {
     return draft;
   }
   // A skin's picture must keep the outline, which only FLUX.2 klein is known to do.
-  oneOf('an image model', settings.imageModel, draft.skinOf ? ['flux2'] : Object.keys(imageModels));
-  if (draft.reference && (kind !== 'prop' || settings.imageModel !== 'openai')) throw new Error('Only OpenAI can draw from a reference picture, and only props');
-  const { most } = imageModels[settings.imageModel];
+  const painters = paintersOf(settings);
+  for (const painter of painters) oneOf('an image model', painter, draft.skinOf ? ['flux2'] : Object.keys(imageModels));
+  if (draft.reference && (kind !== 'prop' || painters.some(id => !imageModels[id]?.online))) throw new Error('Only OpenAI or Gemini can draw from a reference picture, and only props');
+  const most = Math.min(...painters.map(id => imageModels[id].most));
   if (!Number.isInteger(settings.takes) || settings.takes < 1 || settings.takes > most) throw new Error(`Choose 1 to ${most} pictures`);
   oneOf('a mesh model', settings.meshModel, Object.keys(meshModels));
   oneOf('a quality', settings.quality, ['draft', 'standard']);
@@ -152,18 +155,30 @@ function redirected({ direction, prompt: before }, prompt) {
   return { ...direction, raw: prompt, effective: prompt.trim() + direction.effective.slice(old.length) };
 }
 
-function withChanges(draft, { prompt, style, size, imageModel, takes, aspect, meshModel, quality, triangles, glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, weight, llm }) {
+function withChanges(draft, { prompt, style, size, imageModel, imageModels: selectedModels, takes, aspect, meshModel, quality, triangles, glow, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, weight, llm }) {
   if (llm && draft.takes.image.length) throw new Error('This asset is built from its picture. Make a new one to build with a language model');
   const given = values => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== undefined));
-  // Another painter starts at its own number of pictures.
-  if (imageModel && imageModel !== draft.settings.imageModel) takes ??= imageModels[imageModel]?.takes;
+  let nextModels = draft.settings.imageModels;
+  if (selectedModels !== undefined) {
+    if (!Array.isArray(selectedModels) || !selectedModels.length) throw new Error('Choose at least one image model');
+    const unique = [...new Set(selectedModels)];
+    imageModel = unique[0];
+    nextModels = unique.length > 1 ? unique : undefined;
+    takes ??= unique.length > 1 ? 1 : imageModels[imageModel]?.takes;
+  } else if (imageModel !== undefined) {
+    nextModels = undefined;
+    // Another painter starts at its own number of pictures.
+    if (imageModel !== draft.settings.imageModel || draft.settings.imageModels?.length) takes ??= imageModels[imageModel]?.takes;
+  }
   if (build && draft.takes.image.length && creatureBuilds[build] !== creatureBuilds[draft.settings.build]) {
     throw new Error(`Its picture was drawn with the body of a ${draft.settings.build}. Make a new creature that is built like a ${build}`);
   }
   if (parts && draft.takes.image.length && !sameParts(parts, draft.settings.parts)) throw new Error('Its picture was drawn with other parts. Make a new creature with these');
-  return checked({ ...draft, ...given({ prompt, style: typeof style === 'string' ? style.trim() : style, size }), direction: redirected(draft, prompt),
-    settings: { ...draft.settings, ...given({ imageModel, takes, aspect, meshModel, quality, triangles, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, weight, llm,
-      glow: glow && { strength: glow.strength, colors: glow.colors } }) } });
+  const settings = { ...draft.settings, ...given({ imageModel, takes, aspect, meshModel, quality, triangles, underside, assembly, match, glassy, opens, check, back, pivot, build, heads, parts, weight, llm,
+    glow: glow && { strength: glow.strength, colors: glow.colors } }) };
+  if (nextModels) settings.imageModels = nextModels;
+  else delete settings.imageModels;
+  return checked({ ...draft, ...given({ prompt, style: typeof style === 'string' ? style.trim() : style, size }), direction: redirected(draft, prompt), settings });
 }
 
 export function draftStore(root) {
@@ -254,7 +269,7 @@ export function draftStore(root) {
   // Each step makes its takes in the draft's folder with the tools the mesh queue lends it.
   const make = {
     async image(draft, dir, { run, draw, wording, change, marks }) {
-      const { imageModel } = draft.settings;
+      const models = change ? [draft.settings.imageModel] : paintersOf(draft.settings);
       const takes = change ? 1 : draft.settings.takes;
       const before = change && picked(draft, 'image');
       // A part is drawn from the picture of its whole, and changed like any other picture.
@@ -276,15 +291,23 @@ export function draftStore(root) {
         if (changed?.view) place.view = changed.view;
         else if (changed?.border) scale = (scale ?? 1) * (1 + 2 * changed.border);
       }
+      const base = { kind: draft.kind, style: draft.style, aspect: draft.settings.aspect, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: redone ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original') };
       // Each picture is kept as soon as it is there, so it can be looked at while the next one is drawn. The first is picked.
-      await draw({ kind: draft.kind, style: draft.style, aspect: draft.settings.aspect, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: redone ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original'), model: imageModel, takes, seed: draft.takes.image.filter(take => take.model === imageModel).length }, ({ bytes, seed }) => {
-        const id = randomUUID();
-        writeFileSync(join(dir, 'image', `${id}.png`), bytes);
-        const take = { id, model: imageModel, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed,
-          ...(place?.view ? { picture: over, side: `image/${id}.png` } : { picture: `image/${id}.png` }), ...(redone && { was: `${shown}-was.png` }), ...(scale && scale !== 1 && { scale }) };
-        made.push(take);
-        add(draft.id, 'image', [take], made[0].id);
-      });
+      const results = await Promise.allSettled(models.map(model =>
+        draw({ ...base, model, takes, parallel: models.length > 1, seed: draft.takes.image.filter(take => take.model === model).length }, ({ bytes, seed }) => {
+          const id = randomUUID();
+          writeFileSync(join(dir, 'image', `${id}.png`), bytes);
+          const take = { id, model, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed,
+            ...(place?.view ? { picture: over, side: `image/${id}.png` } : { picture: `image/${id}.png` }), ...(redone && { was: `${shown}-was.png` }), ...(scale && scale !== 1 && { scale }) };
+          made.push(take);
+          add(draft.id, 'image', [take], made[0].id);
+        }),
+      ));
+      if (!made.length) {
+        const failed = results.filter(result => result.status === 'rejected').map(result => result.reason);
+        if (failed.length === 1) throw failed[0];
+        if (failed.length > 1) throw new Error(failed.map(error => error.message).join('; '));
+      }
       return made;
     },
     async cutout(draft, dir, { run, drawBack }) {
@@ -300,7 +323,8 @@ export function draftStore(root) {
       const { back, imageModel, meshModel } = draft.settings;
       // A mesh that only changes in one place keeps the back it has.
       if (!back || draft.skinOf || image.place || !meshModels[meshModel].back) return [take];
-      const { bytes, warning } = await drawBack({ kind: draft.kind, over: join(dir, image.picture), model: imageModel });
+      const backModel = draft.settings.imageModels?.length && imageModels[image.model] ? image.model : imageModel;
+      const { bytes, warning } = await drawBack({ kind: draft.kind, over: join(dir, image.picture), model: backModel });
       if (warning) return [{ ...take, warnings: [warning] }];
       const drawn = join(dir, 'image', `${id}-back.png`);
       writeFileSync(drawn, bytes);

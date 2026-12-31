@@ -1,7 +1,10 @@
-import type { LoadedState, MeshSnapshot } from "@/api";
+import type { GenerationModel, LoadedState, MeshSnapshot } from "@/api";
 import { elapsed } from "@/FetchActivity";
 
 export const SOUND_MODEL = "audio";
+
+export const isOnlineModel = (model: Pick<GenerationModel, "id" | "online">) =>
+  Boolean(model.online ?? (model.id === "openai" || model.id === "gemini"));
 
 type Snapshot = Pick<MeshSnapshot, "models" | "loaded">;
 
@@ -12,7 +15,7 @@ export function localModels({ models, loaded }: Snapshot) {
   return [
     ...(["image", "mesh", "motion"] as const).flatMap((type) =>
       models[type]
-        .filter(({ id, on }) => (on && id !== "openai") || id === loaded.model?.id)
+        .filter((model) => (model.on && !isOnlineModel(model)) || model.id === loaded.model?.id)
         .map(({ id, label, vram }) => ({ id, label, makes: kinds[type], vram })),
     ),
     ...(loaded.sound
