@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import runpy
+import struct
 import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -17,6 +18,14 @@ from reptile import sideways
 
 # Exercise the real GLB and FBX bake without rendering a preview.
 contact_sheet.use_cycles = contact_sheet.render_preview = lambda *args: None
+
+
+def last_keys(glb):
+    """How many keys each clip of a GLB has and the second of its last one."""
+    data = glb.read_bytes()
+    scene = json.loads(data[20:20 + struct.unpack('<I', data[12:16])[0]])
+    times = {a['name']: [scene['accessors'][s['input']] for s in a['samplers']] for a in scene['animations']}
+    return {name: (max(t['count'] for t in ts), max(t['max'][0] for t in ts)) for name, ts in times.items()}
 
 
 def fixture(folder):
@@ -47,8 +56,10 @@ def fixture(folder):
     facts = dict(frames=3, loops=True, lowest_mm=-12.3, stretched=0.01)
     clips = dict(Idle=dict(facts, crouch=0.04, metres_per_second=0, slip_mm=drift),
                  Walk=dict(facts, metres_per_second=1.25, slip_mm=round(float(miss[0]), 2)))
-    for name in clips:
-        np.savez(folder / f'{name}.npz', M=M, P=P)
+    # Walk already ends on its first frame. Trot leaves that frame to the bake.
+    clips['Trot'] = dict(clips['Walk'], frames=2)
+    for name, facts in clips.items():
+        np.savez(folder / f'{name}.npz', M=M[:facts['frames']], P=P[:facts['frames']])
     (folder / 'clips.json').write_text(json.dumps(clips))
     return clips
 
@@ -61,6 +72,8 @@ with TemporaryDirectory() as tmp:
         runpy.run_path(str(mesh / 'creature/bake.py'))
         output = json.loads((folder / 'rigged.json').read_text())
         assert output['size_m'] == [scale, 0, scale]
+        for keys, end in last_keys(folder / 'rigged.glb').values():
+            assert keys == 3 and np.isclose(end, 2 / 24)
         for name, before in clips.items():
             after = output['clips'][name]
             assert after['lowest_mm'] == round(-12.34 * scale, 1)

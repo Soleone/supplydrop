@@ -68,8 +68,8 @@ for clip, facts in report.items():
     act = bpy.data.actions.new(clip)
     rig.animation_data.action = act
     n = len(M)
-    # a gait ends on its first frame; Idle and Eat already do
-    for f in range(n + (facts['metres_per_second'] > 0)):
+    # a gait ends on its first frame; Idle, Eat and the clips of anybody.py already do
+    for f in range(n + (facts['metres_per_second'] > 0 and not np.allclose(M[0], M[-1], atol=1e-6))):
         for i, nm in enumerate(names):
             pb = rig.pose.bones[nm]
             r = R[ix[i]]
