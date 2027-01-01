@@ -314,7 +314,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   async function estimateSize(job, asset, picture) {
     begin(job, 'Estimating the size');
-    try { return await timed(job, sizeStep, () => judgeSize(look(signalOf(job)), { kind: asset.kind, prompt: wanted(asset) }, picture)); }
+    try { return await timed(job, sizeStep, () => judgeSize(look(signalOf(job), asset.kind === 'prop' ? 'small' : 'taste'), { kind: asset.kind, prompt: wanted(asset) }, picture)); }
     catch (error) { throw new Error(`Couldn't estimate the size: ${error.message}. Enter it instead.`, { cause: error }); }
   }
 
