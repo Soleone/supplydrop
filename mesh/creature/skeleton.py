@@ -339,10 +339,10 @@ def skeleton(v, f):
     skin = let_go(v, f, parents, shares(vol, joints, parents, v))
     return vol.low + (joints + 0.5) * vol.cell, parents, skin, feet, sockets
 
-def open_mouth(v, f, joints, parents, skin, feet, sockets):
+def open_mouth(v, f, joints, parents, skin, feet, sockets, skull=None):
     from anatomy import Anatomy
     from gape import mouth
-    a = Anatomy(v, joints, parents.tolist(), skin, feet, sockets)
+    a = Anatomy(v, joints, parents.tolist(), skin, feet, sockets, skull)
     head = v[a.under[a.skull]] if a.head is not None and a.under[a.skull].any() else v
     way = np.array([0, -1.0, 0])
     if a.head is not None:
@@ -359,18 +359,19 @@ def fit(v, f, hard=None, crawls=False, faces='unknown'):
     v = turned(v, facing(v, f, faces in SIDES))
     joints, parents, skin, feet, sockets = skeleton(v, f)
     if hard:
-        from hard import carry, lid, off_legs, on_one_side, stiffen
+        from hard import carry, lid, off_legs, on_one_side, skull, stiffen
         hard = off_legs(v, hard[0], parents, skin, feet), hard[1]
         joints, parents, skin, feet, sockets = stiffen(v, f, joints, parents, skin, feet, sockets, *hard)
+        joints, parents, skin, feet, sockets, top = skull(v, joints, parents, skin, feet, sockets, hard[0])
     v, joints = level(v, joints, feet)
     # its middle over the origin, its soles on the ground
     place = np.r_[(v[:, :2].min(0) + v[:, :2].max(0)) / 2, v[:, 2].min()]
     v, joints = v - place, joints - place
-    carried = {}
+    carried = {} if not hard or top is None else dict(skull=top)
     if crawls and hard and (laid := carry(v, joints, parents, skin, feet, sockets, hard[0])):
         joints, parents, skin, feet, sockets, *carried = laid
         carried = dict(zip(('carried', 'load'), carried))
-    opens = hard and lid(v, f, *hard) or open_mouth(v, f, joints, parents, skin, feet, sockets) or {}
+    opens = hard and lid(v, f, *hard) or open_mouth(v, f, joints, parents, skin, feet, sockets, carried.get('skull')) or {}
     if hard and 'jaw' in opens:
         opens = opens | dict(jaw=on_one_side(v, f, hard[0], opens['jaw']))
     return dict(v=v, joints=joints, parents=parents, skin=skin, feet=np.array(feet, int), sockets=np.array(sockets, int).reshape(-1, 2), **((dict(part=hard[0]) if hard else {}) | opens | carried))

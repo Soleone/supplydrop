@@ -26,8 +26,8 @@ def pairs(a):
 
 class Anatomy:
 
-    def __init__(self, v, joints, parents, w, feet, sockets):
-        """v: the skin, with its soles at z = 0. w: how much each joint carries each point of it."""
+    def __init__(self, v, joints, parents, w, feet, sockets, skull=None):
+        """v: the skin, with its soles at z = 0. w: how much each joint carries each point of it. skull: the joint of its head, where that is known."""
         self.v, self.at, self.par, self.w = v, joints, list(parents), w
         n = len(joints)
         self.kids = [[k for k in range(n) if self.par[k] == i] for i in range(n)]
@@ -37,7 +37,7 @@ class Anatomy:
         self.tall = self.size[2]
         self.parts = []
         self.measure()
-        self.sort()
+        self.sort(skull)
 
     def measure(self):
         """Finds the skin that each joint and all behind it carry."""
@@ -67,7 +67,7 @@ class Anatomy:
             out.append(self.par[out[-1]])
         return out[::-1]
 
-    def sort(self):
+    def sort(self, known):
         tips = [i for i, kids in enumerate(self.kids) if not kids]
         big = self.size.max()
         def stands(i):
@@ -132,8 +132,8 @@ class Anatomy:
         body = set(self.path(self.root))
         for leg in self.legs:
             body |= set(self.path(leg.joints[0])[:-1])
-        if middle:
-            head = max(middle, key=ahead)
+        if middle or known is not None:
+            head = max(middle, key=ahead) if known is None else known
             self.head = head
             spine = self.path(head)
             # the tail goes furthest back, and hardly to the side
@@ -164,6 +164,7 @@ class Anatomy:
             skull = next((k for k in up if len(self.kids[k]) > 1 and self.under[k].mean() < 0.4), up[-1] if up else self.head)
             if self.kids[skull] == [] and len(up) > 1:
                 skull = up[-2] if np.linalg.norm(self.at[up[-1]] - self.at[up[-2]]) < 0.15 * big else up[-1]
+            skull = skull if known is None else known
             self.skull = skull
             self.parts.append(Part('head', up[:up.index(skull) + 1] if skull in up else [skull], 0))
             taken |= set(self.parts[-1].joints) | (set(self.below(skull)) if ends_ahead else set())

@@ -123,7 +123,7 @@ def build(d, f, way, weight='normal'):
     """Its rig, its clips as reptile.deliver takes them, and which of them loop. d: what skeleton.py found."""
     glides = 'carried' in d
     # what lies on its sole has no legs, and its neck begins where it leaves the ground
-    a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'].copy(), [] if glides else d['feet'].tolist(), d['sockets'].tolist())
+    a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'].copy(), [] if glides else d['feet'].tolist(), d['sockets'].tolist(), int(d['skull']) if 'skull' in d else None)
     print('found', a)
     if way == 'walks' and len(a.legs) < 2:
         raise Reject('No legs stand apart on this mesh')

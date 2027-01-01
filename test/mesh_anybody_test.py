@@ -389,6 +389,20 @@ for down, left in ((.7, 0), (-1, 1)):
     kept = off_legs(both, np.where(~on_leg | (both[:, 2] > down), 0, -1), np.array([-1, 0, 1, 2]), skin, np.array([3]))
     assert (kept[~on_leg] == 0).all() and (kept[on_leg] == 0).mean() == left, (down, (kept[on_leg] == 0).mean())
 
+# Under a plate on its forehead the skull is one bone, also where one row of joints went to the plate and another to the snout, and a hump is not its head.
+from hard import skull
+beast = np.array([(0, 0, .7), (0, -.2, .7), (0, -.4, .65), (0, -.6, .6), (0, -.2, .8), (0, -.45, .85), (0, -.1, 1.2),
+                  (.2, -.1, .5), (.2, -.1, 0), (-.2, -.1, .5), (-.2, -.1, 0), (.2, .5, .5), (.2, .5, 0), (-.2, .5, .5), (-.2, .5, 0)], float)
+line_ = np.array([-1, 0, 1, 2, 0, 4, 0, 0, 7, 0, 9, 0, 11, 0, 13])
+cloud = np.repeat(beast, 9, 0) + np.tile([(x, y, 0) for x in (-.06, 0, .06) for y in (-.06, 0, .06)], (len(beast), 1))
+own = np.repeat(np.eye(len(beast)), 9, 0)
+plate_ = np.where(np.repeat(np.arange(len(beast)), 9) == 5, 0, -1)
+joints_, parents_, skin_, feet_, _, top = skull(cloud, beast, line_, own, [8, 10, 12, 14], [], plate_)
+assert len(feet_) == 4 and (skin_[cloud[:, 1] < -.3].argmax(1) == top).all(), top
+assert (skin_[9 * 6:].argmax(1) != top).all(), 'its hump and legs stay free'
+assert Anatomy(cloud, joints_, parents_.tolist(), skin_, feet_, [], top).skull == top
+assert skull(cloud, beast, line_, own, [8, 10], [], plate_)[-1] is None
+
 # Told where its face is, it ends up looking ahead however it stood, also where nothing in its shape says which end that is.
 from skeleton import turned
 chest_, faces_ = v, f

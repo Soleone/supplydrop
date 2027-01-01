@@ -98,6 +98,39 @@ def stiffen(v, f, joints, parents, skin, feet, sockets, part, parts):
     to = np.where(empty[to], to[parents[to]], to)
     return merge(to, joints, parents, skin, feet, sockets)
 
+def skull(v, joints, parents, skin, feet, sockets, part):
+    """A plate on the head of something on four legs or more lies on a skull, which is one bone from there to the snout, also where
+    the skeleton went one way to the plate and another way to the nose. Only a jaw, which is found later, still moves in it.
+    Returns the skeleton, and that bone if there is one."""
+    def way(k):
+        return [k] + (way(parents[k]) if parents[k] >= 0 else [])
+    walks = {j for foot in feet for j in way(foot)}
+    if len(feet) < 4:
+        return joints, parents, skin, feet, sockets, None
+    # ahead of where the front legs leave the body
+    forks = {j for a in feet for b in feet if a != b for j in way(a) if j in way(b)}
+    hips = min(joints[next(j for j in way(foot)[::-1] if j not in forks), 1] for foot in feet)
+    for i in np.unique(part[part >= 0]):
+        lo, hi = v[part == i].min(0), v[part == i].max(0)
+        if hi[1] > hips or (hi - lo).max() > 0.35 * np.ptp(v, 0).max():
+            continue
+        half = (hi[0] - lo[0]) / 2
+        head = [k for k in range(len(parents)) if k not in walks and joints[k, 1] < hi[1] and abs(joints[k, 0] - lo[0] - half) < 1.5 * half]
+        if not head:
+            continue
+        # the thickest way to it is its neck, and what lies beside that is part of it
+        neck = max((way(k)[::-1] for k in head), key=lambda line: skin[:, line].sum())
+        first = next(k for k in neck if k in head)
+        neck = neck[:neck.index(first)]
+        to = np.arange(len(parents))
+        to[head] = first
+        for k in head:
+            for j in way(k):
+                if j not in head and j not in neck:
+                    to[j] = min((n for n in neck if n not in walks), key=lambda n: np.linalg.norm(joints[n] - joints[j]), default=first)
+        return *merge(to, joints, parents, skin, feet, sockets), int((to[:first] == np.arange(first)).sum())
+    return joints, parents, skin, feet, sockets, None
+
 def merge(to, joints, parents, skin, feet, sockets):
     """The skeleton with each joint made one with another, or with itself. to: which one, the first of them on the way from the root."""
     keep = np.flatnonzero(to == np.arange(len(to)))
