@@ -372,6 +372,20 @@ for cut, goes in ((.45, 0), (.1, 1)):
     assert (jaw[plate == 0] == goes).all(), (cut, goes)
     assert abs(jaw[(plate < 0) & (block[:, 0] < -.2)]).max() == 0
 
+# A patch of the chest that runs on down a leg doesn't glue that leg to it.
+slip = np.where((owner == 1) & (v[:, 2] < .15), 0, part)
+loose = fit(v, f, (slip, parts))
+assert (loose['part'] == part).all() and len(loose['feet']) == 4
+
+# Told where its face is, it ends up looking ahead however it stood, also where nothing in its shape says which end that is.
+from skeleton import fit, turned
+chest_, faces_ = v, f
+ahead_ = fit(chest_, faces_, (part, parts))
+assert ahead_['hinge'][1] > .3
+for side, degrees in (('back', 180), ('left', 80), ('right', -100)):
+    stood = fit(turned(chest_, np.radians(degrees)), faces_, (part, parts), faces=side)
+    assert abs(stood['v'] - ahead_['v']).max() < .05 and stood['hinge'][1] > .3, (side, abs(stood['v'] - ahead_['v']).max(), stood['hinge'])
+
 # A hand that hangs beside a thigh without touching it gets nothing from the leg, which still moves its own skin.
 from skeleton import let_go
 from weights import step

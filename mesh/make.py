@@ -602,7 +602,7 @@ def paint_underside(mesh, look):
     run(*tool, "paint", mesh, folder / "painted-0.png")
 
 
-def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, glassy, opens, pivot, animal, heads, parts, weight, hard):
+def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside, assembly, match, glassy, opens, pivot, animal, heads, parts, weight, hard, faces):
     if assembly != "freeform" and kind != "character":
         raise ValueError("MetaHuman assembly only applies to characters")
     if glassy and kind != "prop":
@@ -612,7 +612,7 @@ def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside
     if (kind == "creature") != bool(animal):
         raise ValueError("Creatures need --build, and only they have one")
     settings = dict(KINDS[kind], tris=triangles or KINDS[kind]["tris"], occlusion=True, glow=glow, assembly=assembly,
-                    match=match, glassy=glassy, opens=opens, pivot=pivot, build=animal, heads=heads, parts=parts, size=size, weight=weight, hard=hard)
+                    match=match, glassy=glassy, opens=opens, pivot=pivot, build=animal, heads=heads, parts=parts, size=size, weight=weight, hard=hard, faces=faces)
     check_triangles(kind, settings["tris"])
     measure = real_size(kind, size)
     free_gpu()
@@ -683,7 +683,7 @@ def replay(kind, out, archive, target, route):
                 "occlusion": recipe.get("occlusion"), "glow": recipe.get("glow"),
                 "assembly": recipe.get("assembly", "freeform"), "match": recipe.get("match"), "glassy": recipe.get("glassy"), "opens": recipe.get("opens"),
                 "pivot": recipe.get("pivot", "stands"), "build": recipe.get("build"), "heads": recipe.get("heads", 1),
-                "parts": recipe.get("parts", []), "size": recipe.get("size"), "weight": recipe.get("weight", "auto"), "hard": recipe.get("hard")}
+                "parts": recipe.get("parts", []), "size": recipe.get("size"), "weight": recipe.get("weight", "auto"), "hard": recipe.get("hard"), "faces": recipe.get("faces")}
     cutout = out / "winner.png"
     take = clean(kind, out, "winner", cutout, ("--height", recipe["height"]), settings)
     result = deliver(kind, out, "winner", take, cutout, settings, route)
@@ -725,7 +725,7 @@ def clean(kind, out, take, cutout, measure, settings):
         return {"open_edges": edges, "height": stats["height_m"]}
     if kind == "creature":
         animate(folder / f"{take}_{tris}.glb", folder, settings["build"], settings["heads"], settings["parts"], settings["size"],
-                settings["build"] in ANYBODY and weight_of(settings), settings.get("hard") and (out / "mesh" / f"{take}.patches.npz", settings["hard"]))
+                settings["build"] in ANYBODY and weight_of(settings), settings.get("hard") and (out / "mesh" / f"{take}.patches.npz", settings["hard"]), settings.get("faces"))
         return {"open_edges": edges, "height": stats["height_m"]}
     assembly = settings.get("assembly", "freeform")
     step("Assembling the character" if assembly != "freeform" else "Rigging and checking the character")
@@ -773,9 +773,9 @@ def open_lid(chest, asked):
     return {"seam": facts["seam_share"], "front": facts["front"]}
 
 
-def animate(mesh, folder, build, heads, parts, size, weight, hard=None):
+def animate(mesh, folder, build, heads, parts, size, weight, hard=None, faces=None):
     """Rigs a creature's mesh and gives it its clips, as rigged.* in folder. Its longest side becomes size meters.
-    hard: the patches of its skin and which of them can't bend."""
+    hard: the patches of its skin and which of them can't bend. faces: the side its face is on, as a mesh doesn't always look ahead."""
     with tempfile.TemporaryDirectory() as work:
         work = Path(work)
         def check():
@@ -797,7 +797,7 @@ def animate(mesh, folder, build, heads, parts, size, weight, hard=None):
             if hard:
                 chosen = [hard[0], work / "hard.json", ANYBODY[build]]
                 chosen[1].write_text(json.dumps(hard[1]))
-            run(python_of(TRELLIS / "env"), HERE / "creature/skeleton.py", work / "body.npz", work / "bones.npz", *chosen)
+            run(python_of(TRELLIS / "env"), HERE / "creature/skeleton.py", work / "body.npz", work / "bones.npz", faces or "unknown", *chosen)
             step("Rigging and animating")
             blender("creature/anybody.py", "move", work, ANYBODY[build], weight)
             check()
@@ -1033,7 +1033,7 @@ def execute(argv):
         finish_mesh(args.kind, args.out, args.stem, args.image, args.cutout, args.size, args.triangles,
                     {"strength": args.glow, "colors": args.glow_colors} if args.glow else None, args.underside,
                     args.assembly, args.match, args.glassy,
-                    {key: value for key in ("seam", "front") if (value := getattr(args, key))} if args.opens else None, args.pivot, args.build, args.heads, args.parts, args.weight, json.loads(args.hard) if args.hard else None)
+                    {key: value for key in ("seam", "front") if (value := getattr(args, key))} if args.opens else None, args.pivot, args.build, args.heads, args.parts, args.weight, json.loads(args.hard) if args.hard else None, args.faces)
     elif args.step == "patches":
         step("Looking for what can't bend")
         print(subprocess.run([str(part) for part in (python_of(TRELLIS / "env"), HERE / "creature/patches.py", args.stem)], check=True,
@@ -1143,6 +1143,7 @@ p.add_argument("--build", choices=(*ANYBODY, *BUILDS, *REPTILES, *SWIMMERS, *BUG
 p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how many heads a creature gets, copied from its own")
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p.add_argument("--weight", choices=("auto", "light", "normal", "heavy"), default="auto", help="how heavy a creature of any shape moves, by its size unless given")
+p.add_argument("--faces", choices=["front", "left", "right", "back"], help="the side on which a creature of any shape has its face, found by looking unless given")
 p.add_argument("--hard", help="JSON, the parts of a creature of any shape that can't bend: [{name, patches, hingedOn}], with the numbers that patches gave them")
 p = sub.add_parser("patches")
 p.add_argument("stem", type=Path)

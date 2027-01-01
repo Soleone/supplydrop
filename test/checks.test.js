@@ -81,8 +81,8 @@ test('generate.hard: a patch is hard when most answers say so, whatever they cal
   const parts = agreed([[{ ...chest, patches: [1, 2, 3, 9] }, lid], [{ ...lid, name: 'top', hingedOn: 'box', patches: [4, 5, 6] }, { ...chest, name: 'box' }], [chest, { ...lid, patches: [4, 5, 6] }]], 9);
   assert.deepEqual(parts, [{ name: 'chest', patches: [1, 2, 3] }, { name: 'lid', patches: [4, 5, 6], hingedOn: 'chest' }]);
   assert.deepEqual(agreed([[], [chest], []], 9), []);
-  const answers = [new Error('busy'), { body: '', parts: [chest] }, new Error('busy')];
+  const answers = [new Error('busy'), { body: '', faces: 'back', parts: [chest] }, new Error('busy')];
   const decide = async () => { const answer = answers.shift(); if (answer instanceof Error) throw answer; return answer; };
-  assert.deepEqual(await hardParts(decide, 'a chest', Buffer.alloc(0), [], 9), [{ name: 'chest', patches: [1, 2, 3] }]);
+  assert.deepEqual(await hardParts(decide, 'a chest', Buffer.alloc(0), [], 9), { parts: [{ name: 'chest', patches: [1, 2, 3] }], faces: 'back' });
   await assert.rejects(hardParts(async () => { throw new Error('busy'); }, 'a chest', Buffer.alloc(0), [], 9), /busy/);
 });

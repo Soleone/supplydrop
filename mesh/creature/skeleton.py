@@ -2,7 +2,7 @@
 The mesh is filled with small cells. The thickest place is the middle of the body. The way from there to the farthest cell, through the
 middle of the flesh, is the first branch; what lies around it is done, and the farthest cell that is left starts the next branch, until
 nothing sticks out any more (TEASAR, Sato 2000). So every leg, horn or tail that a mesh has gets its bones, however many there are.
-usage: python skeleton.py in.npz out.npz [patches.npz hard.json way]    in: v, f. patches.npz: from patches.py, hard.json: its hard parts, way: how it moves, as in act.py. out: v, turned to face -Y with its soles at Z=0, joints, parents, skin, feet, sockets,
+usage: python skeleton.py in.npz out.npz faces [patches.npz hard.json way]    in: v, f. faces: front, left, right or back, the side its face is on, or unknown. patches.npz: from patches.py, hard.json: its hard parts, way: how it moves, as in act.py. out: v, turned to face -Y with its soles at Z=0, joints, parents, skin, feet, sockets,
 and of an open mouth: hinge, jaw (its share in each point of the skin), open and yaw in degrees, long"""
 import json
 import sys
@@ -279,10 +279,11 @@ def let_go(v, f, parents, skin):
     skin = np.where(skin.sum(1, keepdims=True) > 1e-6, skin, was)
     return skin / skin.sum(1, keepdims=True)
 
-def facing(v, f):
+def facing(v, f, known=False):
     """How far a creature has to turn, in radians, to look towards -Y: its two sides mirror each other then. Mesh models mostly put its
     front there already, so only one that stands across is asked which of its ends is the thick one. What lies there long and low, such as
-    a snake, may curve so that no plane mirrors it: it looks along its length, with its thick end ahead."""
+    a snake, may curve so that no plane mirrors it: it looks along its length, with its thick end ahead. known: its face is somewhere
+    ahead already, so it turns no further than half way to a side."""
     p = points(v, f, 6000)[0]
     p = p - (p.min(0) + p.max(0)) / 2
     tree = cKDTree(p)
@@ -293,13 +294,13 @@ def facing(v, f):
         way = axes[0] * (-1 if axes[0, 1] > 0 else 1)
         # the same amount of skin reaches less far on a blunt end, also on one that is split like a mouth or a tail fin
         ahead = p[:, :2] @ way
-        way = -way if np.ptp(ahead[ahead < np.quantile(ahead, 0.08)]) < 0.9 * np.ptp(ahead[ahead > np.quantile(ahead, 0.92)]) else way
+        way = -way if not known and np.ptp(ahead[ahead < np.quantile(ahead, 0.08)]) < 0.9 * np.ptp(ahead[ahead > np.quantile(ahead, 0.92)]) else way
         return -np.arctan2(way[0], -way[1])
     def lopsided(a, few=4):
         q, n = p[::few], np.array([np.cos(a), np.sin(a), 0])
         side = q @ n
         return min(np.minimum(tree.query(q - 2 * np.outer(side - m, n))[0], 0.06 * big).mean() for m in np.median(side) + big * np.linspace(-0.04, 0.04, 5))
-    turns = np.radians(np.arange(-90, 90, 5))
+    turns = np.radians(np.arange(-55, 56, 5) if known else np.arange(-90, 90, 5))
     best = turns[np.argmin([lopsided(a) + 0.0006 * big * abs(np.sin(a)) for a in turns])]
     fine = best + np.radians(np.arange(-4, 5))
     best = fine[np.argmin([lopsided(a, 2) for a in fine])]
@@ -307,9 +308,15 @@ def facing(v, f):
     def thick(end):
         q = p[ahead * end > np.quantile(ahead * end, 0.96)]
         return np.sqrt(np.linalg.eigvalsh(np.cov(q.T))[:2].sum())
-    if abs(best) > np.radians(60) and thick(-1) > thick(1):
+    if not known and abs(best) > np.radians(60) and thick(-1) > thick(1):
         best += np.pi
     return -best
+
+# how far what looks there turns to look ahead
+SIDES = dict(front=0, left=-90, right=90, back=180)
+
+def turned(v, a):
+    return v @ np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]])
 
 def level(v, joints, feet):
     """Tips a creature by the few degrees that put all its feet on the ground."""
@@ -346,13 +353,14 @@ def open_mouth(v, f, joints, parents, skin, feet, sockets):
     ahead = head[:, :2] @ way[:2]
     return mouth(v, f, head[ahead >= np.quantile(ahead, 0.95)].mean(0), way)
 
-def fit(v, f, hard=None, crawls=False):
+def fit(v, f, hard=None, crawls=False, faces='unknown'):
     """All that is written to out.npz. hard: which hard part each point of the skin belongs to, and those parts."""
-    a = facing(v, f)
-    v = v @ np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    v = turned(v, np.radians(SIDES.get(faces, 0)))
+    v = turned(v, facing(v, f, faces in SIDES))
     joints, parents, skin, feet, sockets = skeleton(v, f)
     if hard:
-        from hard import carry, lid, on_one_side, stiffen
+        from hard import carry, lid, off_legs, on_one_side, stiffen
+        hard = off_legs(hard[0], parents, skin, feet), hard[1]
         joints, parents, skin, feet, sockets = stiffen(v, f, joints, parents, skin, feet, sockets, *hard)
     v, joints = level(v, joints, feet)
     # its middle over the origin, its soles on the ground
@@ -368,7 +376,7 @@ def fit(v, f, hard=None, crawls=False):
     return dict(v=v, joints=joints, parents=parents, skin=skin, feet=np.array(feet, int), sockets=np.array(sockets, int).reshape(-1, 2), **((dict(part=hard[0]) if hard else {}) | opens | carried))
 
 if __name__ == '__main__':
-    source, out, *chosen = sys.argv[1:]
+    source, out, faces, *chosen = sys.argv[1:]
     d = np.load(source)
     v, hard, way = d['v'].astype(float), None, None
     if chosen:
@@ -377,4 +385,4 @@ if __name__ == '__main__':
         parts = json.loads(Path(parts).read_text())
         part = on_skin(v, np.load(patches), parts)
         hard = (part, parts) if (part >= 0).any() else None
-    np.savez(out, **fit(v, d['f'], hard, way == 'crawls'))
+    np.savez(out, **fit(v, d['f'], hard, way == 'crawls', faces))
