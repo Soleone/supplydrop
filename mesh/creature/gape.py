@@ -27,8 +27,9 @@ def flesh(v, f):
     air, _ = ndimage.label(~solid)
     return air != air[0, 0, 0], low, cell
 
-def pockets(solid, low, cell, snout, big, cheeks=True):
-    """Cells that are shut in on all sides but the front, or without cheeks also open to the sides, for each place that may be the mouth, the likeliest first. snout: the foremost point of its skin."""
+def pockets(solid, low, cell, head, snout, big, cheeks=True):
+    """Cells that are shut in on all sides but the front, or without cheeks also open to the sides, for each place that may be the mouth, the likeliest first.
+    head: the points of its head. snout: the foremost of them."""
     def beside(axis, way):
         w = np.moveaxis(solid, axis, 0)[::-way]
         return np.moveaxis(np.maximum.accumulate(w)[::-way], 0, axis)
@@ -43,6 +44,8 @@ def pockets(solid, low, cell, snout, big, cheeks=True):
         at = np.argwhere(part[box] == k) + [s.start for s in box]
         wide, deep, tall = np.ptp(at, 0) * cell
         mouth = low + (np.r_[at[:, 0].mean(), at[:, 1].min(), at[:, 2].mean()] + 0.5) * cell
+        if (mouth < head.min(0) - 0.03 * big).any() or (mouth > head.max(0) + 0.03 * big).any():
+            continue
         if min(wide, deep) < 0.02 * big or tall > 3 * deep or abs(mouth[0] - snout[0]) > 0.5 * wide + 0.03 * big:
             continue
         open_ = clear[tuple(at.T)].sum()
@@ -134,10 +137,12 @@ def bite(solid, at):
     gape = np.percentile(angle, 30)
     return (hinge, y, z, gape) if gape < 88 else None
 
-def mouth(v, f, snout, way):
-    """snout: the foremost point of its head. way: where its head points. Returns hinge, the share of the lower jaw in each point of the skin, how many degrees it is open, how long it is and how far the head is turned.
+def mouth(v, f, head, way):
+    """head: the points of its head. way: where its head points. Returns hinge, the share of the lower jaw in each point of the skin, how many degrees it is open, how long it is and how far the head is turned.
     None if there is no open mouth."""
     big = np.ptp(v, 0).max()
+    ahead = head[:, :2] @ way[:2]
+    snout = head[ahead >= np.quantile(ahead, 0.95)].mean(0)
     @cache
     def look(yaw):
         """The way back from a grid that looks where the head does, and that grid."""
@@ -146,7 +151,7 @@ def mouth(v, f, snout, way):
     # a horn can pull the bones of a head aside, so where they point only counts when there is nothing straight ahead
     turned = np.arctan2(way[0], -way[1])
     found = ((yaw, at, got) for cheeks in (True, False) for yaw in ([0, turned] if abs(turned) > 0.25 else [0])
-        for at in pockets(*look(yaw)[1:], snout @ look(yaw)[0], big, cheeks) if (got := bite(look(yaw)[1], at)))
+        for at in pockets(*look(yaw)[1:], head @ look(yaw)[0], snout @ look(yaw)[0], big, cheeks) if (got := bite(look(yaw)[1], at)))
     yaw, at, got = next(found, (0, None, None))
     if at is None:
         return None

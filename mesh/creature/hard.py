@@ -102,9 +102,22 @@ def stiffen(v, f, joints, parents, skin, feet, sockets, part, parts):
     to = np.where(empty[to], to[parents[to]], to)
     return merge(to, joints, parents, skin, feet, sockets)
 
+def whole_head(v, f, on):
+    """The skin of a head with what only hangs on it, like the tip of an ear that was overlooked."""
+    spot = np.unique(np.round(v, 5), axis=0, return_inverse=True)[1].ravel()
+    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    off = spot[e[~on[e].any(1)]]
+    island = connected_components(coo_matrix((np.ones(len(off)), off.T), (spot.max() + 1,) * 2), False)[1][spot]
+    rim = e[on[e[:, 0]] != on[e[:, 1]]]
+    beside = np.unique(island[np.where(on[rim], rim[:, ::-1], rim)[:, 0]])
+    sizes = np.bincount(island[~on], minlength=island.max() + 1)
+    # the biggest of them is the body
+    return on | np.isin(island, beside[beside != sizes.argmax()]) & ~on
+
 def skull(v, f, joints, parents, skin, feet, sockets, on, part):
     """A head is one bone that turns where it meets its neck, whatever way the skeleton went to its forehead or its nose. Only a jaw, which
     is found later, still moves in it. on: the skin of the head. part: the hard part of each point. Returns the skeleton, and that bone if there is one."""
+    on = whole_head(v, f, on)
     def way(k):
         return [k] + (way(parents[k]) if parents[k] >= 0 else [])
     walks = {j for foot in feet for j in way(foot)}

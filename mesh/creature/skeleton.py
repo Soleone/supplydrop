@@ -348,10 +348,10 @@ def open_mouth(v, f, joints, parents, skin, feet, sockets, skull=None):
     if a.head is not None:
         neck = a.path(a.head)
         behind = [k for k in neck if np.linalg.norm(joints[k] - joints[a.head]) > 0.12 * np.ptp(v, 0).max()]
-        way = joints[a.head] - joints[behind[-1] if behind else neck[0]]
+        # the bones of a head that hangs can point anywhere, its skin lies ahead of its neck
+        way = joints[a.head] - joints[behind[-1] if behind else neck[0]] if skull is None else np.median(head, 0) - joints[skull]
         way = way if np.linalg.norm(way[:2]) > 0.05 else np.array([0, -1.0, 0])
-    ahead = head[:, :2] @ way[:2]
-    return mouth(v, f, head[ahead >= np.quantile(ahead, 0.95)].mean(0), way)
+    return mouth(v, f, head, way)
 
 def fit(v, f, hard=None, crawls=False, faces='unknown', head=None):
     """All that is written to out.npz. hard: which hard part each point of the skin belongs to, and those parts.

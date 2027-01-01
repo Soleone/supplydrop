@@ -141,13 +141,16 @@ def snout(open_):
 # A mouth is found where one was modelled open, and its lower jaw is what lies below it.
 front = np.array([0, -1.0, 0])
 v, f = snout(30)
-found = mouth(v, f, np.array([0, -.45, .5]), front)
+found = mouth(v, f, v[v[:, 1] < 0], front)
 assert 20 < found['open'] < 60 and abs(found['yaw']) < 5, found['open']
 tips = v[:, 1] < -.4
 assert found['jaw'][tips & (v[:, 2] < .4)].min() > .9 and found['jaw'][tips & (v[:, 2] > .6)].max() < .1
-assert mouth(*snout(0), np.array([0, -.6, .5]), front) is None
-wide = mouth(*snout(50), np.array([0, -.45, .5]), front)
+closed, wider = snout(0), snout(50)
+assert mouth(*closed, closed[0][closed[0][:, 1] < -.2], front) is None
+wide = mouth(*wider, wider[0][wider[0][:, 1] < 0], front)
 assert wide is not None and 40 < wide['open'] <= 54, wide
+# A gap like a mouth anywhere but in its head is none.
+assert mouth(v, f, v[v[:, 1] > .4], front) is None
 
 # Wings of any bones beat, and the body between them hardly moves. A flyer with legs can also walk, take off and land.
 flyer = rigged(*creature(((0, -.4, .55), (0, .4, .55), .12), ((0, -.4, .6), (0, -.7, .7), .09), *(((s * .1, 0, .6), (s * .9, .1 * k, .75), .03) for s in (-1, 1) for k in (-1, 1)), *legs([(-.12, 0), (.12, 0)])))
@@ -413,6 +416,10 @@ for begins in (-.1, -.5):
     assert skin_[y_ < -.6, turns_].min() > .99 and skin_[y_ > -.4, turns_].max() < .01 and abs(skin_.sum(1) - 1).max() < 1e-9
     assert Anatomy(trunk_, joints_, parents_.tolist(), skin_, [], [], turns_).skull == turns_
 assert skull(trunk_, sides_, rows, up, np.eye(5)[main_], [], [], np.zeros(len(trunk_), bool), None)[-1] is None
+# The end of an ear that was overlooked belongs to the head, the body behind it doesn't.
+from hard import whole_head
+whole_ = whole_head(trunk_, sides_, on_ & (y_ > -.75))
+assert (whole_ == on_).all()
 
 # A pincer at the end of a limb is one stiff piece, and the limb still reaches to its tip.
 from hard import off_legs, stiffen
