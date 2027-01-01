@@ -483,7 +483,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     const draw = async ({ draft, redraw }) => {
       item.rounds++;
       queue.plan(job, stepsOf(job, 'image'));
-      await drafts.run(draft, 'image', false, { ...tools, wording: redraw && redraw + notes });
+      await drafts.run(draft, 'image', false, { ...tools, wording: redraw && redraw + notes, more: item.rounds > 1 });
     };
     const actions = { set: drafts.update, pick: (id, { step, take }) => drafts.pick(id, step, take), review: (id, { take, ...review }) => drafts.review(id, take, review) };
     try {

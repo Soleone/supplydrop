@@ -282,7 +282,7 @@ export function draftStore(root) {
 
   // Each step makes its takes in the draft's folder with the tools the mesh queue lends it.
   const make = {
-    async image(draft, dir, { run, draw, wording, change, marks }) {
+    async image(draft, dir, { run, draw, wording, change, marks, more }) {
       const models = change ? [draft.settings.imageModel] : paintersOf(draft.settings);
       const takes = change ? 1 : draft.settings.takes;
       const before = change && picked(draft, 'image');
@@ -308,7 +308,8 @@ export function draftStore(root) {
       const base = { kind: draft.kind, style: draft.style, aspect: draft.settings.aspect, assembly: draft.settings.assembly, build: draft.settings.build, heads: draft.settings.heads, parts: draft.settings.parts, prompt: change || effective, over: redone ? join(dir, `${shown}-side.png`) : over && join(dir, over), marked, part: !before && Boolean(draft.whole), examples: draft.examples?.map(file => join(dir, file)), reference: draft.reference && join(dir, referenceName), original: draft.skinOf && join(dir, 'original') };
       // Each picture is kept as soon as it is there, so it can be looked at while the next one is drawn. The first is picked.
       const results = await Promise.allSettled(models.map(model =>
-        draw({ ...base, model, takes, parallel: models.length > 1, seed: draft.takes.image.filter(take => take.model === model).length }, ({ bytes, seed }) => {
+        // What is drawn here costs nothing, so a design that is hard to draw gets more pictures.
+        draw({ ...base, model, takes: more && !imageModels[model].online ? Math.max(takes, Math.min(4, imageModels[model].most)) : takes, parallel: models.length > 1, seed: draft.takes.image.filter(take => take.model === model).length }, ({ bytes, seed }) => {
           const id = randomUUID();
           writeFileSync(join(dir, 'image', `${id}.png`), bytes);
           const take = { id, model, prompt: before ? before.prompt : effective, ...(change && { changes: [...(before.changes ?? []), change] }), ...(place && { place }), seed,

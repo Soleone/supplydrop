@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fakeCodex, fixture, lid, mesh, seeingCodex } from './mesh-fixture.js';
 
-const seen = (usable, more) => ({ pictures: [{ image: 1, shows: '', usable, reason: usable ? 'whole' : 'cropped' }], pick: Number(usable), redraw: usable ? '' : 'a flat slab', glows: false, ...more });
+// Of up to four pictures, which is how many are drawn once the first wasn't right.
+const seen = (usable, more) => ({ pictures: [1, 2, 3, 4].map(image => ({ image, shows: '', usable, reason: usable ? 'whole' : 'cropped' })), pick: Number(usable), redraw: usable ? '' : 'a flat slab', glows: false, ...more });
 
 // A picture from behind that fits the one from the front.
 const back = mesh(true);
@@ -46,7 +47,7 @@ test('generate.check, generate.estimate: in one go, a wrong picture is drawn aga
   await meshes.wait();
   const [draft] = meshes.drafts().drafts;
   assert.equal(draft.error, undefined);
-  assert.deepEqual(draft.takes.image.map(take => [take.prompt, take.review.ok]), [['Chest Lid', false], ['a flat slab', true]]);
+  assert.deepEqual(draft.takes.image.map(take => [take.prompt, take.review.ok]), [['Chest Lid', false], ...Array(4).fill(['a flat slab', true])]);
   assert.equal(draft.prompt, 'Chest Lid');
   assert.equal(draft.takes.mesh.length, 2);
   assert.deepEqual(draft.takes.finish.at(-1).review, { ok: true, reason: 'fine', colors: 'The handle is far paler' });
@@ -79,7 +80,9 @@ test('generate.check: without an answer about its colors, nothing glows', async 
 
 test('generate.check: the only good picture, found in the last round, gets all the meshes that are left', async t => {
   const { directory, meshes } = fixture(t);
-  seeingCodex(t, directory, [seen(false), seen(false), seen(true), mesh(false), back, mesh(false), mesh(false), mesh(false)]);
+  const last = seen(true);
+  for (const other of last.pictures.slice(1)) other.usable = false;
+  seeingCodex(t, directory, [seen(false), seen(false), last, mesh(false), back, mesh(false), mesh(false), mesh(false)]);
   await meshes.draft({ ...lid, auto: true });
   await meshes.wait();
   assert.match(meshes.drafts().drafts[0].error.message, /^No mesh passed the check. The last one: a hole/);
@@ -93,7 +96,18 @@ test('generate.check: once nothing more can be drawn, an earlier good picture is
   await meshes.wait();
   const [draft] = meshes.drafts().drafts;
   assert.equal(draft.error, undefined);
-  assert.deepEqual([draft.takes.image.length, draft.takes.mesh.length], [3, 3]);
+  assert.deepEqual([draft.takes.image.length, draft.takes.mesh.length], [9, 3]);
+});
+
+test('generate.check: pictures that only slipped are drawn again in the same words, with other seeds', async t => {
+  const { directory, meshes } = fixture(t);
+  seeingCodex(t, directory, [seen(false, { redraw: '' }), seen(true), mesh(true)]);
+  await meshes.draft({ ...lid, auto: true });
+  await meshes.wait();
+  const [draft] = meshes.drafts().drafts;
+  assert.equal(draft.error, undefined);
+  assert.deepEqual(draft.takes.image.map(take => take.prompt), Array(5).fill('Chest Lid'));
+  assert.equal(new Set(draft.takes.image.map(take => take.seed)).size, 5);
 });
 
 test('generate.check: a picture the user picked stays, and step by step the check is only a hint', async t => {
