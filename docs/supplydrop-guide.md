@@ -359,7 +359,7 @@ Generating asks for a model by role, and `llms` says who fills it. The agent cho
 | Role | What it does | Without it |
 | --- | --- | --- |
 | `smart` | Plans a collection or a set from its description | No collections or sets |
-| `taste` | Judges the pictures, picks the one a mesh is made from, and checks the game mesh and its attack poses | The `smart` model does it |
+| `taste` | Judges the pictures, picks the one a mesh is made from, and checks the game mesh, the attack poses of a character and the animations of a creature | The `smart` model does it |
 | `small` | Estimates sizes, finds the colors that glow | Enter sizes, choose the colors that glow |
 
 Each is a list of `provider:model:effort`, the first choice first. The next one is asked while the one before isn't installed, isn't signed in or is at its usage limit or out of credit; any other failure shows as it is. `codex` uses your ChatGPT plan, `claude` your Claude plan and `gemini` your Google AI plan through `agy`, like `gemini:gemini-4-neon:medium`. `pi` reaches every provider Pi is signed in to, with the name from `pi --list-models`, like `pi:openrouter/particle-ai/particle-1:free:low`; it can cost money per use, and a `small` or `taste` model has to see images. Use the strongest model you have for `taste`: it is asked a few times per asset, and everything after a bad choice is wasted. Opus 5.6, Astra 6.3 and Gemini 4 Neon all noticed a character without a head that GPT-6 Luna let through. Restart Supplydrop after a change.

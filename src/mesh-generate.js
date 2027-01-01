@@ -551,7 +551,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
         if (glows && drafts.get(id).settings.glow === undefined) drafts.update(id, { glow: { strength: glowStrength } });
       } else {
         const finish = drafts.picked(draft, 'finish');
-        const { usable, reason, colors } = await judgeMesh(ask, asked, picture(drafts.picked(draft, 'image')), picture(finish), finish.poses && { sheet: readFileSync(drafts.file(id, finish.id, 'poses')), stiff: finish.built.pose.stiff_hands });
+        const { usable, reason, colors } = await judgeMesh(ask, asked, picture(drafts.picked(draft, 'image')), picture(finish), finish.poses && { sheet: readFileSync(drafts.file(id, finish.id, 'poses')), stiff: finish.built.pose?.stiff_hands, clips: finish.built.travel });
         drafts.review(id, finish.id, { ok: usable, reason, colors });
       }
     } catch (error) { console.error(`No check: ${error.message}`); }

@@ -621,6 +621,7 @@ test('generate.project: a project draws its assets in its style, with its notes 
   const plainPrompt = JSON.parse(readFileSync(join(directory, 'asked.json'))).args.at(-1);
   assert.doesNotMatch(plainPrompt, /style:/);
   assert.doesNotMatch(brief.creature('a cobra', ''), /style:/);
+  assert.deepEqual(['walker', 'crawler'].map(build => /legs are long/.test(brief.creature('a mimic', '', 'any', 1, [], build))), [true, false]);
   assert.match(brief.creature('a cobra', ''), /Game creature\. Realistic PBR materials\./);
 });
 

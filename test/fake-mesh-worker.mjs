@@ -174,6 +174,11 @@ async function execute([step, kind, out, ...rest]) {
       const hard = rest.find(value => String(value).startsWith('--hard='));
       if (hard) result.delivery.hard = JSON.parse(hard.slice(7)).map(({ name }) => name).join();
       result.clips = { Idle: { frames: 82, metres_per_second: 0 }, Walk: { frames: 24, metres_per_second: 0.8 } };
+      if (step === 'finish') {
+        result.poses = join(out, 'moves.png');
+        result.travel = { Idle: 0.01, Walk: 0.2, Attack: 0.4, Death: 0.8 };
+        writeFileSync(result.poses, await sharp(await png('#505050')).resize(64).png().toBuffer());
+      }
       result.delivery.build = option('--build');
       result.delivery.heads = Number(option('--heads') ?? 1);
       const parts = rest.indexOf('--parts') + 1;

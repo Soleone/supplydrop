@@ -641,6 +641,11 @@ def finish_mesh(kind, out, stem, image, cutout, size, triangles, glow, underside
     result = deliver(kind, out, "winner", take, cutout, settings, "grid")
     result["master"] = str(out / "winner.master")
     result["delivery"]["underside"] = underside
+    if kind == "creature":
+        step("Filming its moves")
+        moves = out / "moves.png"
+        blender("creature/moves.py", result["glb"], moves)
+        result.update(poses=str(moves), travel=json.loads(moves.with_suffix(".json").read_text()))
     settings["glow"] = result["delivery"]["glow"]
     retain(out / "winner.master", inputs / "winner.ply", image, cutout, kind, settings,
            take["height"], json.loads((inputs / "winner.json").read_text()))

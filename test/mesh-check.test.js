@@ -126,6 +126,19 @@ test('generate.check: a character that breaks in its test poses is built again',
   assert.ok(draft.takes.finish.every(take => take.poses && !take.warnings.some(text => /Nothing checked/.test(text))));
 });
 
+test('generate.moves: a creature that breaks when it moves is built again, and one that hardly strikes says so', async t => {
+  const { directory, meshes } = fixture(t);
+  const moving = (broken, flat = '') => ({ body: 'wood', clips: ['Idle', 'Walk', 'Attack', 'Death'].map(clip =>
+    ({ clip, shows: '', broken: clip === broken, problem: clip === broken ? 'its planks bend' : '', flat: clip === flat })) });
+  // A fault needs a second look, and here the first mesh fails it, the next one only a first.
+  seeingCodex(t, directory, [seen(true), mesh(true), moving('Attack'), moving('Attack'), mesh(true), moving('Walk'), moving(undefined, 'Attack')]);
+  await meshes.draft({ action: 'new', kind: 'creature', prompt: 'a mimic', size: 1, build: 'wolf', imageModel: 'flux2', takes: 1, check: true, auto: true });
+  await meshes.wait();
+  const [draft] = meshes.drafts().drafts;
+  assert.equal(draft.error, undefined);
+  assert.deepEqual(draft.takes.finish.map(take => [take.review.ok, take.review.reason]), [[false, 'In Attack: its planks bend'], [true, 'fine It hardly moves in Attack.']]);
+});
+
 test('generate.hard: the parts of a creature that cannot bend are found once for each mesh', async t => {
   const { directory, meshes } = fixture(t);
   const shell = { body: 'a snail', parts: [{ name: 'shell', patches: [2, 3], hingedOn: '' }] };

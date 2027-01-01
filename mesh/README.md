@@ -291,6 +291,10 @@ gets what most answers say. `hard.py` puts each of those parts on one joint, whe
 takes up the movement. Opening its mouth then lifts the lid instead of dropping a jaw. On stubs of legs such a box hops, and what carries its shell on a sole
 glides on waves and strikes with its neck. `anybody.py` measures every hard part in every frame and refuses a creature in which one bends. Without an answer everything bends, and the result says so.
 
+Whatever its build, `moves.py` shows a finished creature in six moments of every clip, those that differ most, and `judgeMoves` in `src/checks.js` has
+the top model look for what bends, tears or goes through the body there. A fault needs a second look, then another mesh is built. An attack without
+a strike only shows in the verdict, since another mesh would move the same way.
+
 With wings, `waist.py` takes those off first, `upright.py` adds the clips in the air, and `soar.py` puts new wings on the ribs, in the
 colors of the old ones. Lying face down, a human back is like that of an animal, so `soar.py` uses the wings of `graft.py` and
 only turns them (`lay` in `wing.py`). Their pose pictures are `pose-<build>-<wings>.png`, with the hands and the head where they are without wings.
