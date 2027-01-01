@@ -15,6 +15,8 @@ The Generate page and `supplydrop draft` turn a description into a game-ready me
    These are heuristics, not a cloth or animation simulation. The published `.glb.json` keeps them under `pose`.
    Bulky coats stay on the body when an arm lifts, while wide sleeves and shoulder plates follow the arm.
    `clothing_vertices` in the rig JSON counts what was moved off the arms. A sleeve the mesh model fused to the coat still stretches.
+   On a body much broader than the mannequin the shoulder joints first move out to where its arms start (`shoulders_out_cm`),
+   or the wrists land halfway up the forearms and no fingers are found.
    Where a hand has four or five separate fingers, they are moved onto the mannequin's joints and bend with animations;
    `fingers` counts them. Their weights are smoothed less than the rest, or they could not close. On other hands `mitten.py` lets all fingers but the thumb close
    as one. A hand whose fingers point every which way stays stiff.

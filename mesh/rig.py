@@ -98,6 +98,89 @@ def reach(points, side):
     return near.max()
 
 
+def side_spans(points, triangles, level):
+    """What a level cut goes through on the left side, from the middle out: where each piece starts and ends."""
+    heights = points[triangles][:, :, 2]
+    spans = []
+    for face in points[triangles[(heights.min(1) < level) & (heights.max(1) > level)]]:
+        ends = [a[0] + (level - a[2]) / (b[2] - a[2]) * (b[0] - a[0])
+                for a, b in zip(face, np.roll(face, 1, 0)) if (a[2] < level) != (b[2] < level)]
+        if max(ends) > 0:
+            spans.append((min(ends), max(ends)))
+    pieces = []
+    for low, high in sorted(spans):
+        # Folds and the walls of hollow clothing leave smaller gaps.
+        if pieces and low < pieces[-1][1] + .01:
+            pieces[-1][1] = max(pieces[-1][1], high)
+        else:
+            pieces.append([low, high])
+    return pieces
+
+
+def left_arm(obj):
+    """Where the left arm parts from the torso (how far out, how high, and how high the shoulder is right above) and its
+    fingertips. None when it never parts, like under a cloak."""
+    points = np.array([(obj.matrix_world @ v.co)[:] for v in obj.data.vertices])
+    obj.data.calc_loop_triangles()
+    triangles = np.array([t.vertices[:] for t in obj.data.loop_triangles])
+    pit = None
+    for level in np.arange(1.45, 0, -.01):
+        pieces = side_spans(points, triangles, level)
+        if pit is None:
+            if level < 1.18:
+                return None
+            if len(pieces) < 2 or pieces[0][1] < .1:
+                continue
+            out = (pieces[0][1] + pieces[1][0]) / 2
+            pit = np.array([out, level, points[abs(points[:, 0] - out) < .02][:, 2].max()])
+            low, high = pieces[1]
+        arm = [piece for piece in pieces if piece[0] < high and piece[1] > low]
+        if not arm:
+            if pit[1] - level > .2:
+                break
+            pit = None  # a collar or a strap
+            continue
+        low, high = arm[0][0], arm[-1][1]
+    if pit is None:
+        return None
+    tips = points[(points[:, 0] > low - .02) & (abs(points[:, 2] - level - .02) < .02)]
+    return pit, tips.mean(0)
+
+
+def widen_shoulders():
+    """Moves the mannequin's arms out to where the character's start, and aims them the same way. From the mannequin's own
+    shoulders a broad body's arms look too long, which puts the wrists halfway up the forearms, too far from the hands to
+    find any fingers. Returns how far out they went, in cm."""
+    ours, theirs = left_arm(body), left_arm(character)
+    # Up to 4 cm, as on an orc, the fit below copes by itself, and moving the shoulders made one of its forearms worse.
+    if theirs is None or theirs[0][0] - ours[0][0] < .06:
+        return 0
+    (our_pit, our_tips), (their_pit, their_tips) = ours, theirs
+    joint = armature.matrix_world @ armature.data.bones["upperarm_l"].head_local
+    share = (joint.z - our_pit[1]) / (our_pit[2] - our_pit[1])
+    shift = Vector((their_pit[0] - our_pit[0], 0, their_pit[1] + share * (their_pit[2] - their_pit[1]) - joint.z))
+    turn = (Vector(our_tips) - joint).rotation_difference(Vector(their_tips) - joint - shift).to_matrix().to_4x4()
+    left = Matrix.Translation(joint + shift) @ turn @ Matrix.Translation(-joint)
+    mirror = Matrix.Diagonal((-1, 1, 1, 1))
+    bpy.ops.object.select_all(action="DESELECT")
+    bpy.context.view_layer.objects.active = armature
+    for side, move in (("l", left), ("r", mirror @ left @ mirror)):
+        on_body = body.matrix_world.inverted() @ move @ body.matrix_world
+        for v, weight in zip(body.data.vertices, arm_weights(body, side)):
+            v.co = v.co.lerp(on_body @ v.co, weight)
+        bpy.ops.object.mode_set(mode="EDIT")
+        arm = armature.data.edit_bones[f"upperarm_{side}"]
+        chain = [arm, *arm.children_recursive]
+        for bone in chain:
+            bone.use_connect = False
+        for bone in chain:
+            bone.matrix = armature.matrix_world.inverted() @ move @ armature.matrix_world @ bone.matrix
+        bpy.ops.object.mode_set(mode="OBJECT")
+    body.data.update()
+    return round(shift.x * 100, 1)
+
+
+stats["shoulders_out_cm"] = widen_shoulders()
 rest_body = [v.co.copy() for v in body.data.vertices]
 body_points = np.array([(body.matrix_world @ v.co)[:] for v in body.data.vertices])
 char_points = np.array([v.co[:] for v in character.data.vertices])
@@ -305,6 +388,12 @@ def segment(bone, stop):
     return list(names)
 
 
+def long_axis(points):
+    """The way a limb segment is longest, and how many times longer than wide that is."""
+    _, sizes, axes = np.linalg.svd(points - points.mean(0), full_matrices=False)
+    return axes[0], sizes[0] / sizes[1]
+
+
 def direction(points, head, long_bone):
     """Where a limb segment points from its joint: at its far end (the next joint) for long bones, at its centre for
     hands and feet. A centre near the joint (an elbow guard) would make the direction to it meaningless."""
@@ -314,7 +403,7 @@ def direction(points, head, long_bone):
     toward = center - np.array(head[:])
     if not long_bone:
         return Vector(toward)
-    axis = np.linalg.svd(points - center, full_matrices=False)[2][0]
+    axis = long_axis(points)[0]
     axis = axis if axis @ toward > 0 else -axis
     far_end = center + axis * np.percentile((points - center) @ axis, 95)
     return Vector(far_end - np.array(head[:]))
@@ -362,6 +451,9 @@ def fit_limbs():
             # and the calves still follow it.
             continue
         names = segment(bone, stop)
+        if stats["shoulders_out_cm"] and "arm" in bone and long_axis(char_points[np.isin(char_dominant, names)])[1] < 1.5:
+            # As wide as it is long, so its longest way may lead across it. widen_shoulders has aimed it already.
+            continue
         posed_body = posed_mannequin()
         pose_bone = armature.pose.bones[bone]
         head = armature.matrix_world @ pose_bone.head
