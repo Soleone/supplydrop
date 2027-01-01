@@ -1,13 +1,13 @@
 """Reads a mesh model's own color grid at every texel. It holds several times more detail than one color per vertex of
 the high mesh can carry. Runs in the TRELLIS env.
 
-usage: python full_color.py <grid.npz> <places.npy> <out.npy>
+usage: python full_color.py <grid.npz> <places.npy> <out.npy> [<patches.npz> <JSON of what they are made of>]
 places holds a point of the high mesh for every texel, in the mesh's own coordinates plus 10; about 0 where there is
 none. Writes the values of the grid for each, 0 to 1: red, green, blue, roughness, metallic and opacity, 1 for
 all but glass, and then the point they are from. Grids from before December 2026 have no opacity. Texels without a
 point get those of the nearest one that has it, so smaller versions of the texture don't pull in a background.
 """
-import itertools, sys
+import itertools, json, sys
 
 import cv2
 import numpy as np
@@ -16,6 +16,8 @@ import torch
 from character_head import depth_at
 
 BATCH = 4_000_000
+# Fur, hide, bark and cloth are at least this rough.
+DULL = .6
 # Glass comes out around half see-through, everything else at .98 and more.
 GLASS = .8
 
@@ -103,6 +105,19 @@ def on_head(points, grid):
     return depth_at(points, *(grid[f"seam_{key}"] for key in ("depth", "low", "cell"))) > 0
 
 
+def made_of(values, points, patches, metal, shiny):
+    """Mesh models take grey fur and dark hide for polished or half metal, which looks like tin foil. Changes the values of
+    these points to what each patch of the skin is said to be made of. metal, shiny: the patches that have some of it."""
+    from scipy.spatial import cKDTree
+    patch = patches["patch"][cKDTree(patches["v"]).query(points)[1]]
+    bare = ~np.isin(patch, metal)
+    values[bare, 4] = 0
+    for i in np.setdiff1d(patch[bare], shiny):
+        on = patch == i
+        # an eye stays smoother than the face around it
+        values[on, 3] = np.minimum(values[on, 3] + max(DULL - np.median(values[on, 3]), 0), 1)
+
+
 def see_through(grid, points):
     """Which of these points, in the mesh's own coordinates, are glass."""
     values = grid["values"]
@@ -115,7 +130,7 @@ def see_through(grid, points):
 
 
 if __name__ == "__main__":
-    source, places, target = sys.argv[1:]
+    source, places, target, *told = sys.argv[1:]
     grid, places = np.load(source), np.load(places)
     found = places.min(2) > 5
     spots = places[found] - 10.0
@@ -129,6 +144,8 @@ if __name__ == "__main__":
     if "head_coords" in grid:
         above = on_head(spots, grid)
         colors[above] = colors_at(spots[above], {key: grid[f"head_{key}"] for key in ("coords", "to_grid", "values")})
+    if told:
+        made_of(colors, spots, np.load(told[0]), **json.loads(told[1]))
     _, nearest = cv2.distanceTransformWithLabels((~found).astype(np.uint8), cv2.DIST_L2, 5, labelType=cv2.DIST_LABEL_PIXEL)
     order = np.empty(len(colors) + 1, np.int64)
     order[nearest[found]] = np.arange(len(colors))

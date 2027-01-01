@@ -710,6 +710,11 @@ def clean(kind, out, take, cutout, measure, settings):
         options += ["--match", cutout]
     if settings.get("glassy"):
         options.append("--glassy")
+    if (hard := settings.get("hard")) and "metal" in hard:
+        options += ["--made-of", out / "mesh" / f"{take}.patches.npz", json.dumps({key: hard[key] for key in ("metal", "shiny")})]
+    elif kind == "creature":
+        # The mesh model paints fur as metal, which renders black.
+        options.append("--no-metal")
     options += ["--pivot", settings["pivot"]]
     if glow := settings.get("glow"):
         options += ["--glow", glow["strength"]]
@@ -1144,7 +1149,7 @@ p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how m
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p.add_argument("--weight", choices=("auto", "light", "normal", "heavy"), default="auto", help="how heavy a creature of any shape moves, by its size unless given")
 p.add_argument("--faces", choices=["front", "left", "right", "back"], help="the side on which a creature of any shape has its face, found by looking unless given")
-p.add_argument("--hard", help="JSON, the parts of a creature of any shape that can't bend, and its head: {parts: [{name, patches, hingedOn}], skull: [patch]}, with the numbers that patches gave them")
+p.add_argument("--hard", help="JSON, the parts of a creature of any shape that can't bend, its head, and what has metal or is wet or polished: {parts: [{name, patches, hingedOn}], skull: [patch], metal: [patch], shiny: [patch]}, with the numbers that patches gave them")
 p = sub.add_parser("patches")
 p.add_argument("stem", type=Path)
 p = sub.add_parser("place", help="tints the marked places of a mesh in the picture it was built from")

@@ -42,6 +42,8 @@ parser.add_argument("--match", type=Path, help="cutout whose colors the mesh get
 parser.add_argument("--occlusion", action="store_true", help="bake ambient occlusion too")
 parser.add_argument("--pivot", choices=["stands", *PIVOTS], default="stands", help="how the prop is used, which decides its origin")
 parser.add_argument("--glassy", action="store_true", help="what the mesh model took for metal is smooth glass")
+parser.add_argument("--made-of", nargs=2, metavar=("PATCHES", "JSON"), help="which patches of its skin have metal and which are shiny: {metal, shiny}")
+parser.add_argument("--no-metal", action="store_true", help="nothing on it is metal, whatever the mesh model says")
 parser.add_argument("--glow", type=float, default=0, help="strength of the glow, 0 for none")
 parser.add_argument("--glow-colors", nargs="+", help="colors of the parts that glow, else the brightest ones")
 args = parser.parse_args(sys.argv[sys.argv.index("--") + 1:])
@@ -110,6 +112,8 @@ if args.input.suffix == ".ply" and material_path.exists():
     values = values.astype(np.float32) / 255
     if args.glassy:
         as_glass(*values.T)
+    if args.no_metal:
+        values[:, 1] = 0
     for channel, data in zip(channels, values.T):
         attr = high.data.attributes.new(channel, "FLOAT", "POINT")
         attr.data.foreach_set("value", np.ascontiguousarray(data))
@@ -341,12 +345,14 @@ def bake_textures(low, size):
         with TemporaryDirectory() as temp:
             places, colors = Path(temp) / "places.npy", Path(temp) / "colors.npy"
             np.save(places, pixels.reshape(size, size, 4)[:, :, :3])
-            subprocess.check_call([TRELLIS_PYTHON, Path(__file__).with_name("full_color.py"), grid_path, places, colors])
+            subprocess.check_call([TRELLIS_PYTHON, Path(__file__).with_name("full_color.py"), grid_path, places, colors, *(args.made_of or ())])
             values, spots = np.split(np.load(colors).reshape(size * size, -1), [-3], axis=1)
         if match:
             values[:, :3] = match_body(match, values[:, :3], spots)
         if args.glassy:
             as_glass(values[:, 3], values[:, 4])
+        if args.no_metal:
+            values[:, 4] = 0
         return values
 
     def paint_map(kind, values, opacity=1):

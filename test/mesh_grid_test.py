@@ -7,7 +7,7 @@ import numpy as np
 import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mesh"))
-from full_color import read, see_through
+from full_color import made_of, read, see_through
 
 
 class GridTest(unittest.TestCase):
@@ -32,6 +32,16 @@ class GridTest(unittest.TestCase):
         self.assertFalse(see_through(grid, points).any())
         grid["values"] = grid["values"][:, :5]
         self.assertFalse(see_through(grid, points).any())
+
+    def test_only_what_is_said_to_be_metal_or_shiny_is(self):
+        # Fur with an eye in it, an iron band and a wet nose, all half polished metal to the mesh model.
+        points = np.array([(x, y, 0.) for x in range(3) for y in range(10)])
+        values = np.tile([.5, .5, .5, .2, .5, 1], (30, 1))
+        values[0, 3] = .05
+        made_of(values, points, dict(v=points, patch=points[:, 0].astype(int)), metal=[1], shiny=[2])
+        fur, band, nose = values.reshape(3, 10, 6)
+        np.testing.assert_allclose([fur[1, 3:5], band[1, 3:5], nose[1, 3:5]], [[.6, 0], [.2, .5], [.2, 0]])
+        self.assertLess(fur[0, 3], .5)
 
 
 if __name__ == "__main__":

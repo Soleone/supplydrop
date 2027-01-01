@@ -167,12 +167,5 @@ def save(body, v, file):
     """Moves the vertices to v and saves the scene with its textures inside."""
     body.data.vertices.foreach_set('co', v.astype(np.float32).ravel())
     body.data.update()
-    # shortcut: the mesh model paints fur as metal, which renders black. Armour loses its shine too, until parts are told apart.
-    for m in body.data.materials:
-        links = m.node_tree.links
-        metal = next(x for x in m.node_tree.nodes if x.type == 'BSDF_PRINCIPLED').inputs['Metallic']
-        for l in list(metal.links):
-            links.remove(l)
-        metal.default_value = 0
     bpy.ops.file.pack_all()
     bpy.ops.wm.save_as_mainfile(filepath=str(file))

@@ -14,7 +14,10 @@ def maps(material, folder):
     pixels = np.empty(len(packed.pixels), np.float32)
     packed.pixels.foreach_get(pixels)
     pixels = pixels.reshape(-1, 4)
-    pixels[:, 2] = 0  # nothing on an animal is metal
+    # a GLB from before January 2027 has metal in its map and a factor of 0 for it
+    metal = bsdf.inputs['Metallic'].links
+    if not metal or metal[0].from_node.type == 'MATH':
+        pixels[:, 2] = 0
     image = bpy.data.images.new(f'{stem}_ORM', *packed.size)
     image.colorspace_settings.name = 'Non-Color'
     image.pixels.foreach_set(pixels.ravel())

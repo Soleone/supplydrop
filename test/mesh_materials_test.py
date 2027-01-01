@@ -99,8 +99,9 @@ assert len(bpy.data.images) == 4, list(bpy.data.images)
             to_grid = np.diag([60., 60, 60, 1])
             to_grid[:3, 3] = 64
             np.savez(root / "sphere.grid.npz", coords=cells, values=values, to_grid=to_grid)
-            subprocess.run([blender, "-b", "--python-exit-code", "1", "--python", cleanup, "--", root / "sphere.ply",
-                            root, "--height", "1", "--texture", "512", "--tris", "1000"], check=True, stdout=subprocess.DEVNULL)
+            command = [blender, "-b", "--python-exit-code", "1", "--python", cleanup, "--", root / "sphere.ply",
+                       root, "--height", "1", "--texture", "512", "--tris", "1000"]
+            subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
             material = trimesh.load(root / "sphere_1000.glb", force="mesh", process=False).visual.material
             color = np.asarray(material.baseColorTexture.convert("RGB")).reshape(-1, 3).astype(int)
             packed = np.asarray(material.metallicRoughnessTexture).reshape(-1, 3)
@@ -110,6 +111,10 @@ assert len(bpy.data.images) == 4, list(bpy.data.images)
             np.testing.assert_allclose(np.median(packed[painted][:, 1:], axis=0), [60, 200], atol=2)
             # Nothing is grey like the vertices, and the gap is filled.
             self.assertLess((np.abs(color[painted] - 128).max(1) < 15).mean(), .02)
+            subprocess.run([*command, "--no-metal"], check=True, stdout=subprocess.DEVNULL)
+            material = trimesh.load(root / "sphere_1000.glb", force="mesh", process=False).visual.material
+            packed = np.asarray(material.metallicRoughnessTexture).reshape(-1, 3)
+            np.testing.assert_allclose(np.median(packed[painted][:, 1:], axis=0), [60, 0], atol=2)
 
     def test_glass_is_see_through_and_has_its_own_material(self):
         blender = Path(os.environ["MESH_MODELS"]) / "blender"
