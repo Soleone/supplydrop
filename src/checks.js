@@ -235,7 +235,9 @@ export async function judgeMesh(decide, { kind, prompt }, drawing, preview, pose
     const { default: sharp } = await import('sharp');
     views.push(await sharp(preview).extract({ left: 512, top: 512, width: 512, height: 512 }).resize(1024).png().toBuffer());
   }
-  const verdict = await decide(`Image 1 is the drawing of one game ${kind}: ${JSON.stringify(prompt)}. Image 2 shows four views of the 3D mesh made from it${kind === 'character' ? ', and image 3 one of those views enlarged' : ''}. Decide if the mesh can go into a game as it is.${posed[kind]}
+  const moving = kind === 'creature' && poses;
+  if (moving) views.push(poses.sheet);
+  const verdict = await decide(`Image 1 is the drawing of one game ${kind}: ${JSON.stringify(prompt)}. Image 2 shows four views of the 3D mesh made from it${kind === 'character' ? ', and image 3 one of those views enlarged' : moving ? '. There it already rests: its mouth or lid is shut and its wings are folded, whatever the drawing shows. Image 3 has the same mesh in its animations, where they open. Count a mouth, teeth, tongue or wing that only shows there as there, and judge nothing else by image 3' : ''}. Decide if the mesh can go into a game as it is.${posed[kind]}
 First count what can be counted (legs, hooks, bars, wheels, limbs) and note which part of the object it is: "design" for what the request says, "drawing" for image 1, "mesh" for image 2, looking at all four views, since a part can hide behind another in one of them. For a container with closed walls or its lid, also note in "mesh" for each of the four views if a hasp, latch or lock plate sticks out of the middle of a side, however dark: the two views above each other show opposite sides, so one in both of them means two.
 It is not usable when:
 - it is another object or the wrong part, such as a whole chest where only its lid was asked for.
