@@ -37,22 +37,35 @@ test("settings.save: a change that is in effect already needs no waiting", async
 });
 
 test("settings.agent: new models keep how hard the same agent thinks", () => {
-  const before = agentSettings("codex", "small", "smart", {
-    vision: ["codex:old:low"],
-    llms: { smart: ["claude:other:high"] },
-  });
+  const before = agentSettings(
+    "codex",
+    { small: "small", smart: "smart", taste: "taste" },
+    {
+      vision: ["codex:old:low"],
+      llms: { smart: ["claude:other:high"] },
+    },
+  );
   expect(before).toEqual({
     vision: ["codex:small:low"],
-    llms: { small: ["codex:small:low"], smart: ["codex:smart:medium"] },
+    llms: {
+      small: ["codex:small:low"],
+      smart: ["codex:smart:medium"],
+      taste: ["codex:taste:medium"],
+    },
   });
 });
 
 test("settings.agent: each model gets the effort chosen for it", () => {
   const before = { vision: ["codex:old:low"] };
-  const efforts = { small: "max", smart: "high" };
-  expect(agentSettings("codex", "small", "smart", before, efforts)).toEqual({
+  const models = { small: "small", smart: "smart", taste: "taste" };
+  const efforts = { small: "max", smart: "high", taste: "low" };
+  expect(agentSettings("codex", models, before, efforts)).toEqual({
     vision: ["codex:small:max"],
-    llms: { small: ["codex:small:max"], smart: ["codex:smart:high"] },
+    llms: {
+      small: ["codex:small:max"],
+      smart: ["codex:smart:high"],
+      taste: ["codex:taste:low"],
+    },
   });
 });
 

@@ -180,8 +180,8 @@ for files in the configured Fab cache; it does not guarantee offline staging. Se
 name, caption, tags, source, meaning. Packs prints JSON with preferences, verified storage and filtered totals.
 Labeling sends pictures of your assets to the providers you name with --vision or in the settings file, and is off without any.
 Repeat --vision to label in parallel, e.g. --vision codex:gpt-6-luna:medium --vision claude:claude-haiku-5-5:medium.
-The settings file can also hold "llms", who plans collections ("smart") and who checks generated assets and estimates sizes
-("small"), each a list of provider:model:effort with provider codex, claude or pi, where the next is asked while one can't answer.
+The settings file can also hold "llms", who plans collections ("smart"), who picks pictures and checks generated assets
+("taste") and who describes assets and estimates sizes ("small"), each a list of provider:model:effort with provider codex, claude, gemini or pi, where the next is asked while one can't answer.
 Kinds: ${kinds.join(', ')}
 Analyze defaults to local Ollama. Use --openai-url or SUPPLYDROP_OPENAI_URL for a Chat Completions endpoint.`;
 

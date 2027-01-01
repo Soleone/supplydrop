@@ -230,6 +230,32 @@ function piAsker({ model, effort, signal }) {
   };
 }
 
+// Where agy works. The Windows one can't reach folders of WSL.
+const agyBase = ({ home, windowsOnWsl }) => windowsOnWsl ? join(dirname(home), 'image-gemini-workspace') : tmpdir();
+const agySignedIn = signal => checkSignIn(agyLocation().executable, ['models'], signal, stdout => /^gemini-/m.test(stdout), "Gemini isn't signed in: run agy login");
+
+// Gemini through agy, whose models have their effort in the name.
+function agyAsker({ model, effort, signal }) {
+  let signedIn = false;
+  return async (question, answerSchema, images = [], onUsage) => {
+    if (!signedIn) { await agySignedIn(signal); signedIn = true; }
+    const agy = agyLocation();
+    return inBatchDirectory(images, async (cwd, filenames) => {
+      // A Windows command line is too short for the long questions.
+      await writeFile(join(cwd, 'question.txt'), question);
+      await writeFile(join(cwd, 'schema.json'), JSON.stringify(answerSchema));
+      const { stdout } = await run(agy.executable, ['--model', `${model}-${effort}`, '--sandbox', '--disable-slash-commands', '--output-format', 'json', '--json-schema', 'schema.json',
+        '-p', `Read question.txt in the current directory and answer it.${filenames.length ? ` Its images are ${filenames.join(', ')}, in that order: look at every one before you answer.` : ''}`], { cwd, signal, effort, provider: 'Gemini' });
+      let result;
+      try { result = JSON.parse(stdout); }
+      catch (error) { throw new Error(`Gemini returned invalid JSON: ${error.message}`, { cause: error }); }
+      if (!fits(answerSchema, result.structured_output)) throw usageLimit('Gemini', { stdout }) ?? new Error("Gemini didn't answer in the form asked for");
+      if (result.usage) onUsage?.(result.usage);
+      return result.structured_output;
+    }, agyBase(agy));
+  };
+}
+
 // Draws with Codex's built-in image_gen, the ChatGPT plan's image model. Codex keeps what it draws under
 // $CODEX_HOME/generated_images/<thread id>/, so it needs neither a shell nor write access.
 export function codexPainter(signal) {
@@ -303,8 +329,7 @@ async function findImages(folder) {
 // Draws with Google Gemini (Nano Banana) through the agy CLI's image-generator subagent.
 export function agyPainter(signal) {
   return async (brief, images = []) => {
-    const { executable, home, windowsOnWsl } = agyLocation();
-    const base = windowsOnWsl ? join(dirname(home), 'image-gemini-workspace') : tmpdir();
+    const agy = agyLocation(), { executable, home } = agy;
     return inBatchDirectory(images, async (cwd, filenames) => {
       const name = `supplydrop-${randomUUID().slice(0, 8)}`;
       const filesNote = filenames.length
@@ -340,7 +365,7 @@ export function agyPainter(signal) {
       const newest = stamped.sort((a, b) => b.mtime - a.mtime)[0].file;
       const bytes = await readFile(newest);
       return [extname(newest).toLowerCase() === '.png' ? bytes : await sharp(bytes).png().toBuffer()];
-    }, base);
+    }, agyBase(agy));
   };
 }
 
@@ -348,16 +373,20 @@ export function agyPainter(signal) {
 const signIns = {
   codex: () => codexSignedIn(codexExecutable()),
   claude: () => claudeSignedIn(claudeExecutable()),
+  gemini: () => agySignedIn(),
   pi: () => checkSignIn(piExecutable(), ['--version'], undefined, () => true, "Pi doesn't start"),
 };
-const providers = { codex: codexAsker, claude: claudeAsker, pi: piAsker };
-const providerNames = { codex: 'ChatGPT', claude: 'Claude', pi: 'Pi' };
+const providers = { codex: codexAsker, claude: claudeAsker, gemini: agyAsker, pi: piAsker };
+const providerNames = { codex: 'ChatGPT', claude: 'Claude', gemini: 'Gemini', pi: 'Pi' };
 
-// What is asked by role instead of by model. smart plans and writes, small looks at pictures and answers in a few words.
+// What is asked by role instead of by model. smart plans and writes, small looks at pictures and answers in a few words,
+// and taste decides what is good enough: which picture becomes a mesh, and whether that mesh can go into a game. Haiku
+// picks whichever picture comes first, and Luna passed a character without a head. Opus and Astra did neither.
 // Each is a list in order of preference, which "llms" in the config file replaces.
 export const defaultLlms = {
   smart: ['claude:claude-sonnet-5-5:medium', 'codex:gpt-6.2-sol:medium'],
   small: ['claude:claude-haiku-5-5:medium', 'codex:gpt-6-luna:medium'],
+  taste: ['claude:claude-opus-5-6:medium', 'codex:gpt-6.3-astra:medium'],
 };
 
 // A spec is provider:model:effort, e.g. codex:gpt-6-luna:medium, claude:claude-haiku-5-5:medium or
@@ -406,10 +435,11 @@ export async function agentReady(name) {
 
 export const askFirst = (specs, signal, limited) => firstAvailable(specs.map(spec => asker(parseVision(spec), signal)), limited);
 
-/** The models for each role: the ones set, or else the usual ones of the agents someone chose to describe their assets. */
+/** The models for each role: the ones set, or else the usual ones of the agents someone chose to describe their assets. The smart ones stand in for taste. */
 export function chosenLlms({ vision = [], llms }) {
   const chosen = new Set(vision.map(spec => parseVision(spec).provider));
-  return { ...Object.fromEntries(Object.entries(defaultLlms).map(([role, specs]) => [role, specs.filter(spec => chosen.has(parseVision(spec).provider))])), ...llms };
+  const roles = { ...Object.fromEntries(Object.entries(defaultLlms).map(([role, specs]) => [role, specs.filter(spec => chosen.has(parseVision(spec).provider))])), ...llms };
+  return { ...roles, taste: [...new Set([...roles.taste, ...roles.smart])] };
 }
 
 /** The names of who a list of specs sends its questions to. */
@@ -417,6 +447,6 @@ export const askedNames = specs => [...new Set(specs.map(spec => providerNames[p
 
 export function labeler(vision, signal) {
   const ask = asker(vision, signal);
-  const name = { codex: 'Codex', claude: 'Claude', pi: 'Pi' }[vision.provider];
+  const name = { codex: 'Codex', claude: 'Claude', gemini: 'Gemini', pi: 'Pi' }[vision.provider];
   return async (images, subjects) => parseLabels(name, (await ask(prompt(subjects), schema, images))?.labels, images.length);
 }

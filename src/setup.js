@@ -12,12 +12,12 @@ const windows = process.platform === 'win32';
 // The Windows side of a WSL run too.
 const wsl = !windows && existsSync('/mnt/c/Windows');
 
-// The agents that can describe assets and check what was made, with what each asks for small jobs and for the rest. Pi
+// The agents that can describe assets and check what was made, with the model recommended for each role. Pi
 // reaches many providers, so there the person names the models.
 export const agents = [
-  { id: 'codex', label: 'Codex', small: 'gpt-6-luna', smart: 'gpt-6.2-sol', url: 'https://developers.openai.com/codex/cli' },
-  { id: 'claude', label: 'Claude Code', small: 'claude-haiku-5-5', smart: 'claude-sonnet-5-5', url: 'https://claude.com/claude-code' },
-  { id: 'pi', label: 'Pi', small: '', smart: '', url: 'https://pi.dev' },
+  { id: 'codex', label: 'Codex', small: 'gpt-6-luna', smart: 'gpt-6.2-sol', taste: 'gpt-6.3-astra', url: 'https://developers.openai.com/codex/cli' },
+  { id: 'claude', label: 'Claude Code', small: 'claude-haiku-5-5', smart: 'claude-sonnet-5-5', taste: 'claude-opus-5-6', url: 'https://claude.com/claude-code' },
+  { id: 'pi', label: 'Pi', small: '', smart: '', taste: '', url: 'https://pi.dev' },
 ];
 
 export const appVersion = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;

@@ -14,11 +14,11 @@ import { Select, SelectGroup, SelectItem, SelectValue } from "@/components/ui/se
 import { WideComboboxContent } from "@/components/variants/combobox";
 import { AnchoredSelectContent, FixedSelectTrigger } from "@/components/variants/select";
 import { Looking, SettingList, SettingRow, SetupProblem } from "@/SettingRows";
-import { type UseSetup, agentSettings, effortOf, readSpec } from "@/setup";
+import { type Role, type UseSetup, agentSettings, effortOf, readSpec } from "@/setup";
 
 const NOBODY = "nobody";
 
-/** Who describes assets and checks what was made, and with which two models. */
+/** Who describes assets and checks what was made, and with which models. */
 export function AgentChoice({
   setup: { setup, computer, saving, look, save },
 }: {
@@ -28,15 +28,18 @@ export function AgentChoice({
   if (!setup || !computer) return <Looking>Looking for agents</Looking>;
   const { settings } = setup;
   const small = readSpec(settings.llms?.small?.[0] ?? settings.vision?.[0]);
-  const smart = readSpec(settings.llms?.smart?.[0]);
   const chosen = picked ?? small?.agent ?? NOBODY;
   const agent = computer.agents.find(({ id }) => id === chosen);
+  const chosenFor = (role: Role) => {
+    const spec = role === "small" ? small : readSpec(settings.llms?.[role]?.[0]);
+    return spec?.agent === agent?.id ? spec : undefined;
+  };
   const choose = (id: string) => {
     setPicked(id);
     const next = computer.agents.find((entry) => entry.id === id);
     // Pi reaches many providers, so there the models have to be named first.
     if (!next) void save({ vision: null, llms: null });
-    else if (next.small) void save(agentSettings(id, next.small, next.smart, settings));
+    else if (next.small) void save(agentSettings(id, next, settings));
   };
   const lanes = [...new Set(settings.vision?.map((spec) => readSpec(spec)?.agent))];
   return (
@@ -89,15 +92,23 @@ export function AgentChoice({
         <AgentModels
           key={agent.id}
           agent={agent.id}
-          small={small?.agent === agent.id ? small : { model: agent.small, effort: "medium" }}
-          smart={smart?.agent === agent.id ? smart : { model: agent.smart, effort: "medium" }}
+          recommended={agent}
+          chosen={{
+            small: chosenFor("small") ?? { model: agent.small, effort: "medium" },
+            smart: chosenFor("smart") ?? { model: agent.smart, effort: "medium" },
+            taste: chosenFor("taste") ??
+              // What a settings file without this role uses.
+              { model: agent.taste || (chosenFor("smart")?.model ?? ""), effort: "medium" },
+          }}
           saving={saving}
-          onSave={(fast, clever) =>
+          onSave={({ small: fast, smart, taste }) =>
             void save(
-              agentSettings(agent.id, fast.model, clever.model, settings, {
-                small: fast.effort,
-                smart: clever.effort,
-              }),
+              agentSettings(
+                agent.id,
+                { small: fast.model, smart: smart.model, taste: taste.model },
+                settings,
+                { small: fast.effort, smart: smart.effort, taste: taste.effort },
+              ),
             )
           }
         />
@@ -113,6 +124,15 @@ export function AgentChoice({
 }
 
 type Choice = { model: string; effort: string };
+const ROLES: { role: Role; label: string; note: string }[] = [
+  {
+    role: "small",
+    label: "Fast model",
+    note: "For the many small jobs, such as describing pictures",
+  },
+  { role: "smart", label: "Smart model", note: "For plans and decisions" },
+  { role: "taste", label: "Taste model", note: "Picks pictures and checks finished meshes" },
+];
 export type AgentModel = { id: string; label: string; efforts: string[] };
 
 const EFFORTS: Record<string, string> = {
@@ -136,20 +156,20 @@ export function modelsOf(agent: string) {
 
 function AgentModels({
   agent,
-  small,
-  smart,
+  recommended,
+  chosen,
   saving,
   onSave,
 }: {
   agent: string;
-  small: Choice;
-  smart: Choice;
+  recommended: Record<Role, string>;
+  chosen: Record<Role, Choice>;
   saving: boolean;
-  onSave: (small: Choice, smart: Choice) => void;
+  onSave: (chosen: Record<Role, Choice>) => void;
 }) {
   const [models, setModels] = useState<AgentModel[]>();
   const [problem, setProblem] = useState("");
-  const [picked, setPicked] = useState({ small, smart });
+  const [picked, setPicked] = useState(chosen);
   useEffect(() => {
     // Saving opens the server anew, which would cut the question off.
     if (saving) return;
@@ -169,32 +189,31 @@ function AgentModels({
   const pick = (change: Partial<typeof picked>) => {
     const next = { ...picked, ...change };
     setPicked(next);
-    // Pi has no usual models, so both have to be picked before there is anything to save.
-    if (next.small.model && next.smart.model) onSave(next.small, next.smart);
+    // Pi has no usual models, so all have to be picked before there is anything to save.
+    if (ROLES.every(({ role }) => next[role].model)) onSave(next);
   };
   if (problem)
     return <SetupProblem>{`Could not ask which models there are. ${problem}`}</SetupProblem>;
   if (!models) return <Looking>Asking which models there are</Looking>;
-  const thinks = [picked.small, picked.smart].some(({ model }) => effortsOf(models, model).length);
+  const thinks = ROLES.some(({ role }) => effortsOf(models, picked[role].model).length);
+  const nameOf = (id: string) => models.find((model) => model.id === id)?.label;
   return (
     <div className="flex flex-col gap-3">
       <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
-        <ModelPicker
-          label="Fast model"
-          note="For the many small jobs, such as describing pictures"
-          models={models}
-          value={picked.small}
-          disabled={saving}
-          onChange={(choice) => pick({ small: choice })}
-        />
-        <ModelPicker
-          label="Smart model"
-          note="For plans and decisions"
-          models={models}
-          value={picked.smart}
-          disabled={saving}
-          onChange={(choice) => pick({ smart: choice })}
-        />
+        {ROLES.map(({ role, label, note }) => {
+          const best = recommended[role] !== picked[role].model && nameOf(recommended[role]);
+          return (
+            <ModelPicker
+              key={role}
+              label={label}
+              note={best ? `${note}. Recommended: ${best}` : note}
+              models={models}
+              value={picked[role]}
+              disabled={saving}
+              onChange={(choice) => pick({ [role]: choice })}
+            />
+          );
+        })}
       </div>
       {thinks && (
         <p className="text-sm text-muted-foreground">

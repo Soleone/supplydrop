@@ -162,12 +162,12 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   let draining;
   // Ended since the last time no job was left.
   let ended = [];
-  // Which of the small models are at their usage limit, for every job.
-  let limited = new Map();
-  const look = signal => askFirst(llms.small, signal, limited);
+  // Which of the models that look at pictures are at their usage limit, for every job.
+  let limited = { small: new Map(), taste: new Map() };
+  const look = (signal, role = 'small') => askFirst(llms[role], signal, limited[role]);
   function useAgents(chosen) {
     llms = chosen;
-    limited = new Map();
+    limited = { small: new Map(), taste: new Map() };
   }
   let host;
   let models;
@@ -441,9 +441,9 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   async function buildChecked(job, tools) {
     const { kind, prompt, direction, pick } = drafts.get(job.draft);
     const picture = (draft, take, type = 'picture') => readFileSync(drafts.file(draft.id, take.id, type));
-    const ask = look(signalOf(job));
-    const decide = () => async (...question) => {
+    const decide = stage => async (...question) => {
       begin(job, 'Checking the result');
+      const ask = look(signalOf(job), stage === 'glow' ? 'small' : 'taste');
       try { return await timed(job, checkStep, () => ask(...question)); }
       catch (error) { signalOf(job).throwIfAborted(); throw new Unchecked(error.message); }
     };
@@ -497,7 +497,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const [sides, moves, reference] = [inside(take.files.preview), inside(take.moves), drafts.referenceFile(id)].map(file => file && readFileSync(file));
       begin(job, 'Checking the result');
       try {
-        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job)), { kind: draft.kind, prompt: (draft.settings.llm ? wanted(draft) : draft.prompt) + asked, clips: take.clips?.filter(clip => !take.unchanged?.includes(clip)), unchanged: take.unchanged }, { sides, moves, reference }));
+        const { usable, reason } = await timed(job, checkStep, () => judgeBuilt(look(signalOf(job), 'taste'), { kind: draft.kind, prompt: (draft.settings.llm ? wanted(draft) : draft.prompt) + asked, clips: take.clips?.filter(clip => !take.unchanged?.includes(clip)), unchanged: take.unchanged }, { sides, moves, reference }));
         drafts.review(id, take.id, { ok: usable, reason });
         return usable ? undefined : reason;
       } catch (error) {
@@ -533,7 +533,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const draft = drafts.get(id);
       const asked = { ...draft, prompt: wanted(draft) };
       const picture = take => readFileSync(drafts.file(id, take.id, 'picture'));
-      const ask = look(closing.signal);
+      const ask = look(closing.signal, 'taste');
       if (step === 'image') {
         // A changed picture is drawn by itself, and picked.
         const fresh = draft.takes.image.filter(take => !take.review && take.model !== 'supplied');
@@ -1043,7 +1043,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     draftMetahumanFile: drafts.metahumanFile,
     draftOf: drafts.savedAs,
     loaded,
-    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), hasBlender: models.hasBlender(), checkedBy: askedNames(llms.small), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded, partPlaces, creatureParts: Object.fromEntries(partNames.map(name => [name, creatureParts[name].place])) }),
+    drafts: (all = drafts.list()) => ({ drafts: all, checking: [...checking], motions: motions.list(), style: drafts.lastStyle(all), models: models.list(), hasBlender: models.hasBlender(), checkedBy: askedNames([...llms.small, ...llms.taste]), plannedBy: askedNames(llms.smart), painter: usualPainter(all), loaded: loaded(), move: models.move(), metahuman: metahumanOptions(), creatureBuilds, headCounts, oneHeaded, partPlaces, creatureParts: Object.fromEntries(partNames.map(name => [name, creatureParts[name].place])) }),
     modelFiles: () => models.files(),
     linkModels: folder => models.link(folder),
     doctorModels: () => models.doctor(),

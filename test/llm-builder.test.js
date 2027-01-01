@@ -150,7 +150,7 @@ test('generate.llm-check: a build that fails its check is corrected once, and on
     // The second look doesn't agree.
     verdict(false, 'junk'), verdict(true, 'fine')]);
   // Claude is the one that builds here.
-  meshes.useAgents({ small: ['codex:gpt-6-luna:medium'], smart: [] });
+  meshes.useAgents({ small: ['codex:gpt-6-luna:medium'], smart: [], taste: ['codex:gpt-6-luna:medium'] });
   const checked = { ...chest, check: true, auto: true, pack: pack.pack };
   const asset = id => meshes.drafts().drafts.find(draft => draft.id === id);
   const good = await meshes.draft(checked);

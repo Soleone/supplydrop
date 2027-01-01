@@ -63,8 +63,8 @@ export async function collection(args, root, defaultPort, api, readPicture, { de
     if (missing || !painters.length) throw new Error(`Choose an image model that is installed and on: ${offered.join(', ')}`);
     if (settings.meshModel && !server.models.mesh.some(({ id, on }) => on && id === settings.meshModel)) throw new Error('Choose a mesh model that is installed and on');
 
-    // Planning is for the smart model, looking at the results for the small one.
-    const [plan, look] = decide ? [decide, decide] : ['smart', 'small'].map(role => patient(askFirst(values.vision ?? llms[role])));
+    // Planning is for the smart model, judging what was made for the one with taste, and the glow for the small one.
+    const [plan, look, judge] = decide ? [decide, decide, decide] : ['smart', 'small', 'taste'].map(role => patient(askFirst(values.vision ?? llms[role])));
     const state = existsSync(file) ? load() : { ...spec, id, items: [] };
     function save() {
       const part = `${file}.${process.pid}.${randomUUID()}.tmp`;
@@ -140,7 +140,7 @@ export async function collection(args, root, defaultPort, api, readPicture, { de
       console.error(`${draft.error.message}; treating it as a usage limit`);
       throw new UsageLimit(imageModels[imageModel].label);
     })));
-    const tools = name => ({ find, post, run, draw, picture: (draft, take, type = 'picture') => readPicture(port, draft.id, take.id, type), decide: stage => measure(look, stage, name) });
+    const tools = name => ({ find, post, run, draw, picture: (draft, take, type = 'picture') => readPicture(port, draft.id, take.id, type), decide: stage => measure(stage === 'glow' ? look : judge, stage, name) });
     // The picture of a whole that parts are drawn from. The first part to need it draws it, the others wait.
     const wholes = new Map([...new Set(state.items.flatMap(({ whole }) => whole ?? []))].map(prompt => {
       let drawn;

@@ -340,7 +340,8 @@ They are kept in the settings file, which also holds a few the page doesn't show
   "limits": { "codex": { "windows": 2, "reserve": 10 }, "claude": { "windows": 2 } },
   "llms": {
     "smart": ["claude:claude-sonnet-5-5:medium", "codex:gpt-6.2-sol:medium"],
-    "small": ["claude:claude-haiku-5-5:medium", "codex:gpt-6-luna:medium"]
+    "small": ["claude:claude-haiku-5-5:medium", "codex:gpt-6-luna:medium"],
+    "taste": ["claude:claude-opus-5-6:medium", "codex:gpt-6.3-astra:medium"]
   }
 }
 ```
@@ -353,14 +354,15 @@ Quota reads are shared within each `supplydrop` process and refreshed on demand 
 
 #### Language models
 
-Generating asks for a model by role, and `llms` says who fills it. The agent chosen in **Settings** fills both, and nobody does until one is chosen or listed under `vision`. These are the defaults of the agents in `vision`:
+Generating asks for a model by role, and `llms` says who fills it. The agent chosen in **Settings** fills them all, and nobody does until one is chosen or listed under `vision`. These are the defaults of the agents in `vision`:
 
 | Role | What it does | Without it |
 | --- | --- | --- |
 | `smart` | Plans a collection or a set from its description | No collections or sets |
-| `small` | Checks pictures and game meshes, estimates sizes, finds the colors that glow | Pick and check yourself, enter sizes, choose the colors that glow |
+| `taste` | Judges the pictures, picks the one a mesh is made from, and checks the game mesh and its attack poses | The `smart` model does it |
+| `small` | Estimates sizes, finds the colors that glow | Enter sizes, choose the colors that glow |
 
-Each is a list of `provider:model:effort`, the first choice first. The next one is asked while the one before isn't installed, isn't signed in or is at its usage limit or out of credit; any other failure shows as it is. `codex` uses your ChatGPT plan and `claude` your Claude plan. `pi` reaches every provider Pi is signed in to, with the name from `pi --list-models`, like `pi:openrouter/particle-ai/particle-1:free:low`; it can cost money per use, and a `small` model has to see images. Restart Supplydrop after a change.
+Each is a list of `provider:model:effort`, the first choice first. The next one is asked while the one before isn't installed, isn't signed in or is at its usage limit or out of credit; any other failure shows as it is. `codex` uses your ChatGPT plan, `claude` your Claude plan and `gemini` your Google AI plan through `agy`, like `gemini:gemini-4-neon:medium`. `pi` reaches every provider Pi is signed in to, with the name from `pi --list-models`, like `pi:openrouter/particle-ai/particle-1:free:low`; it can cost money per use, and a `small` or `taste` model has to see images. Use the strongest model you have for `taste`: it is asked a few times per asset, and everything after a bad choice is wasted. Opus 5.6, Astra 6.3 and Gemini 4 Neon all noticed a character without a head that GPT-6 Luna let through. Restart Supplydrop after a change.
 
 Cutouts, motion and sound never use a language model, meshes only when you choose to have one build or animate them, and neither do pictures drawn on this machine. Labels of imported packs use `vision`, whose lanes work side by side. The assistant panel, and suggestions from a project's notes, let you choose in the app.
 

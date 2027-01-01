@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -39,6 +39,20 @@ test('generate.check: with nobody left to ask, the usage limit is named, and oth
   agents(t, { claude: limited, pi: `console.log('{"legs": "four"}')` });
   await assert.rejects(askFirst(specs.slice(0, 2))('How many legs?', schema), /Claude is at its usage limit until/);
   await assert.rejects(askFirst([...specs].reverse())('How many legs?', schema), /didn't answer in the form/);
+});
+
+test('generate.check: Gemini answers through agy, and reads a long question from a file', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'supplydrop-agy-'));
+  const agy = join(directory, 'agy'), before = process.env.SUPPLYDROP_AGY;
+  t.after(() => { before === undefined ? delete process.env.SUPPLYDROP_AGY : process.env.SUPPLYDROP_AGY = before; rmSync(directory, { recursive: true, force: true }); });
+  process.env.SUPPLYDROP_AGY = agy;
+  writeFileSync(agy, `#!/usr/bin/env node
+const { existsSync, readFileSync } = require('node:fs');
+if (process.argv[2] === 'models') { console.log('gemini-4-neon-medium'); process.exit(0); }
+const right = process.argv.includes('gemini-4-neon-medium') && existsSync('image-1.png') && readFileSync('question.txt', 'utf8') === 'How many legs?';
+console.log(JSON.stringify({ status: 'SUCCESS', structured_output: right ? { legs: 4 } : {} }));`);
+  chmodSync(agy, 0o755);
+  assert.deepEqual(await askFirst(['gemini:gemini-4-neon:medium'])('How many legs?', schema, [Buffer.from('png')]), { legs: 4 });
 });
 
 test('a model is named as provider:model:effort', () => {

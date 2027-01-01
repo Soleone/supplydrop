@@ -1042,7 +1042,7 @@ type Settings = {
   meshModels?: string;
   /** Who describes assets, as "provider:model:effort". */
   vision?: string[];
-  llms?: { small?: string[]; smart?: string[] };
+  llms?: { small?: string[]; smart?: string[]; taste?: string[] };
 };
 export type SetupPlace = "settings" | "catalog" | "made" | "log";
 export type Setup = {
@@ -1063,9 +1063,10 @@ export type Setup = {
 type SetupAgent = {
   id: string;
   label: string;
-  /** The model it is asked for small jobs and for the rest, unless the person says otherwise. */
+  /** The model recommended for small jobs, for plans and for picking pictures. */
   small: string;
   smart: string;
+  taste: string;
   url: string;
   installed: boolean;
   ready: boolean;

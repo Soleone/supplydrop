@@ -40,13 +40,14 @@ export function readSpec(spec: string | undefined): Spec | undefined {
 export const effortOf = (efforts: string[], before: string) =>
   [before, "medium"].find((effort) => efforts.includes(effort)) ?? efforts[0] ?? "medium";
 
+export type Role = "small" | "smart" | "taste";
+
 /** What one agent does everything with, keeping how hard it was told to think unless told anew. */
 export function agentSettings(
   agent: string,
-  small: string,
-  smart: string,
+  { small, smart, taste }: Record<Role, string>,
   before: Setup["settings"],
-  efforts: { small?: string; smart?: string } = {},
+  efforts: Partial<Record<Role, string>> = {},
 ) {
   const spec = (model: string, old: string | undefined, effort: string | undefined) => {
     const last = readSpec(old);
@@ -55,7 +56,11 @@ export function agentSettings(
   const fast = spec(small, before.llms?.small?.[0] ?? before.vision?.[0], efforts.small);
   return {
     vision: [fast],
-    llms: { small: [fast], smart: [spec(smart, before.llms?.smart?.[0], efforts.smart)] },
+    llms: {
+      small: [fast],
+      smart: [spec(smart, before.llms?.smart?.[0], efforts.smart)],
+      taste: [spec(taste, before.llms?.taste?.[0], efforts.taste)],
+    },
   };
 }
 

@@ -159,12 +159,13 @@ test('settings.agent: only efforts that fit a single answer are offered, as far 
 });
 
 test('settings.agent: nothing is asked of an agent nobody chose', async () => {
-  assert.deepEqual(chosenLlms({}), { smart: [], small: [] });
+  assert.deepEqual(chosenLlms({}), { smart: [], small: [], taste: [] });
   await assert.rejects(askFirst([])('Anyone?', {}), /Choose an agent/);
   assert.deepEqual(chosenLlms({ vision: ['claude:claude-haiku-5-5:medium'] }).small, ['claude:claude-haiku-5-5:medium']);
-  assert.deepEqual(chosenLlms({ vision: ['codex:a:low', 'claude:b:low'] }), defaultLlms);
+  assert.deepEqual(chosenLlms({ vision: ['codex:a:low', 'claude:b:low'] }), { ...defaultLlms, taste: [...new Set([...defaultLlms.taste, ...defaultLlms.smart])] });
   const llms = { smart: ['pi:x/y:low'], small: ['pi:x/z:low'] };
-  assert.deepEqual(chosenLlms({ vision: ['codex:a:low'], llms }), llms);
+  assert.deepEqual(chosenLlms({ vision: ['pi:x/z:low'], llms }), { ...llms, taste: llms.smart }, 'the smart model stands in');
+  assert.deepEqual(chosenLlms({ vision: ['claude:b:low'], llms: { ...llms, taste: ['pi:x/w:low'] } }).taste, ['pi:x/w:low', 'pi:x/y:low']);
 });
 
 test('settings.agent: an agent npm installed on Windows is run with Node', t => {
