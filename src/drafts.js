@@ -245,7 +245,7 @@ export function draftStore(root) {
 
   // Which parts of a creature can't bend, and which way it faces, stays with the mesh they were found on.
   async function hardOf(draft, dir, mesh, findHard) {
-    if (mesh.hard?.of === mesh.id) return mesh.hard;
+    if (mesh.hard?.of === mesh.id && mesh.hard.skull) return mesh.hard;
     try {
       const found = await findHard(draft, join(dir, 'mesh', mesh.id), join(dir, picked(draft, 'image').picture));
       const latest = get(draft.id);
@@ -431,7 +431,7 @@ export function draftStore(root) {
         && take.build === build && (take.heads ?? 1) === heads && (take.weight ?? 'auto') === weight && sameGlow(glow, take.glow) && (take.underside || '') === (underside || '') && (take.match ?? false) === match && (take.glassy ?? false) === glassy && sameLid(opens, take.opens) && (take.pivot ?? 'stands') === pivot
         && (draft.kind !== 'character' || (take.assembly || 'freeform') === mode));
       if (done) return [done];
-      const { parts: hard, faces, warning } = anyShape(build) ? await hardOf(draft, dir, mesh, findHard) : {};
+      const { parts: hard, skull, faces, warning } = anyShape(build) ? await hardOf(draft, dir, mesh, findHard) : {};
       const id = randomUUID();
       const started = Date.now();
       const [built] = await run(['finish', draft.kind, join(dir, 'finish', id), join(dir, 'mesh', mesh.id),
@@ -439,7 +439,7 @@ export function draftStore(root) {
         ...(size ? ['--size', size] : []), '--pivot', pivot, '--triangles', triangles, ...(underside ? [`--underside=${underside}`] : []), ...(match ? ['--match'] : []), ...(glassy ? ['--glassy'] : []),
         ...(opens ? ['--opens', ...Object.entries(opens).map(([name, value]) => `--${name}=${value}`)] : []),
         ...(mode && mode !== 'freeform' ? ['--assembly', mode] : []),
-        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(weight !== 'auto' ? ['--weight', weight] : []), ...(hard?.length ? [`--hard=${JSON.stringify(hard)}`] : []), ...(faces ? ['--faces', faces] : []),
+        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(weight !== 'auto' ? ['--weight', weight] : []), ...(hard?.length || skull?.length ? [`--hard=${JSON.stringify({ parts: hard, skull })}`] : []), ...(faces ? ['--faces', faces] : []),
         ...(glow ? ['--glow', glow.strength, ...(glow.colors ? ['--glow-colors', ...glow.colors] : [])] : [])]);
       const inside = file => relative(dir, file).replaceAll('\\', '/');
       const files = Object.fromEntries(['glb', 'fbx', 'hands', 'preview', 'poses', 'stats', 'rig', 'master'].flatMap(key => built[key] ? [[key, inside(built[key])]] : []));

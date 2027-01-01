@@ -185,7 +185,7 @@ test('generate.moves: a creature that breaks when it moves is built again, and o
 
 test('generate.hard: the parts of a creature that cannot bend are found once for each mesh', async t => {
   const { directory, meshes } = fixture(t);
-  const shell = { body: 'a snail', faces: 'left', parts: [{ name: 'shell', patches: [2, 3], hingedOn: '' }] };
+  const shell = { body: 'a snail', faces: 'left', parts: [{ name: 'shell', patches: [2, 3], hingedOn: '' }], skull: [5] };
   seeingCodex(t, directory, [shell, shell, shell]);
   const { id } = await meshes.draft({ action: 'new', kind: 'creature', prompt: 'a snail', size: 1, build: 'crawler', imageModel: 'flux2', check: false });
   await meshes.wait();
@@ -195,6 +195,6 @@ test('generate.hard: the parts of a creature that cannot bend are found once for
     await meshes.wait();
   }
   const { takes } = meshes.drafts().drafts[0];
-  assert.deepEqual(takes.mesh[0].hard, { of: takes.mesh[0].id, parts: [{ name: 'shell', patches: [2, 3] }], faces: 'left' });
+  assert.deepEqual(takes.mesh[0].hard, { of: takes.mesh[0].id, parts: [{ name: 'shell', patches: [2, 3] }], faces: 'left', skull: [5] });
   assert.deepEqual(takes.finish.map(({ built, warnings }) => [built.delivery.hard, warnings.some(text => /bends/.test(text))]), [['shell', false], ['shell', false]]);
 });

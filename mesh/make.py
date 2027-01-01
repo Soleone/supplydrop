@@ -931,8 +931,8 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
         result.update(glb=f"{rigged}.glb", fbx=f"{rigged}.fbx", preview=f"{rigged}-preview.png", clips=made["clips"])
         result["delivery"].update(triangles=made["triangles"], build=settings["build"], heads=settings["heads"], parts=settings["parts"],
                                   sizeCm=[round(side * 100, 1) for side in made["size_m"]])
-        if settings.get("hard"):
-            result["delivery"]["hard"] = ", ".join(part["name"] for part in settings["hard"])
+        if settings.get("hard") and settings["hard"]["parts"]:
+            result["delivery"]["hard"] = ", ".join(part["name"] for part in settings["hard"]["parts"])
         if settings["build"] in ANYBODY:
             result["delivery"]["weight"] = weight_of(settings)
     if kind == "character":
@@ -1144,7 +1144,7 @@ p.add_argument("--heads", type=int, choices=(1, 2, 3, 5), default=1, help="how m
 p.add_argument("--parts", nargs="+", choices=PARTS, default=[], help="parts of other animals that a creature has")
 p.add_argument("--weight", choices=("auto", "light", "normal", "heavy"), default="auto", help="how heavy a creature of any shape moves, by its size unless given")
 p.add_argument("--faces", choices=["front", "left", "right", "back"], help="the side on which a creature of any shape has its face, found by looking unless given")
-p.add_argument("--hard", help="JSON, the parts of a creature of any shape that can't bend: [{name, patches, hingedOn}], with the numbers that patches gave them")
+p.add_argument("--hard", help="JSON, the parts of a creature of any shape that can't bend, and its head: {parts: [{name, patches, hingedOn}], skull: [patch]}, with the numbers that patches gave them")
 p = sub.add_parser("patches")
 p.add_argument("stem", type=Path)
 p = sub.add_parser("place", help="tints the marked places of a mesh in the picture it was built from")

@@ -26,12 +26,13 @@ def pairs(a):
 
 class Anatomy:
 
-    def __init__(self, v, joints, parents, w, feet, sockets, skull=None):
-        """v: the skin, with its soles at z = 0. w: how much each joint carries each point of it. skull: the joint of its head, where that is known."""
+    def __init__(self, v, joints, parents, w, feet, sockets, skull=None, hard=()):
+        """v: the skin, with its soles at z = 0. w: how much each joint carries each point of it. skull: the joint of its head, where that is known.
+        hard: the joints that carry parts which can't bend."""
         self.v, self.at, self.par, self.w = v, joints, list(parents), w
         n = len(joints)
         self.kids = [[k for k in range(n) if self.par[k] == i] for i in range(n)]
-        self.feet, self.sockets = list(feet), dict(sockets)
+        self.feet, self.sockets, self.hard = list(feet), dict(sockets), set(hard)
         self.root = self.par.index(-1)
         self.size = np.ptp(v, 0)
         self.tall = self.size[2]
@@ -233,11 +234,12 @@ class Anatomy:
         return np.median(out) if out else 0
 
     def find_arms(self):
-        """The first pair of many legs is feelers, and that of a few is claws if it is thicker than the others, when both reach further
+        """The first pair of many legs is feelers, and that of a few is claws if it is thicker than the others or alone has hard parts, when both reach further
         ahead than all that isn't leg, and clearly more to the front than the pair behind them. Returns whether there is one."""
         rows = sorted(((i, j) for i, j in enumerate(pairs(self)) if j is not None and i < j), key=lambda ij: sum(self.at[self.legs[i].joints[0], 1] for i in ij))
         thick = lambda row: np.mean([self.girth(self.legs[i]) for i in row])
-        if len(rows) < 3 or len(rows) < 5 and thick(rows[0]) < 1.25 * max(map(thick, rows[1:])):
+        armed = [any(self.hard & set(self.legs[i].joints) for i in row) for row in rows]
+        if len(rows) < 3 or len(rows) < 5 and not (armed[0] and not any(armed[1:])) and thick(rows[0]) < 1.25 * max(map(thick, rows[1:])):
             return False
         body = np.isin(self.w.argmax(1), [k for leg in self.legs for k in self.below(leg.joints[0])], invert=True)
         def ahead(i):

@@ -397,19 +397,36 @@ for down, left in ((.7, 0), (-1, 1)):
     kept = off_legs(both, np.where(~on_leg | (both[:, 2] > down), 0, -1), np.array([-1, 0, 1, 2]), skin, np.array([3]))
     assert (kept[~on_leg] == 0).all() and (kept[on_leg] == 0).mean() == left, (down, (kept[on_leg] == 0).mean())
 
-# Under a plate on its forehead the skull is one bone, also where one row of joints went to the plate and another to the snout, and a hump is not its head.
+# The skin of a head moves with one bone that turns where it meets the neck, also where the bone that led there moves the shoulders too and another one led to its forehead.
 from hard import skull
-beast = np.array([(0, 0, .7), (0, -.2, .7), (0, -.4, .65), (0, -.6, .6), (0, -.2, .8), (0, -.45, .85), (0, -.1, 1.2),
-                  (.2, -.1, .5), (.2, -.1, 0), (-.2, -.1, .5), (-.2, -.1, 0), (.2, .5, .5), (.2, .5, 0), (-.2, .5, .5), (-.2, .5, 0)], float)
-line_ = np.array([-1, 0, 1, 2, 0, 4, 0, 0, 7, 0, 9, 0, 11, 0, 13])
-cloud = np.repeat(beast, 9, 0) + np.tile([(x, y, 0) for x in (-.06, 0, .06) for y in (-.06, 0, .06)], (len(beast), 1))
-own = np.repeat(np.eye(len(beast)), 9, 0)
-plate_ = np.where(np.repeat(np.arange(len(beast)), 9) == 5, 0, -1)
-joints_, parents_, skin_, feet_, _, top = skull(cloud, beast, line_, own, [8, 10, 12, 14], [], plate_)
-assert len(feet_) == 4 and (skin_[cloud[:, 1] < -.3].argmax(1) == top).all(), top
-assert (skin_[9 * 6:].argmax(1) != top).all(), 'its hump and legs stay free'
-assert Anatomy(cloud, joints_, parents_.tolist(), skin_, feet_, [], top).skull == top
-assert skull(cloud, beast, line_, own, [8, 10], [], plate_)[-1] is None
+trunk_, sides_ = solid((0, 0, .7), (.1, .8, .1), 41)
+y_, top_ = trunk_[:, 1], trunk_[:, 2] > .75
+on_ = y_ < -.5
+for begins in (-.1, -.5):
+    rows = np.array([(0, .6, .7), (0, .2, .7), (0, begins, .7), (0, .1, .8), (0, -.55, .8)])
+    up = np.array([-1, 0, 1, 0, 3])
+    main_ = np.where(y_ > .3, 0, np.where(y_ > begins, 1, 2))
+    main_[top_ & (y_ < .1)] = 3
+    main_[top_ & on_] = 4
+    joints_, parents_, skin_, _, _, turns_ = skull(trunk_, sides_, rows, up, np.eye(5)[main_], [], [], on_, np.full(len(trunk_), -1))
+    assert abs(joints_[turns_, 1] + .5) < .05 and len(joints_) == (4 if begins > -.5 else 3), (begins, joints_)
+    assert skin_[y_ < -.6, turns_].min() > .99 and skin_[y_ > -.4, turns_].max() < .01 and abs(skin_.sum(1) - 1).max() < 1e-9
+    assert Anatomy(trunk_, joints_, parents_.tolist(), skin_, [], [], turns_).skull == turns_
+assert skull(trunk_, sides_, rows, up, np.eye(5)[main_], [], [], np.zeros(len(trunk_), bool), None)[-1] is None
+
+# A pincer at the end of a limb is one stiff piece, and the limb still reaches to its tip.
+from hard import off_legs, stiffen
+rows, up = np.array([(0, .2, .7), (0, 0, .7), (0, -.3, .7), (0, -.55, .7), (0, -.8, .7), (0, .8, .7)]), np.array([-1, 0, 1, 2, 3, 0])
+own_ = np.eye(6)[np.where(y_ > .1, 0, np.where(y_ > -.3, 1, np.where(y_ > -.55, 2, 3)))]
+pincer = off_legs(trunk_, np.where(y_ < -.3, 0, -1), up, own_, [4, 5])
+assert (pincer[y_ < -.3] == 0).all(), 'what is all on a limb is no patch that came along with it'
+joints_, parents_, skin_, feet_, _ = stiffen(trunk_, sides_, rows, up, own_, [4, 5], [], pincer, [dict(name='pincer')])
+assert len(feet_) == 2 and joints_[feet_[0], 1] == -.8 and np.allclose(skin_[pincer == 0, parents_[feet_[0]]], 1)
+
+# Claws that are named as hard are claws, however thin.
+armed = crab(.035)
+armed.hard = {leg.joints[1] for leg in sorted(armed.legs, key=lambda leg: armed.at[leg.joints[-1], 1])[:2]}
+assert armed.find_arms() and len(armed.legs) == 6
 
 # Told where its face is, it ends up looking ahead however it stood, also where nothing in its shape says which end that is.
 from skeleton import turned

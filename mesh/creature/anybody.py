@@ -123,7 +123,8 @@ def build(d, f, way, weight='normal'):
     """Its rig, its clips as reptile.deliver takes them, and which of them loop. d: what skeleton.py found."""
     glides = 'carried' in d
     # what lies on its sole has no legs, and its neck begins where it leaves the ground
-    a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'].copy(), [] if glides else d['feet'].tolist(), d['sockets'].tolist(), int(d['skull']) if 'skull' in d else None)
+    stiff = [] if 'part' not in d else [d['part'] == i for i in np.unique(d['part'][d['part'] >= 0])]
+    a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'].copy(), [] if glides else d['feet'].tolist(), d['sockets'].tolist(), int(d['skull']) if 'skull' in d else None, [int(d['skin'][on].mean(0).argmax()) for on in stiff])
     print('found', a)
     if way == 'walks' and len(a.legs) < 2:
         raise Reject('No legs stand apart on this mesh')
@@ -132,7 +133,6 @@ def build(d, f, way, weight='normal'):
     if glides and a.head is not None:
         a.parts = [p._replace(joints=a.path(a.skull)[1:] or p.joints) if p.kind == 'head' else p for p in a.parts]
     top, sole = give_load(a, d) if glides else (None, [])
-    stiff = 'part' in d and (d['part'] >= 0).any()
     # a snake bends everywhere
     if way == 'crawls' and top is None and not stiff and not a.many_legs() and (line := snake.middle(a)) is not None:
         return snake.build(a, f, *line, jaw, PACE[weight])
@@ -144,8 +144,7 @@ def build(d, f, way, weight='normal'):
     if way == 'flies' and {np.sign(a.at[k, 0]) for k in mover.wings} != {-1, 1}:
         raise Reject('No wings stand out on both sides of this mesh')
     clips = mover.deliver()
-    for i in np.unique(d['part'][d['part'] >= 0]) if stiff else ():
-        on = d['part'] == i
+    for on in stiff:
         for name, clip in clips.items():
             if bent(a.v[on], np.array(clip[1])[:, on]) > BENDS * a.size.max():
                 raise Reject(f'A hard part of this mesh bends in {name}')

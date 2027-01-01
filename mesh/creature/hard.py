@@ -44,7 +44,7 @@ def far(v, f, on):
     return np.minimum(dijkstra(web, False, np.unique(spot[on]), min_only=True)[spot], np.ptp(v, 0).max())
 
 def off_legs(v, part, parents, skin, feet):
-    """The part of each point without the pieces of legs that came along with it, as a patch may reach from a body onto a leg. A leg that is hard all over stays so."""
+    """The part of each point without the pieces of legs that came along with it, as a patch may reach from a body onto a leg. A leg that is hard all over stays so, and a part that is all on a leg, like a pincer."""
     was, part, forks = part, part.copy(), np.bincount(parents[1:], minlength=len(parents)) > 1
     for foot in feet:
         leg = [foot]
@@ -53,7 +53,8 @@ def off_legs(v, part, parents, skin, feet):
         # the joint at its hip moves some of the body too
         on = skin[:, leg[:-1]].sum(1) > 0.5
         if on.any() and (part[on] >= 0).mean() < 0.7:
-            part[on] = -1
+            whole = [i for i in np.unique(part[part >= 0]) if on[part == i].mean() > 0.8]
+            part[on & ~np.isin(part, whole)] = -1
     # the joints of short legs also move some of the body, which lies within the rest of it
     for i in np.unique(part[part >= 0]):
         box, lost = v[part == i], (was == i) & (part < 0)
@@ -66,20 +67,22 @@ def stiffen(v, f, joints, parents, skin, feet, sockets, part, parts):
     names = [p['name'] for p in parts]
     base = [names.index(p['hingedOn']) if p.get('hingedOn') else i for i, p in enumerate(parts)]
     whole = np.where(part >= 0, np.array(base)[part], -1)
-    depth = [0] * len(parents)
-    for k in range(len(parents)):
-        j = k
-        while parents[j] >= 0:
-            j, depth[k] = parents[j], depth[k] + 1
+    way = lambda k: [k] + (way(parents[k]) if parents[k] >= 0 else [])
+    depth = [len(way(k)) for k in range(len(parents))]
     held = {i: skin[whole == i].sum(0) for i in np.unique(whole[whole >= 0])}
     total, to = np.maximum(skin.sum(0), 1e-9), np.arange(len(parents))
     owner = np.array([max(held, key=lambda i: held[i][k]) for k in range(len(parents))])
-    firsts = []
+    firsts, ends = [], []
     for i, much in held.items():
         inside = np.flatnonzero((owner == i) & (much / total > 0.5))
         inside = inside if len(inside) else np.array([much.argmax()])
         first = min(inside, key=lambda k: (depth[k], -much[k]))
         to[inside] = first
+        # the end of a limb still says how far its pincer reaches
+        below = [k for k in feet if first in way(k)]
+        if len(below) == 1 and below[0] != first and parents[first] >= 0:
+            to[below[0]] = below[0]
+            ends += below
         firsts.append(first)
         on = whole == i
         skin[on] = 0
@@ -94,42 +97,48 @@ def stiffen(v, f, joints, parents, skin, feet, sockets, part, parts):
     for k in sorted(range(len(to)), key=lambda k: -depth[k]):
         if to[k] == k and parents[k] >= 0:
             carried[to[parents[k]]] += carried[k]
+    carried[ends] = 1
     empty = (carried < 1) & np.isin(to[parents], firsts) & (parents >= 0)
     to = np.where(empty[to], to[parents[to]], to)
     return merge(to, joints, parents, skin, feet, sockets)
 
-def skull(v, joints, parents, skin, feet, sockets, part):
-    """A plate on the head of something on four legs or more lies on a skull, which is one bone from there to the snout, also where
-    the skeleton went one way to the plate and another way to the nose. Only a jaw, which is found later, still moves in it.
-    Returns the skeleton, and that bone if there is one."""
+def skull(v, f, joints, parents, skin, feet, sockets, on, part):
+    """A head is one bone that turns where it meets its neck, whatever way the skeleton went to its forehead or its nose. Only a jaw, which
+    is found later, still moves in it. on: the skin of the head. part: the hard part of each point. Returns the skeleton, and that bone if there is one."""
     def way(k):
         return [k] + (way(parents[k]) if parents[k] >= 0 else [])
     walks = {j for foot in feet for j in way(foot)}
-    if len(feet) < 4:
+    total = skin.sum(0)
+    head = {k for k in range(len(parents)) if k not in walks and total[k] > 0 and skin[on, k].sum() > 0.5 * total[k]}
+    # the end of a row of joints moves nothing itself
+    head |= {k for k in range(len(parents)) if total[k] == 0 and parents[k] in head}
+    if not head:
         return joints, parents, skin, feet, sockets, None
-    # ahead of where the front legs leave the body
-    forks = {j for a in feet for b in feet if a != b for j in way(a) if j in way(b)}
-    hips = min(joints[next(j for j in way(foot)[::-1] if j not in forks), 1] for foot in feet)
-    for i in np.unique(part[part >= 0]):
-        lo, hi = v[part == i].min(0), v[part == i].max(0)
-        if hi[1] > hips or (hi - lo).max() > 0.35 * np.ptp(v, 0).max():
-            continue
-        half = (hi[0] - lo[0]) / 2
-        head = [k for k in range(len(parents)) if k not in walks and joints[k, 1] < hi[1] and abs(joints[k, 0] - lo[0] - half) < 1.5 * half]
-        if not head:
-            continue
-        # the thickest way to it is its neck, and what lies beside that is part of it
-        neck = max((way(k)[::-1] for k in head), key=lambda line: skin[:, line].sum())
-        first = next(k for k in neck if k in head)
-        neck = neck[:neck.index(first)]
-        to = np.arange(len(parents))
-        to[head] = first
-        for k in head:
-            for j in way(k):
-                if j not in head and j not in neck:
-                    to[j] = min((n for n in neck if n not in walks), key=lambda n: np.linalg.norm(joints[n] - joints[j]), default=first)
-        return *merge(to, joints, parents, skin, feet, sockets), int((to[:first] == np.arange(first)).sum())
-    return joints, parents, skin, feet, sockets, None
+    # the thickest way to it is its neck, and what else leads there is part of that
+    neck = max((way(k)[::-1] for k in head), key=lambda line: total[[k for k in line if k not in head]].sum())
+    first = next(k for k in neck if k in head)
+    # the bone that leads into it may also move the neck or the shoulders, and then goes on doing so
+    leads = skin[~on][:, list(head)].sum() > 0.2 * total[list(head)].sum()
+    neck = [k for k in neck[:neck.index(first) + leads] if k not in walks]
+    to = np.arange(len(parents))
+    to[list(head)] = first
+    reach = [k for k in range(len(parents)) if total[k] > 0 and skin[on, k].sum() > 0.2 * total[k]]
+    for j in {j for k in reach for j in way(k)} - head - walks - set(neck):
+        to[j] = min(neck, key=lambda n: np.linalg.norm(joints[n] - joints[j]), default=first)
+    joints, parents, skin, feet, sockets = merge(to, joints, parents, skin, feet, sockets)
+    last = int((to[:first] == np.arange(first)).sum())
+    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    rim = e[on[e[:, 0]] != on[e[:, 1]]]
+    turns = np.average(v[rim].mean(1), 0, np.linalg.norm(v[rim[:, 0]] - v[rim[:, 1]], axis=1))
+    share = step(0.5 + (far(v, f, ~on) - far(v, f, on)) / (2 * GRIP * np.ptp(v, 0).max()))
+    share = on_one_side(v, f, part, share)[:, None]
+    if not leads:
+        joints = joints.copy()
+        joints[last] = turns
+        skin = skin * (1 - share)
+        skin[:, last] += share[:, 0]
+        return joints, parents, skin, feet, sockets, last
+    return np.r_[joints, [turns]], np.r_[parents, last], np.c_[skin * (1 - share), share], feet, sockets, len(joints)
 
 def merge(to, joints, parents, skin, feet, sockets):
     """The skeleton with each joint made one with another, or with itself. to: which one, the first of them on the way from the root."""

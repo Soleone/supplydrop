@@ -353,21 +353,27 @@ def open_mouth(v, f, joints, parents, skin, feet, sockets, skull=None):
     ahead = head[:, :2] @ way[:2]
     return mouth(v, f, head[ahead >= np.quantile(ahead, 0.95)].mean(0), way)
 
-def fit(v, f, hard=None, crawls=False, faces='unknown'):
-    """All that is written to out.npz. hard: which hard part each point of the skin belongs to, and those parts."""
+def fit(v, f, hard=None, crawls=False, faces='unknown', head=None):
+    """All that is written to out.npz. hard: which hard part each point of the skin belongs to, and those parts.
+    head: whether it is on its head."""
     v = turned(v, np.radians(SIDES.get(faces, 0)))
     v = turned(v, facing(v, f, faces in SIDES))
     joints, parents, skin, feet, sockets = skeleton(v, f)
     if hard:
-        from hard import carry, lid, off_legs, on_one_side, skull, stiffen
+        from hard import carry, lid, off_legs, on_one_side, stiffen
         hard = off_legs(v, hard[0], parents, skin, feet), hard[1]
         joints, parents, skin, feet, sockets = stiffen(v, f, joints, parents, skin, feet, sockets, *hard)
-        joints, parents, skin, feet, sockets, top = skull(v, joints, parents, skin, feet, sockets, hard[0])
+    top = None
+    # armor that runs from its head over its back holds them together, so its head has no neck to turn on
+    shares = [head[hard[0] == i].mean() for i in np.unique(hard[0][hard[0] >= 0])] if hard and head is not None else []
+    if head is not None and not any(0.1 < share < 0.9 for share in shares):
+        from hard import skull
+        joints, parents, skin, feet, sockets, top = skull(v, f, joints, parents, skin, feet, sockets, head, hard[0] if hard else np.full(len(v), -1))
     v, joints = level(v, joints, feet)
     # its middle over the origin, its soles on the ground
     place = np.r_[(v[:, :2].min(0) + v[:, :2].max(0)) / 2, v[:, 2].min()]
     v, joints = v - place, joints - place
-    carried = {} if not hard or top is None else dict(skull=top)
+    carried = {} if top is None else dict(skull=top)
     if crawls and hard and (laid := carry(v, joints, parents, skin, feet, sockets, hard[0])):
         joints, parents, skin, feet, sockets, *carried = laid
         carried = dict(zip(('carried', 'load'), carried))
@@ -379,11 +385,12 @@ def fit(v, f, hard=None, crawls=False, faces='unknown'):
 if __name__ == '__main__':
     source, out, faces, *chosen = sys.argv[1:]
     d = np.load(source)
-    v, hard, way = d['v'].astype(float), None, None
+    v, hard, way, head = d['v'].astype(float), None, None, None
     if chosen:
         from hard import on_skin
-        patches, parts, way = chosen
-        parts = json.loads(Path(parts).read_text())
-        part = on_skin(v, np.load(patches), parts)
-        hard = (part, parts) if (part >= 0).any() else None
-    np.savez(out, **fit(v, d['f'], hard, way == 'crawls', faces))
+        patches, found, way = chosen
+        patches, found = np.load(patches), json.loads(Path(found).read_text())
+        part = on_skin(v, patches, found['parts'])
+        hard = (part, found['parts']) if (part >= 0).any() else None
+        head = on_skin(v, patches, [dict(patches=found['skull'])]) == 0 if found['skull'] else None
+    np.savez(out, **fit(v, d['f'], hard, way == 'crawls', faces, head))

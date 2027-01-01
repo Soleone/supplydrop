@@ -172,7 +172,7 @@ async function execute([step, kind, out, ...rest]) {
     }
     if (kind === 'creature') {
       const hard = rest.find(value => String(value).startsWith('--hard='));
-      if (hard) result.delivery.hard = JSON.parse(hard.slice(7)).map(({ name }) => name).join();
+      if (hard) result.delivery.hard = JSON.parse(hard.slice(7)).parts.map(({ name }) => name).join();
       result.clips = { Idle: { frames: 82, metres_per_second: 0 }, Walk: { frames: 24, metres_per_second: 0.8 } };
       if (step === 'finish') {
         result.poses = join(out, 'moves.png');
