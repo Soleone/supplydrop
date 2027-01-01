@@ -337,6 +337,18 @@ try:
 except Exception as reason:
     assert 'hard part' in str(reason), reason
 
+# Handles on the sides of a chest don't hide where its walls end, and a long fang stays with the lid from which it hangs.
+from hard import lid
+handles = [solid((x, 0, .25), (.1, .2, .05)) for x in (-.45, .45)]
+fang = tube((-.2, -.5, .95), (-.2, -.5, .5), .02)
+for extra, of in ((handles, [0, 0]), ([fang], [1])):
+    more = pieces + extra
+    whose = np.repeat([0, -1, -1, -1, -1, 1, *of], [len(p[0]) for p in more])
+    v_ = np.concatenate([p[0] for p in more])
+    found = lid(v_, np.concatenate([p[1] + sum(len(q[0]) for q in more[:i]) for i, p in enumerate(more)]), whose, parts)
+    ahead = v_[:, 1] < found['hinge'][1] - .1
+    assert (found['part'] == whose)[ahead].all(), (of, v_[ahead & (found['part'] != whose)])
+
 # A mouth that cuts through a hard part takes all of it along or nothing, and the flesh beside it follows.
 from hard import on_one_side
 block, sides_ = solid((0, 0, 0), (.5, .1, .1), 24)

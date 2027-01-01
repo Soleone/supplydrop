@@ -159,6 +159,15 @@ def shuts(top, box, near):
     first = inside(0)
     return float(next((angle - 1 for angle in range(1, 91) if inside(angle) > first + 0.04), 0))
 
+def grown_on(v, f, some, other):
+    """Those of some points that hang together with others along the skin without leaving their own kind."""
+    spot = np.unique(np.round(v, 5), axis=0, return_inverse=True)[1].ravel()
+    e = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    own = spot[e[some[e].all(1)]]
+    island = connected_components(coo_matrix((np.ones(len(own)), own.T), (spot.max() + 1,) * 2), False)[1][spot]
+    e = np.concatenate([e, e[:, ::-1]])
+    return some & np.isin(island, island[e[some[e[:, 0]] & other[e[:, 1]], 0]])
+
 def lid(v, f, part, parts):
     """The part that swings open on another one: its share in each point of the skin, a point on its hinge, the axis about which it opens,
     how many degrees it was modelled open, and which part each point is of now. None if there is none."""
@@ -184,9 +193,11 @@ def lid(v, f, part, parts):
     rise = np.cross(axis, out)
     axis, rise = (axis, rise) if rise @ ahead > rise @ (box.mean(0) - hinge) else (-axis, -rise)
     polar = lambda p: (np.hypot((p - hinge) @ out, (p - hinge) @ rise), np.degrees(np.arctan2((p - hinge) @ rise, (p - hinge) @ out)))
+    # the lower one may carry legs or handles that stand out from its sides, the lid hardly does
+    ends = np.quantile((top - hinge) @ axis, (0.005, 0.995))
     def walls(p):
         x = (p - hinge) @ axis
-        return np.minimum(x - x.min(), x.max() - x) < 0.06 * np.ptp(x)
+        return np.minimum(abs(x - ends[0]), abs(x - ends[1])) < 0.06 * np.ptp(ends)
     # at how many degrees the side walls of the lower one end, where no teeth stick out
     r, a = polar(box[walls(box)])
     rows = [a[(r > s * r.max()) & (r <= (s + 0.1) * r.max())] for s in (0.4, 0.5, 0.6, 0.7)]
@@ -194,10 +205,10 @@ def lid(v, f, part, parts):
     flat = np.c_[(v - hinge) @ out, (v - hinge) @ rise]
     opened = shuts(*(sides(flat, v, f, part == k, axis) for k in (i, under)), 0.01 * big)
     over = below + opened
-    # a patch may reach across the gap beside the hinge
+    # a patch may reach across the gap beside the hinge, but a long tooth that hangs below it is still the lid's
     (r, a), middle, both = polar(v), (over + below) / 2, np.isin(part, [i, under])
     part = part.copy()
-    part[both & (part == i) & (a < middle) & (r > 0.03 * big)] = under
+    part[grown_on(v, f, both & (part == i) & (a < middle) & (r > 0.03 * big), part == under)] = under
     # no teeth there, which may well reach across
     edge = (v - hinge) @ out < 0.2 * np.ptp((box - hinge) @ out)
     edge[both] |= walls(v[both])
