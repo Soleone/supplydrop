@@ -154,9 +154,13 @@ class Anatomy:
             # arms and wings hang from the chest, so the neck begins above them; horns grow where the head is nearly over
             line = self.path(self.head)
             on = lambda k, i: np.linalg.norm(self.at[i] - self.at[k])
+            def far(k, i):
+                """How far what ends in i reaches from k. Folded arms end near the chest, and with the head known nothing else here is like them."""
+                skin = self.under[self.chain(i, line)[0]]
+                return on(k, i) if known is None or not skin.any() else np.quantile(np.linalg.norm(self.v[skin] - self.at[k], axis=1), 0.98)
             sides = {}
             for k, after in zip(line, line[1:]):
-                sides |= {self.side(i): k for i in free if i in self.below(k) and i not in self.below(after) and self.side(i) and on(k, i) > 0.2 * big}
+                sides |= {self.side(i): k for i in free if i in self.below(k) and i not in self.below(after) and self.side(i) and far(k, i) > 0.2 * big}
                 # one arm may leave the chest a little before the other
                 if len(sides) == 2 and k in sides.values() and on(sides[-1], sides[1]) < 0.1 * big and on(k, self.head) > 0.14 * big:
                     body |= set(self.path(k))

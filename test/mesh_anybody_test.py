@@ -435,6 +435,14 @@ armed = crab(.035)
 armed.hard = {leg.joints[1] for leg in sorted(armed.legs, key=lambda leg: armed.at[leg.joints[-1], 1])[:2]}
 assert armed.find_arms() and len(armed.legs) == 6
 
+# The arms of a mantis are folded: their bones end near its chest, their skin reaches far from it.
+bones = np.array([(0, .3, .5), (0, 0, .5), (0, -.1, .8), (0, -.2, 1.1), *((s_ * .15, -.25, .78) for s_ in (-1, 1)), *((s_ * .4, y, 0) for s_ in (-1, 1) for y in (-.3, .4))])
+line_ = lambda a, b: np.linspace(a, b, 40)
+skin_of = [line_(bones[0], bones[1]), line_(bones[1], bones[2]), line_(bones[2], bones[3]), line_(bones[3], (0, -.5, 1.1)),
+           *(line_(bones[k], (bones[k][0], -.55, 1.)) for k in (4, 5)), *(line_(bones[k], bones[1]) for k in range(6, 10))]
+mantis = Anatomy(np.concatenate(skin_of), bones, [-1, 0, 1, 2, 2, 2, 1, 0, 1, 0], np.eye(10)[np.repeat(np.arange(10), 40)], [6, 7, 8, 9], [], 3)
+assert sorted(part.joints for part in mantis.parts if part.kind == 'limb') == [[4], [5]], mantis.parts
+
 # Told where its face is, it ends up looking ahead however it stood, also where nothing in its shape says which end that is.
 from skeleton import turned
 chest_, faces_ = v, f
