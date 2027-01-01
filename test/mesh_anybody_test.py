@@ -120,6 +120,9 @@ fish = lambda high: Mover(rigged(*creature(((0, -.5, .5 + high), (0, .5, .5 + hi
 here, up = fish(0), fish(.5)
 for name in here:
     assert abs(up[name][1] - [0, 0, .5] - here[name][1]).max() < 1e-5, name
+# An eel bends further in its waves than a plump fish.
+bends_ = [max(abs(A[:, 1, 0]).max() for A in Mover(rigged(*creature(((0, -.9, .5), (0, .9, .5), r))), 'swims').wave(24, .07)) for r in (.07, .5)]
+assert bends_[0] > 1.4 * bends_[1], bends_
 person = rigged(*creature(((0, 0, .8), (0, 0, 1.3), .15), ((0, 0, 1.4), (0, 0, 1.65), .1), ((-.6, 0, 1.2), (.6, 0, 1.2), .05), *legs([(-.2, 0), (.2, 0)], .8)))
 assert len(person.legs) == 2 and sum(part.kind == 'limb' for part in person.parts) == 2, str(person)
 

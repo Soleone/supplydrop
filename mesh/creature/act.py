@@ -61,7 +61,10 @@ class Mover:
         path = a.path(self.neck[0]) if self.neck else []
         # how far a swimmer bends: a slim one all the way, a plump one less, or its flanks would fold. Fins count little in the middle of the widths
         front = a.v[a.v[:, 1] < a.v[:, 1].min() + a.size[1] / 2]
-        self.supple = min(1, (0.06 * a.size[1] / np.median(abs(front[:, 0]))) ** 0.5) if self.way == 'swims' else 1
+        slim = 0.06 * a.size[1] / np.median(abs(front[:, 0])) if self.way == 'swims' else 1
+        self.supple = min(1, slim ** 0.5)
+        # one as slender as an eel snakes: its waves are higher and shorter
+        self.snakes = np.clip(slim, 1, 1.7)
         # the part of the trunk between the hips and the neck
         self.spine = [k for k in path[1:] if k not in self.neck]
         self.along_back()
@@ -613,7 +616,7 @@ class Mover:
                     A[k, :3, :3], A[k, :3, 3] = R, self.J[k] + [0, 0, up[k]] - R @ self.J[k]
             elif self.way != 'crawls' or long > 3.2 * wide:
                 # the curve of the body, and the way it points at each place
-                k_, size = (2 * np.pi * 1.1 * self.supple, reach * long * (0.25 + 0.75 * s ** 1.3)) if self.way != 'crawls' else (2 * np.pi * 1.5, reach * long * (0.55 + 0.45 * np.minimum(3 * s, 1)))
+                k_, size = (2 * np.pi * 1.1 * self.supple * self.snakes ** 0.5, self.snakes * reach * long * (0.25 + 0.75 * s ** 1.3)) if self.way != 'crawls' else (2 * np.pi * 1.5, reach * long * (0.55 + 0.45 * np.minimum(3 * s, 1)))
                 x = size * np.sin(k_ * s - p)
                 yaw = -np.degrees(np.arctan(size * k_ / long * np.cos(k_ * s - p)))
                 x = x - x.mean()
@@ -807,7 +810,8 @@ class Mover:
                 out[name] = self.wave(frames, reach), True, far * self.a.size[1] * FPS / frames
         if self.way == 'flies':
             out |= self.flight()
-        lunge = 0.3 if self.legs else 0.2
+        # in water it darts at its prey
+        lunge = 0.3 if self.legs else 0.5 if self.way == 'swims' else 0.2
         out['Attack'] = self.keyed(30, move={0: z, 9: (0, 0.6 * lunge, -0.10), 13: (0, -lunge, -0.06), 17: (0, -0.8 * lunge, -0.05), 30: z}, turn={0: z, 9: (-7, 0, 0), 13: (9, 0, 0), 17: (6, 0, 0), 30: z},
             wings={0: rest, 9: wing(50, 10, 0.45), 14: wing(-28 + 24 * self.folds, -14, 0.6), 30: rest}, neck={0: o, 9: (-22, 0), 13: (18, 0), 17: (12, 0), 30: o}, head={0: o, 9: (-14, 0), 13: (6, 0), 15: (8, 8), 18: (6, -8), 30: o}, tail={0: o, 9: (14, 0), 13: (-10, 0), 30: o}, jaw={0: (0,), 8: (12,), 12: (36,), 15: (1,), 30: (0,)}, arms={0: o, 9: (18, -35), 13: (4, 65), 17: (2, 55), 30: o}), False, 0
         out['Threat'] = self.keyed(56, move={0: z, 10: (0, 0.12 * lunge, -0.12), 18: (0, 0, 0.02), 42: (0, 0, 0.01), 56: z}, turn={0: z, 10: (4, 0, 0), 18: (-7, 0, 0), 24: (-6, 5, 2), 31: (-6, -5, -2), 38: (-6, 4, 1), 56: z},
