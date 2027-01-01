@@ -202,14 +202,13 @@ def faces(v, f, on):
     area = np.linalg.norm(n, axis=1)
     return n[area > 0] / area[area > 0, None], area[area > 0]
 
-def hinge_axis(v, f, sides, out):
-    """The level line that a lid turns about: the walls of both parts lie along it or stand across it, and it runs across the way out from the hinge."""
+def hinge_axis(v, f, sides):
+    """The level line that a lid turns about: the walls of both parts lie along it or stand across it, and it runs across the way the creature faces, -y."""
     n, area = (np.concatenate(x) for x in zip(*(faces(v, f, on) for on in sides)))
     yaw, tilt = (x.ravel() for x in np.meshgrid(np.radians(np.arange(0, 180, 2)), np.radians(np.arange(-16, 17, 2))))
     ways = np.c_[np.cos(yaw) * np.cos(tilt), np.sin(yaw) * np.cos(tilt), np.sin(tilt)]
     along = (ways @ n.T) ** 2
-    flat = out[:2] / np.linalg.norm(out[:2])
-    return ways[((along * (1 - along)) @ area / area.sum() + 0.2 * (ways[:, :2] @ flat) ** 2).argmin()]
+    return ways[((along * (1 - along)) @ area / area.sum() + 0.2 * ways[:, 1] ** 2).argmin()]
 
 def sides(flat, v, f, on, axis):
     """Points all over the side walls of a part, as seen along the hinge. Teeth face every way, so they are left out."""
@@ -254,7 +253,7 @@ def lid(v, f, part, parts):
     # where it was modelled closed the whole rim touches, and the hinge is at the back
     seam = seam[seam[:, 1] > seam[:, 1].max() - 0.12 * np.ptp(top[:, 1])]
     hinge = np.median(seam, 0)
-    axis = hinge_axis(v, f, [part == i, part == under], (top.mean(0) + box.mean(0)) / 2 - hinge)
+    axis = hinge_axis(v, f, [part == i, part == under])
     ahead = top.mean(0) - hinge
     ahead -= ahead @ axis * axis
     # as seen along the hinge: how far out and how high up each point is, from the middle of the lower part
