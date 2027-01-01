@@ -12,6 +12,8 @@ from scipy import ndimage
 from scipy.sparse import block_diag, coo_matrix
 from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
+from hard import far
+from weights import step
 
 CELLS = 120
 AROUND = np.array([o for o in np.ndindex(3, 3, 3) if o > (1, 1, 1)]) - 1
@@ -229,7 +231,7 @@ def shares(vol, joints, parents, v):
     n = len(joints)
     kids = [np.flatnonzero(parents == i) for i in range(n)]
     tree = cKDTree(vol.at)
-    far = np.full((n, len(vol.at)), np.inf, np.float32)
+    way = np.full((n, len(vol.at)), np.inf, np.float32)
     for i in range(n):
         ends = [joints[k] for k in kids[i]]
         if not ends:
@@ -237,11 +239,11 @@ def shares(vol, joints, parents, v):
         # the bone to a child belongs to the joint it turns about
         line = np.concatenate([np.linspace(joints[i], e, max(int(np.linalg.norm(e - joints[i])), 2) + 1)[:-1] for e in ends])
         seeds = np.unique(tree.query(line)[1])
-        far[i] = dijkstra(vol.even, False, seeds, min_only=True)
-    near = far.min(0)
+        way[i] = dijkstra(vol.even, False, seeds, min_only=True)
+    near = way.min(0)
     r = np.maximum(near, 1.5)
-    w = np.exp(-((far - near) / (0.45 * r)) ** 2)
-    w[~np.isfinite(far)] = 0
+    w = np.exp(-((way - near) / (0.45 * r)) ** 2)
+    w[~np.isfinite(way)] = 0
     # evened out through the flesh, not across the air
     m = coo_matrix((np.ones(2 * len(vol.a)), (np.r_[vol.a, vol.b], np.r_[vol.b, vol.a])), (len(vol.at),) * 2).tocsr()
     count = np.asarray(m.sum(1)).ravel()[:, None]
@@ -251,6 +253,30 @@ def shares(vol, joints, parents, v):
     d, i = tree.query((v - vol.low) / vol.cell - 0.5, 4)
     k = 1 / np.maximum(d, 0.1)
     skin = (w[i] * (k / k.sum(1, keepdims=True))[..., None]).sum(1)
+    return skin / skin.sum(1, keepdims=True)
+
+def let_go(v, f, parents, skin):
+    """Takes from each branch the skin it only got by coming close, such as fingers beside a thigh: what is far from the rest of it along the skin."""
+    forks = np.bincount(parents[1:], minlength=len(parents)) > 1
+    branch = np.arange(len(parents))
+    for k in range(1, len(parents)):
+        if not forks[parents[k]]:
+            branch[k] = branch[parents[k]]
+    edges = np.concatenate([f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]])
+    spot = np.unique(np.round(v, 5), axis=0, return_inverse=True)[1].ravel()
+    def pieces(e):
+        return connected_components(coo_matrix((np.ones(len(e)), spot[e].T), (spot.max() + 1,) * 2), False)[1][spot]
+    whole, size, was, skin = pieces(edges), np.ptp(v, 0).max(), skin, skin.copy()
+    for b in np.unique(branch):
+        its = skin[:, branch == b].sum(1)
+        on = its > 0.5
+        if on.any():
+            island = pieces(edges[on[edges].all(1)])
+            on &= island == np.bincount(island[on]).argmax()
+            # a loose piece such as a tooth has no way along the skin to the rest
+            there = whole == whole[on.argmax()]
+            skin[np.ix_(there, branch == b)] *= 1 - step((far(v, f, on)[there] / size - 0.1) / 0.1)[:, None]
+    skin = np.where(skin.sum(1, keepdims=True) > 1e-6, skin, was)
     return skin / skin.sum(1, keepdims=True)
 
 def facing(v, f):
@@ -303,7 +329,7 @@ def skeleton(v, f):
     vol = Volume(v, f)
     paths = branches(vol)
     joints, parents, feet, sockets = bones(vol, paths)
-    skin = shares(vol, joints, parents, v)
+    skin = let_go(v, f, parents, shares(vol, joints, parents, v))
     return vol.low + (joints + 0.5) * vol.cell, parents, skin, feet, sockets
 
 def open_mouth(v, f, joints, parents, skin, feet, sockets):

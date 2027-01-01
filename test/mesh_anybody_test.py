@@ -346,6 +346,21 @@ for cut, goes in ((.45, 0), (.1, 1)):
     assert (jaw[plate == 0] == goes).all(), (cut, goes)
     assert abs(jaw[(plate < 0) & (block[:, 0] < -.2)]).max() == 0
 
+# A hand that hangs beside a thigh without touching it gets nothing from the leg, which still moves its own skin.
+from skeleton import let_go
+from weights import step
+bar, sides_ = solid((0, 0, 0), (.5, .03, .03), 40)
+turned = bar[:, 0] * np.pi
+# one bar bent round until its ends nearly meet: an arm on one side, the body in the middle, a leg on the other
+ring = np.c_[(.3 + bar[:, 1]) * np.sin(turned * .9), -(.3 + bar[:, 1]) * np.cos(turned * .9), bar[:, 2]]
+arm, leg = 1 - step((bar[:, 0] + .25) / .1), step((bar[:, 0] - .15) / .1)
+skin = np.c_[1 - arm - leg, arm, leg]
+close = bar[:, 0] < -.42
+skin[close] = 0, .55, .45
+own = let_go(ring, sides_, np.array([-1, 0, 0]), skin)
+assert own[close, 2].max() < 1e-6 and abs(own.sum(1) - 1).max() < 1e-9
+assert abs(own[~close] - skin[~close]).max() < 1e-6
+
 # A snail: its shell rides on a sole that lies on the ground, and its neck strikes ahead of it.
 pieces = [solid((0, .1, .1), (.22, .75, .1), 24), solid((0, .2, .6), (.4, .5, .45), 20), tube((0, -.5, .15), (0, -.95, .75), .11), tube((0, -.95, .75), (0, -1.15, .78), .12)]
 v = np.concatenate([p[0] for p in pieces])
