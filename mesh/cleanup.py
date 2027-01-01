@@ -171,12 +171,12 @@ if not has_image and high.data.color_attributes:
 def match_body(match, colors, places):
     """The new head of a character already has the colors of the picture, and the body fades to them toward the seam."""
     if "seam_depth" not in grid:
-        return match(colors)
+        return match(colors, places)
     depth, cell = grid["seam_depth"], grid["seam_cell"]
     where = np.floor((places - grid["seam_low"]) / cell).astype(int)
     toward = depth[tuple(where.clip(0, np.array(depth.shape) - 1).T)]
     share = np.where(where[:, 2] < 0, 1, np.clip(-toward / 20, 0, 1))[:, None]
-    return colors * (1 - share) + match(colors) * share
+    return colors * (1 - share) + match(colors, places) * share
 
 
 match = None
@@ -187,11 +187,12 @@ if high.data.color_attributes:
     colors = colors.reshape(-1, 4)
     if args.match:
         points = np.array([v.co[:] for v in high.data.vertices])
-        match = tones.matching(points, colors[:, :3], picture(args.match))
-        spots = np.empty(len(points) * 3, np.float32)
-        if own_head:
+        if grid_path.exists():
+            spots = np.empty(len(points) * 3, np.float32)
             high.data.attributes["Place"].data.foreach_get("vector", spots)
-        colors[:, :3] = match_body(match, colors[:, :3], spots.reshape(-1, 3) - 10)
+            points = spots.reshape(-1, 3) - 10
+        match = tones.matching(points, colors[:, :3], picture(args.match))
+        colors[:, :3] = match_body(match, colors[:, :3], points)
         attribute.data.foreach_set("color_srgb", colors.ravel())
     stats["palette"] = glow.palette(np.clip(colors[:, :3], 0, 1))
 done()

@@ -26,10 +26,24 @@ class TonesTest(unittest.TestCase):
         y, x = 1 - np.mgrid[:400, :400] / 199.5
         x = -x
         picture = np.dstack([np.where((y > .3)[..., None], WHITE, GREEN), x * x + y * y <= 1])
-        fixed = matching(points, mesh, picture)(mesh)
+        fixed = matching(points, mesh, picture)(mesh, points)
         behind = points[:, 1] > .5
         for part, color in ((cap & behind, WHITE), (~cap & behind, GREEN)):
             self.assertLess(np.abs(fixed[part].mean(0) - color).max(), .06)
+
+    def test_fur_as_bright_as_a_skull_gets_as_dark_as_it_was_drawn(self):
+        points = np.random.default_rng(0).uniform(-1, 1, (200_000, 3)) * [1, .3, .6]
+        points = points[(points[:, 0] < .6) | (points[:, 2] > 0)]  # a head held high
+        skull, fur = points[:, 0] > .6, points[:, 0] < -.4
+        bone, coal, hide = [.85, .85, .83], [.35, .36, .38], [.45, .3, .2]
+        mesh = np.where((skull | fur)[:, None], bone, hide)
+        z, x = 1 - np.mgrid[:240, :400][..., None] / 199.5
+        x = -x
+        picture = np.dstack([np.where(x > .6, bone, np.where(x < -.4, coal, hide)), (x < .6) | (z > .4)])
+        fixed = matching(points, mesh, picture)(mesh, points)
+        behind = points[:, 1] > .2
+        self.assertLess(fixed[fur & behind & (points[:, 0] < -.5)].mean(), .5)
+        self.assertGreater(fixed[skull & behind & (points[:, 0] > .7)].mean(), .7)
 
     def test_a_mesh_that_faces_away_lines_up_with_its_picture(self):
         points = np.random.default_rng(0).uniform(-1, 1, (200_000, 3)) * [.3, 1, .4]
@@ -43,7 +57,7 @@ class TonesTest(unittest.TestCase):
         front = depth < near[cells] + .02
         shown, has = average(cells[front], np.where(head[:, None], WHITE, GREEN)[front])
         picture = np.dstack([shown.reshape(CELLS, CELLS, 3), has.reshape(CELLS, CELLS)])
-        fixed = matching(points, mesh, picture)(mesh)
+        fixed = matching(points, mesh, picture)(mesh, points)
         for part, color in ((head, WHITE), (~head, GREEN)):
             self.assertLess(np.abs(fixed[part].mean(0) - color).max(), .08)
 
@@ -54,7 +68,7 @@ class TonesTest(unittest.TestCase):
         mesh = np.where(stripe[:, None], yellow, green)
         z, x = 1 - np.mgrid[:240, :400] / 199.5
         picture = np.dstack([np.where(((-x + .035 * np.sign(np.sin(16 * -x))) % .2 < .06)[..., None], yellow, green), np.ones_like(x)])
-        fixed = matching(points, mesh, picture)(mesh)
+        fixed = matching(points, mesh, picture)(mesh, points)
         red, green, _ = fixed[stripe].mean(0)
         self.assertGreater(red, green + .1)  # else they are lime
 
@@ -63,7 +77,7 @@ class TonesTest(unittest.TestCase):
         mesh = np.where(points[:, :1] > 0, [.5, .3, .3], [.3, .3, .5])
         picture = np.zeros((400, 400, 4))
         picture[:, 180:220] = [.8, .8, .8, 1]
-        fixed = matching(points, mesh, picture)(mesh)
+        fixed = matching(points, mesh, picture)(mesh, points)
         self.assertGreater(fixed.mean(), mesh.mean() + .1)
         self.assertGreater(fixed[points[:, 0] > 0][0, 0], fixed[points[:, 0] > 0][0, 2])
 
@@ -74,7 +88,7 @@ class TonesTest(unittest.TestCase):
         picture = np.zeros((400, 400, 4))
         picture[:, 180:220] = [*grey, 1]
         picture[:80, 180:220] = [*orange, 1]
-        fixed = oklab(matching(points, mesh, picture)(mesh))
+        fixed = oklab(matching(points, mesh, picture)(mesh, points))
         self.assertGreater(np.quantile(np.hypot(*fixed[:, 1:].T), .9), .9 * np.hypot(*oklab(np.array(orange))[1:]))
 
     def test_glowing_eyes_are_a_color_to_choose_but_bright_bone_is_not(self):
