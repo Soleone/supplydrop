@@ -243,6 +243,20 @@ export function draftStore(root) {
     }
   }
 
+  // Which parts of a creature can't bend stays with the mesh they were found on.
+  async function hardOf(draft, dir, mesh, findHard) {
+    if (mesh.hard?.of === mesh.id) return { hard: mesh.hard.parts };
+    try {
+      const parts = await findHard(draft, join(dir, 'mesh', mesh.id), join(dir, picked(draft, 'image').picture));
+      const latest = get(draft.id);
+      latest.takes.mesh.find(({ id }) => id === mesh.id).hard = { of: mesh.id, parts };
+      save(latest);
+      return { hard: parts };
+    } catch (error) {
+      return { warning: `Nothing checked which of its parts are hard, so all of it bends: ${error.message}` };
+    }
+  }
+
   // What a check said about a take, or with fix the user. A rejected one stays, so it can be fixed or used anyway.
   function review(id, take, { ok, reason, colors, fix }) {
     if (typeof ok !== 'boolean' || [reason, colors ?? ''].some(text => typeof text !== 'string' || text.length > 2000)) throw new Error('A review needs a verdict and a reason of up to 2000 characters');
@@ -394,7 +408,7 @@ export function draftStore(root) {
       }
       return built;
     },
-    async finish(draft, dir, { run, estimateSize, refinish }) {
+    async finish(draft, dir, { run, estimateSize, findHard, refinish }) {
       const mesh = picked(draft, 'mesh');
       const { triangles, glow, underside, assembly, match = false, glassy = false, opens, build, heads = 1, parts = [], weight = 'auto' } = draft.settings;
       const mode = draft.kind === 'character' ? (assembly || 'freeform') : undefined;
@@ -414,6 +428,7 @@ export function draftStore(root) {
         && take.build === build && (take.heads ?? 1) === heads && (take.weight ?? 'auto') === weight && sameGlow(glow, take.glow) && (take.underside || '') === (underside || '') && (take.match ?? false) === match && (take.glassy ?? false) === glassy && sameLid(opens, take.opens) && (take.pivot ?? 'stands') === pivot
         && (draft.kind !== 'character' || (take.assembly || 'freeform') === mode));
       if (done) return [done];
+      const { hard, warning } = anyShape(build) ? await hardOf(draft, dir, mesh, findHard) : {};
       const id = randomUUID();
       const started = Date.now();
       const [built] = await run(['finish', draft.kind, join(dir, 'finish', id), join(dir, 'mesh', mesh.id),
@@ -421,13 +436,13 @@ export function draftStore(root) {
         ...(size ? ['--size', size] : []), '--pivot', pivot, '--triangles', triangles, ...(underside ? [`--underside=${underside}`] : []), ...(match ? ['--match'] : []), ...(glassy ? ['--glassy'] : []),
         ...(opens ? ['--opens', ...Object.entries(opens).map(([name, value]) => `--${name}=${value}`)] : []),
         ...(mode && mode !== 'freeform' ? ['--assembly', mode] : []),
-        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(weight !== 'auto' ? ['--weight', weight] : []),
+        ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(weight !== 'auto' ? ['--weight', weight] : []), ...(hard?.length ? [`--hard=${JSON.stringify(hard)}`] : []),
         ...(glow ? ['--glow', glow.strength, ...(glow.colors ? ['--glow-colors', ...glow.colors] : [])] : [])]);
       const inside = file => relative(dir, file).replaceAll('\\', '/');
       const files = Object.fromEntries(['glb', 'fbx', 'hands', 'preview', 'poses', 'stats', 'rig', 'master'].flatMap(key => built[key] ? [[key, inside(built[key])]] : []));
       const textures = built.textures ? Object.fromEntries(Object.entries(built.textures).map(([k, v]) => [k, inside(v)])) : undefined;
       return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(opens && { opens, clips: ['Open'], lid: built.delivery.opens }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), ...(weight !== 'auto' && { weight }), ...(built.delivery.weight && { weighs: built.delivery.weight }), ...(built.clips && { clips: Object.keys(built.clips) }), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview, ...(files.poses && { poses: files.poses }),
-        files, ...(textures && { textures }), warnings: built.delivery.warnings, built: { ...built, ...files, image: undefined } }];
+        files, ...(textures && { textures }), warnings: [...built.delivery.warnings, ...(warning ? [warning] : [])], built: { ...built, ...files, image: undefined } }];
     },
   };
 

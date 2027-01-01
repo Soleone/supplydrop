@@ -9,11 +9,19 @@ sys.path.insert(0, str(Path(__file__).parent))
 from act import PACE, Mover, turn
 from anatomy import Anatomy
 from body import Reject, load, save, without_scraps
+from controls import spin, unit
 from gate import torn
 from reptile import deliver
+from weights import step
 import snake
 # Meters. The later steps assume about this size; bake.py gives the creature its own back.
 LENGTH = 1.5
+# how many degrees a shut lid is open
+AJAR = 8
+# how far points of a hard part may stray from moving as one piece, as a part of the creature's size
+BENDS = 0.01
+# the joints along the sole of one that glides
+SOLE = 8
 
 def read(source, folder):
     body, v, f = without_scraps(load(source)[0])
@@ -49,7 +57,45 @@ def give_jaw(a, mouth):
     a.kids.append([])
     return len(a.par) - 1
 
-def names(a, jaw):
+def give_lid(a, d):
+    """Shuts a lid that was modelled open and gives it a joint on its hinge. Returns the joint."""
+    # shortcut: teeth may stand in its way, so it stays a little open
+    hinge, back = d['hinge'], spin(d['axis'], np.radians(-max(d['open'] - AJAR, 0)))
+    root = a.w[d['part'] >= 0].sum(0).argmax()
+    share = d['lid'] * a.w[:, root]
+    a.v = a.v + share[:, None] * ((a.v - hinge) @ back.T + hinge - a.v)
+    a.w[:, root] -= share
+    a.w = np.c_[a.w, share]
+    a.at = np.r_[a.at, [hinge]]
+    a.par.append(int(root))
+    a.kids[root].append(len(a.par) - 1)
+    a.kids.append([])
+    return len(a.par) - 1
+
+def give_load(a, d):
+    """Sets what the creature carries on a joint of its own, and its sole on a row of them from front to back. Returns both."""
+    root, shell = int(d['carried']), d['part'] == d['load']
+    low = a.v[shell & (a.v[:, 2] < np.quantile(a.v[shell, 2], 0.1))].mean(0)
+    def joint(at, share):
+        a.w = np.c_[a.w, share]
+        a.at = np.r_[a.at, [at]]
+        a.par.append(root)
+        a.kids[root].append(len(a.par) - 1)
+        a.kids.append([])
+        return len(a.par) - 1
+    # the skin at its rim goes with it
+    skin = a.w[:, root].copy()
+    rim = np.where(shell, 1, step((a.v[:, 2] - low[2] + 0.04 * a.size.max()) / (0.08 * a.size.max()))) * skin
+    top = joint(low, rim)
+    flesh = skin - rim
+    a.w[:, root] = 0
+    y = a.v[flesh > 0.5, 1]
+    places = np.linspace(y.min(), y.max(), SOLE)
+    at = np.interp(a.v[:, 1], places, range(SOLE))
+    sole = [joint([low[0], place, 0.02 * a.size.max()], flesh * step(1 - abs(at - i))) for i, place in enumerate(places)]
+    return top, sole
+
+def names(a, jaw, top, sole):
     out = [f'Body_{i}' for i in range(len(a.par))]
     count = {}
     for part in a.legs + a.parts:
@@ -58,31 +104,57 @@ def names(a, jaw):
         for i, k in enumerate(part.joints):
             out[k] = f'{kind}_{count[kind]}_{i + 1}'
     out[a.root] = 'Root'
+    if top is not None:
+        out[top] = 'Shell'
+    for i, k in enumerate(sole):
+        out[k] = f'Sole_{i + 1}'
     if jaw is not None:
         out[jaw] = 'Jaw'
     return out
 
+def bent(rest, P):
+    """How far these points stray, at most, from moving as one stiff piece in any frame."""
+    a, b = rest - rest.mean(0), P - P.mean(1, keepdims=True)
+    u, _, w = np.linalg.svd(a.T @ b)
+    u[..., 2] *= np.sign(np.linalg.det(u @ w))[:, None]
+    return np.linalg.norm(a @ (u @ w) - b, axis=-1).max()
+
 def build(d, f, way, weight='normal'):
     """Its rig, its clips as reptile.deliver takes them, and which of them loop. d: what skeleton.py found."""
-    a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'], d['feet'].tolist(), d['sockets'].tolist())
+    glides = 'carried' in d
+    # what lies on its sole has no legs, and its neck begins where it leaves the ground
+    a = Anatomy(d['v'], d['joints'], d['parents'].tolist(), d['skin'].copy(), [] if glides else d['feet'].tolist(), d['sockets'].tolist())
     print('found', a)
     if way == 'walks' and len(a.legs) < 2:
         raise Reject('No legs stand apart on this mesh')
-    jaw = give_jaw(a, d) if 'jaw' in d else None
+    jaw = give_lid(a, d) if 'lid' in d else give_jaw(a, d) if 'jaw' in d else None
     print('jaw', jaw is not None)
-    if way == 'crawls' and not a.many_legs() and (line := snake.middle(a)) is not None:
+    if glides and a.head is not None:
+        a.parts = [p._replace(joints=a.path(a.skull)[1:] or p.joints) if p.kind == 'head' else p for p in a.parts]
+    top, sole = give_load(a, d) if glides else (None, [])
+    if way == 'crawls' and top is None and not a.many_legs() and (line := snake.middle(a)) is not None:
         return snake.build(a, f, *line, jaw, PACE[weight])
-    mover = Mover(a, way, jaw, d['yaw'] if 'jaw' in d else 0, weight)
+    mover = Mover(a, way, jaw, d['yaw'] if 'jaw' in d else 0, weight, top, sole, 'lid' in d)
+    if 'lid' in d:
+        # it opens about its own hinge, upwards
+        across = unit(np.cross(d['axis'], [0, 0, 1.0]))
+        mover.side = np.c_[d['axis'], across, np.cross(d['axis'], across)]
     if way == 'flies' and {np.sign(a.at[k, 0]) for k in mover.wings} != {-1, 1}:
         raise Reject('No wings stand out on both sides of this mesh')
     clips = mover.deliver()
+    for i in np.unique(d['part'][d['part'] >= 0]) if 'part' in d else ():
+        on = d['part'] == i
+        for name, clip in clips.items():
+            if bent(a.v[on], np.array(clip[1])[:, on]) > BENDS * a.size.max():
+                raise Reject(f'A hard part of this mesh bends in {name}')
     # joints that only follow another are no use in a game
     keep = [k for k in range(len(a.par)) if k not in mover.still]
     par = [next((keep.index(j) for j in a.path(k)[-2::-1] if j in keep), -1) for k in keep]
     bind = np.tile(np.eye(4), (len(keep), 1, 1))
     bind[:, :3, 3] = a.at[keep]
-    label = names(a, jaw)
-    rig = SimpleNamespace(names=[label[k] for k in keep], par=np.array(par), bind=bind, v=a.v, f=f, w=a.w[:, keep], legs=False)
+    label = names(a, jaw, top, sole)
+    rig = SimpleNamespace(names=[label[k] for k in keep], par=np.array(par), bind=bind, v=a.v, f=f, w=a.w[:, keep], legs=False,
+        gives=(d['lid'] > 0) & (d['lid'] < 1) if 'lid' in d else None)
     return rig, {name: (A[:, keep], P, speed, 1000 * miss) for name, (A, P, speed, miss, _) in clips.items()}, [name for name, clip in clips.items() if clip[4]]
 
 def move(folder, way, weight):

@@ -524,12 +524,15 @@ def deliver(folder, rig, clips, loops):
     """Writes the rig, a file per clip and what is worth knowing about them. clips: joints and skin per frame, speed, and how far something slips."""
     d = dict(names=np.array(rig.names), parents=np.array(rig.par), bind=rig.bind, skin_v=rig.v, skin_f=rig.f, skin_w=rig.w, fused=np.zeros((0, 3), int))
     np.savez(folder / 'rigged.npz', **d)
+    # flesh between two hard parts is there to stretch
+    gives = getattr(rig, 'gives', None)
+    skin = d if gives is None else d | dict(skin_f=rig.f[~gives[rig.f].any(1)])
     report = {}
     for name, (A, P, speed, off) in clips.items():
         P = np.array(P)
         np.savez(folder / f'{name}.npz', M=np.array(A) @ rig.bind, P=P)
         report[name] = dict(frames=len(P), loops=name in loops, metres_per_second=round(float(speed), 3),
-            slip_mm=round(float(off) * (1000 if rig.legs else 1), 2), stretched=round(strain(d, P), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))
+            slip_mm=round(float(off) * (1000 if rig.legs else 1), 2), stretched=round(strain(skin, P), 4), lowest_mm=round(float(P[..., 2].min()) * 1000, 1))
         print(name, report[name])
     if rig.legs and min(clip['lowest_mm'] for clip in report.values()) < -50:
         # a leg that no joints were found for is dragged along by another

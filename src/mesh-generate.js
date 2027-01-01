@@ -14,7 +14,7 @@ import { nativePath } from './windows.js';
 import { creatureParts, drawWithGemini, drawWithOpenAI, imageSizes, pictureBrief } from './openai-images.js';
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
-import { judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
+import { hardParts, judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
 import { buildWithLlm, llmOf } from './llm-builder.js';
 import { anyShape, creatureBuilds, draftStore, paintersOf, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, stepsFor, wanted } from './drafts.js';
 import { finishedNote } from './finished-note.js';
@@ -318,6 +318,15 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     catch (error) { throw new Error(`Couldn't estimate the size: ${error.message}. Enter it instead.`, { cause: error }); }
   }
 
+  // Asked three times, since one answer now and then takes a foot for a part of the chest above it.
+  async function findHard(job, asset, stem, picture) {
+    const [{ patches }] = await make(job, ['patches', stem]);
+    const sheets = [1, 2, 3, 4].map(i => readFileSync(`${stem}.patches-${i}.png`));
+    begin(job, 'Looking for what can\'t bend');
+    try { return await timed(job, checkStep, () => hardParts(look(signalOf(job), 'taste'), wanted(asset), readFileSync(picture), sheets, patches)); }
+    catch (error) { signalOf(job).throwIfAborted(); throw error; }
+  }
+
   // The model a make.py command loads, so the queue can run jobs that share one together.
   function modelOf([step, ...options]) {
     if (step === 'mesh') return options.includes('--model') ? options[options.indexOf('--model') + 1] : 'trellis2';
@@ -395,7 +404,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       }, signalOf(job));
     };
     if (job.step !== 'save') {
-      const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head, paint: job.paint, refinish: job.refinish, estimateSize: (draft, picture) => estimateSize(job, draft, picture), onStep: step => { job.step = step; } };
+      const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head, paint: job.paint, refinish: job.refinish, estimateSize: (draft, picture) => estimateSize(job, draft, picture), findHard: (...asked) => findHard(job, ...asked), onStep: step => { job.step = step; } };
       const current = drafts.get(job.draft);
       if (job.check && current.kind !== 'image' && (job.clipsOnly || current.settings.llm)) await writeChecked(job, tools);
       else if (job.check && current.kind !== 'image' && job.auto) await buildChecked(job, tools);

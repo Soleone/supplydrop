@@ -10,7 +10,7 @@ def retain(path, high, source, cutout, kind, settings, height, reconstruction):
     tris = settings['tris']
     files = {'high.ply': high, 'low.ply': high.with_name(f'{high.stem}_{tris}.ply'),
              'reference.png': source, 'cutout.png': cutout}
-    for extra in ('material.npy', 'grid.npz'):
+    for extra in ('material.npy', 'grid.npz', *(['patches.npz'] if settings.get('hard') else [])):
         if high.with_suffix(f'.{extra}').exists():
             files[f'high.{extra}'] = high.with_suffix(f'.{extra}')
     recipe = dict(version=1, kind=kind, height=height, axes='Z up, base centered',
@@ -19,6 +19,7 @@ def retain(path, high, source, cutout, kind, settings, height, reconstruction):
                   match=settings.get('match', False), glassy=settings.get('glassy', False), opens=settings.get('opens'), pivot=settings.get('pivot', 'stands'),
                   **({'assembly': settings['assembly']} if settings.get('assembly') and settings['assembly'] != 'freeform' else {}),
                   **({'build': settings['build'], 'heads': settings['heads'], 'size': settings['size'], 'weight': settings['weight'],
+                      **({'hard': settings['hard']} if settings.get('hard') else {}),
                       **({'parts': settings['parts']} if settings.get('parts') else {})} if settings.get('build') else {}),
                   reconstruction={k: v for k, v in reconstruction.items() if k != 'image'}, sha256={})
     path = Path(path)
@@ -81,7 +82,7 @@ def restore(path, out):
         mesh.mkdir(parents=True, exist_ok=True)
         files = {'high.ply': mesh / 'winner.ply', 'low.ply': mesh / f"winner_{recipe['triangles']}.ply",
                  'reference.png': out / 'reference.png', 'cutout.png': out / 'winner.png'}
-        for extra in ('material.npy', 'grid.npz'):
+        for extra in ('material.npy', 'grid.npz', 'patches.npz'):
             if f'high.{extra}' in recipe['sha256']:
                 files[f'high.{extra}'] = mesh / f'winner.{extra}'
         for name, file in files.items():

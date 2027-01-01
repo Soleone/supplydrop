@@ -232,6 +232,7 @@ test('generate.creature, generate.weight: a creature is drawn over its own pose,
   await meshes.wait();
   const { takes } = meshes.drafts().drafts.find(draft => draft.id === beast);
   assert.deepEqual([takes.mesh.length, takes.finish.map(({ weight }) => weight)], [1, [undefined, 'heavy']]);
+  assert.match(takes.finish[1].warnings.at(-1), /all of it bends/);
   await assert.rejects(meshes.draft({ action: 'set', id: beast, weight: 'huge' }), /how heavy/);
   await assert.rejects(meshes.draft({ action: 'new', ...creature, build: 'horse', weight: 'heavy' }), /how heavy/);
 

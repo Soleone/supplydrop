@@ -2,9 +2,11 @@
 The mesh is filled with small cells. The thickest place is the middle of the body. The way from there to the farthest cell, through the
 middle of the flesh, is the first branch; what lies around it is done, and the farthest cell that is left starts the next branch, until
 nothing sticks out any more (TEASAR, Sato 2000). So every leg, horn or tail that a mesh has gets its bones, however many there are.
-usage: python skeleton.py in.npz out.npz    in: v, f. out: v, turned to face -Y with its soles at Z=0, joints, parents, skin, feet, sockets,
+usage: python skeleton.py in.npz out.npz [patches.npz hard.json way]    in: v, f. patches.npz: from patches.py, hard.json: its hard parts, way: how it moves, as in act.py. out: v, turned to face -Y with its soles at Z=0, joints, parents, skin, feet, sockets,
 and of an open mouth: hinge, jaw (its share in each point of the skin), open and yaw in degrees, long"""
+import json
 import sys
+from pathlib import Path
 import numpy as np
 from scipy import ndimage
 from scipy.sparse import block_diag, coo_matrix
@@ -318,18 +320,33 @@ def open_mouth(v, f, joints, parents, skin, feet, sockets):
     ahead = head[:, :2] @ way[:2]
     return mouth(v, f, head[ahead >= np.quantile(ahead, 0.95)].mean(0), way)
 
-def fit(v, f):
-    """All that is written to out.npz."""
+def fit(v, f, hard=None, crawls=False):
+    """All that is written to out.npz. hard: which hard part each point of the skin belongs to, and those parts."""
     a = facing(v, f)
     v = v @ np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]])
     joints, parents, skin, feet, sockets = skeleton(v, f)
+    if hard:
+        from hard import carry, lid, stiffen
+        joints, parents, skin, feet, sockets = stiffen(v, f, joints, parents, skin, feet, sockets, *hard)
     v, joints = level(v, joints, feet)
     # its middle over the origin, its soles on the ground
     place = np.r_[(v[:, :2].min(0) + v[:, :2].max(0)) / 2, v[:, 2].min()]
     v, joints = v - place, joints - place
-    return dict(v=v, joints=joints, parents=parents, skin=skin, feet=np.array(feet, int), sockets=np.array(sockets, int).reshape(-1, 2), **(open_mouth(v, f, joints, parents, skin, feet, sockets) or {}))
+    carried = {}
+    if crawls and hard and (laid := carry(v, joints, parents, skin, feet, sockets, hard[0])):
+        joints, parents, skin, feet, sockets, *carried = laid
+        carried = dict(zip(('carried', 'load'), carried))
+    opens = hard and lid(v, f, *hard) or open_mouth(v, f, joints, parents, skin, feet, sockets) or {}
+    return dict(v=v, joints=joints, parents=parents, skin=skin, feet=np.array(feet, int), sockets=np.array(sockets, int).reshape(-1, 2), **((dict(part=hard[0]) if hard else {}) | opens | carried))
 
 if __name__ == '__main__':
-    source, out = sys.argv[1:]
+    source, out, *chosen = sys.argv[1:]
     d = np.load(source)
-    np.savez(out, **fit(d['v'].astype(float), d['f']))
+    v, hard, way = d['v'].astype(float), None, None
+    if chosen:
+        from hard import on_skin
+        patches, parts, way = chosen
+        parts = json.loads(Path(parts).read_text())
+        part = on_skin(v, np.load(patches), parts)
+        hard = (part, parts) if (part >= 0).any() else None
+    np.savez(out, **fit(v, d['f'], hard, way == 'crawls'))

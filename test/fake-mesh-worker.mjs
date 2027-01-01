@@ -116,6 +116,10 @@ async function execute([step, kind, out, ...rest]) {
     // A radius of 6 stands for what sticks out: half as long again when it is changed, and as it was once removed.
     return console.log(JSON.stringify({ grew: radius === 6 ? 0.6667 : 1 }));
   }
+  if (step === 'patches') {
+    for (const i of [1, 2, 3, 4]) writeFileSync(`${kind}.patches-${i}.png`, await png('#806040'));
+    return console.log(JSON.stringify({ patches: 9 }));
+  }
   mkdirSync(out, { recursive: true });
   if (step === 'images') {
     const [description] = rest;
@@ -167,6 +171,8 @@ async function execute([step, kind, out, ...rest]) {
       writeFileSync(result.fbx, `export ${rest[1]} ${rest[2]}`);
     }
     if (kind === 'creature') {
+      const hard = rest.find(value => String(value).startsWith('--hard='));
+      if (hard) result.delivery.hard = JSON.parse(hard.slice(7)).map(({ name }) => name).join();
       result.clips = { Idle: { frames: 82, metres_per_second: 0 }, Walk: { frames: 24, metres_per_second: 0.8 } };
       result.delivery.build = option('--build');
       result.delivery.heads = Number(option('--heads') ?? 1);

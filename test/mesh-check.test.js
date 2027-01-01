@@ -125,3 +125,19 @@ test('generate.check: a character that breaks in its test poses is built again',
   assert.deepEqual(draft.takes.finish.map(take => [take.review.ok, take.review.reason]), [[false, "Its left hand doesn't make a fist: the fingers stay open"], [true, 'fine']]);
   assert.ok(draft.takes.finish.every(take => take.poses && !take.warnings.some(text => /Nothing checked/.test(text))));
 });
+
+test('generate.hard: the parts of a creature that cannot bend are found once for each mesh', async t => {
+  const { directory, meshes } = fixture(t);
+  const shell = { body: 'a snail', parts: [{ name: 'shell', patches: [2, 3], hingedOn: '' }] };
+  seeingCodex(t, directory, [shell, shell, shell]);
+  const { id } = await meshes.draft({ action: 'new', kind: 'creature', prompt: 'a snail', size: 1, build: 'crawler', imageModel: 'flux2', check: false });
+  await meshes.wait();
+  for (const step of ['cutout', 'finish', 'finish']) {
+    if (step === 'finish') await meshes.draft({ action: 'set', id, weight: meshes.drafts().drafts[0].takes.finish.length ? 'heavy' : 'light' });
+    await meshes.draft({ action: 'run', id, step });
+    await meshes.wait();
+  }
+  const { takes } = meshes.drafts().drafts[0];
+  assert.deepEqual(takes.mesh[0].hard, { of: takes.mesh[0].id, parts: [{ name: 'shell', patches: [2, 3] }] });
+  assert.deepEqual(takes.finish.map(({ built, warnings }) => [built.delivery.hard, warnings.some(text => /bends/.test(text))]), [['shell', false], ['shell', false]]);
+});

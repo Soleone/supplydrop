@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import sharp from 'sharp';
-import { judgeMesh, judgePictures } from '../src/checks.js';
+import { agreed, hardParts, judgeMesh, judgePictures } from '../src/checks.js';
 
 test('generate.hands: of the pictures that passed, one with a wrong hand is refused and the next one picked, unless all have one', async () => {
   const picture = await sharp({ create: { width: 1024, height: 1024, channels: 3, background: 'grey' } }).png().toBuffer();
@@ -73,4 +73,16 @@ test('generate.check: a character that looks right standing is refused for what 
   assert.equal((await judge(posed({ left: { closed: false }, grips: false }), ['left']))[0], true, 'claws need no fist');
   assert.deepEqual(await judge(posed({ pupils: 2 })), [false, 'Its face has 2 pupils, drawn with 1']);
   assert.deepEqual(await judge(posed({ headTorn: true })), [false, 'Its head is broken: a hole in the brow']);
+});
+
+test('generate.hard: a patch is hard when most answers say so, whatever they call its part', async () => {
+  const chest = { name: 'chest', patches: [1, 2, 3], hingedOn: '' };
+  const lid = { name: 'lid', patches: [4, 5], hingedOn: 'chest' };
+  const parts = agreed([[{ ...chest, patches: [1, 2, 3, 9] }, lid], [{ ...lid, name: 'top', hingedOn: 'box', patches: [4, 5, 6] }, { ...chest, name: 'box' }], [chest, { ...lid, patches: [4, 5, 6] }]], 9);
+  assert.deepEqual(parts, [{ name: 'chest', patches: [1, 2, 3] }, { name: 'lid', patches: [4, 5, 6], hingedOn: 'chest' }]);
+  assert.deepEqual(agreed([[], [chest], []], 9), []);
+  const answers = [new Error('busy'), { body: '', parts: [chest] }, new Error('busy')];
+  const decide = async () => { const answer = answers.shift(); if (answer instanceof Error) throw answer; return answer; };
+  assert.deepEqual(await hardParts(decide, 'a chest', Buffer.alloc(0), [], 9), [{ name: 'chest', patches: [1, 2, 3] }]);
+  await assert.rejects(hardParts(async () => { throw new Error('busy'); }, 'a chest', Buffer.alloc(0), [], 9), /busy/);
 });

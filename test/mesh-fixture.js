@@ -139,7 +139,9 @@ const fs = require('node:fs');
 if (process.argv[2] === 'login') { console.log('Logged in using ChatGPT'); process.exit(0); }
 const file = ${JSON.stringify(join(directory, 'answers.json'))};
 const [answer, ...rest] = JSON.parse(fs.readFileSync(file));
-fs.writeFileSync(file, JSON.stringify(rest));
+// several may ask at once, and none may read half a file
+fs.writeFileSync(file + process.pid, JSON.stringify(rest));
+fs.renameSync(file + process.pid, file);
 if (!answer) { console.error('No answer left'); process.exit(1); }
 fs.writeFileSync('answer.json', JSON.stringify(answer));`, { mode: 0o755 });
   const before = process.env.SUPPLYDROP_CODEX;

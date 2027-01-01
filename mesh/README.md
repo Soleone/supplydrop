@@ -285,6 +285,12 @@ legs take turns, and what hangs loose swings. `--weight` sets how heavy it moves
 above, below and behind it that narrows to the back. What its floor is part of becomes the jaw, and is turned shut. When one comes out wrong, fix the rule that
 misread its shape, and rerun the others: a rule about one animal doesn't belong there.
 
+A chest, a shell or a breastplate must not bend like flesh, which geometry alone can't tell. So for these builds `make.py patches`
+numbers the skin in pictures (`patches.py`), `hardParts` in `src/checks.js` asks a top model three times which patches are hard and what hinges on what, and `finish --hard`
+gets what most answers say. `hard.py` puts each of those parts on one joint, where it can't bend, finds the hinge of a lid, and the flesh around
+takes up the movement. Opening its mouth then lifts the lid instead of dropping a jaw. On stubs of legs such a box hops, and what carries its shell on a sole
+glides on waves and strikes with its neck. `anybody.py` measures every hard part in every frame and refuses a creature in which one bends. Without an answer everything bends, and the result says so.
+
 With wings, `waist.py` takes those off first, `upright.py` adds the clips in the air, and `soar.py` puts new wings on the ribs, in the
 colors of the old ones. Lying face down, a human back is like that of an animal, so `soar.py` uses the wings of `graft.py` and
 only turns them (`lay` in `wing.py`). Their pose pictures are `pose-<build>-<wings>.png`, with the hands and the head where they are without wings.

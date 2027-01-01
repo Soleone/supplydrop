@@ -269,3 +269,82 @@ prober = Mover(probing, 'crawls')
 assert len(prober.legs) == 20 and len(prober.limbs) == 2
 P = prober.deliver()['Crawl'][1]
 assert P[:, probing.v[:, 1] < -1.4, 2].min() > .015, P[:, probing.v[:, 1] < -1.4, 2].min()
+
+
+def patched(v, f, owner, parts, crawls=False):
+    """Its rig, with these parts of it hard. owner: which tube each point is of."""
+    from hard import on_skin
+    from skeleton import fit
+    part = on_skin(v, dict(v=v, f=f, patch=owner + 1), parts)
+    return fit(v, f, (part, parts), crawls), part
+
+
+def solid(at, size, n=14):
+    """A closed block with enough points to bend."""
+    g = np.linspace(-1, 1, n)
+    v, f = [], []
+    for axis in range(3):
+        for way in (-1, 1):
+            i = len(v)
+            for a in g:
+                for b in g:
+                    p = np.zeros(3)
+                    p[axis], p[(axis + 1) % 3], p[(axis + 2) % 3] = way, a, b
+                    v.append(np.array(at) + p * size)
+            for a in range(n - 1):
+                for b in range(n - 1):
+                    q = [i + a * n + b, i + (a + 1) * n + b, i + (a + 1) * n + b + 1, i + a * n + b + 1]
+                    q = q if way > 0 else q[::-1]
+                    f += [(q[0], q[1], q[2]), (q[0], q[2], q[3])]
+    return np.array(v), np.array(f)
+
+
+# A chest on four stubs whose lid stands open: neither bends in any clip, the lid turns and the chest stays upright under it.
+pieces = [solid((0, 0, .4), (.4, .4, .25)), *(tube((x, y, .2), (x, y, .04), .04) for x in (-.3, .3) for y in (-.3, .3))]
+top, faces = solid((0, 0, .8), (.4, .4, .1))
+opened = spin(np.array([1.0, 0, 0]), np.radians(-25))
+top = (top - [0, .4, .68]) @ opened.T + [0, .4, .68]
+pieces.append((top, faces))
+v = np.concatenate([p[0] for p in pieces])
+f = np.concatenate([p[1] + sum(len(q[0]) for q in pieces[:i]) for i, p in enumerate(pieces)])
+owner = np.repeat(range(len(pieces)), [len(p[0]) for p in pieces])
+parts = [dict(name='chest', patches=[1]), dict(name='lid', patches=[6], hingedOn='chest')]
+d, part = patched(v, f, owner, parts)
+assert 15 < d['open'] < 35, d['open']
+assert d['axis'][0] < -.99 or d['axis'][0] > .99, d['axis']
+assert d['hinge'][1] > .3, d['hinge']
+
+from unittest.mock import MagicMock
+for blender in ('bpy', 'bmesh', 'mathutils', 'mathutils.kdtree', 'mathutils.bvhtree'):
+    sys.modules.setdefault(blender, MagicMock())
+from anybody import bent, build
+rig, clips, _ = build(d, f, 'walks')
+assert 'Jaw' in rig.names
+chest, lid_ = part == 0, part == 1
+for name, clip in clips.items():
+    P = np.array(clip[1])
+    assert max(bent(rig.v[on], P[:, on]) for on in (chest, lid_)) < 0.001, name
+    assert P[..., 2].min() > -0.01, (name, P[..., 2].min())
+P = np.array(clips['Attack'][1])
+gap = np.linalg.norm(P[:, lid_].mean(1) - P[:, chest].mean(1), axis=1)
+assert gap.max() > gap[0] + .05, (gap[0], gap.max())
+# what would bend all the same is refused, as if the lid had been taken for a piece of the chest
+try:
+    build(d | dict(part=np.where(lid_, 0, part)), f, 'walks')
+    raise AssertionError('it bends')
+except Exception as reason:
+    assert 'hard part' in str(reason), reason
+
+# A snail: its shell rides on a sole that lies on the ground, and its neck strikes ahead of it.
+pieces = [solid((0, .1, .1), (.22, .75, .1), 24), solid((0, .2, .6), (.4, .5, .45), 20), tube((0, -.5, .15), (0, -.95, .75), .11), tube((0, -.95, .75), (0, -1.15, .78), .12)]
+v = np.concatenate([p[0] for p in pieces])
+f = np.concatenate([p[1] + sum(len(q[0]) for q in pieces[:i]) for i, p in enumerate(pieces)])
+owner = np.repeat(range(len(pieces)), [len(p[0]) for p in pieces])
+d, part = patched(v, f, owner, [dict(name='shell', patches=[2])], True)
+assert 'carried' in d
+rig, clips, _ = build(d, f, 'crawls')
+assert 'Shell' in rig.names and 'Sole_1' in rig.names
+for name, clip in clips.items():
+    assert bent(rig.v[part == 0], np.array(clip[1])[:, part == 0]) < 0.001, name
+P = np.array(clips['Attack'][1])
+assert rig.v[:, 1].min() - P[..., 1].min() > .1, 'its strike reaches ahead of where it stood'

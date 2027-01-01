@@ -20,7 +20,7 @@ LAG = 0.12
 FLICK = 14
 
 def mix_pose(a, b, s):
-    return {k: mix(a[k], b[k], s) for k in a}
+    return {k: a[k] if a[k] is None else mix(a[k], b[k], s) for k in a}
 
 def mix(a, b, s):
     """Between two values, or two of the same nested lists of values."""
@@ -28,11 +28,12 @@ def mix(a, b, s):
 
 class Mover:
 
-    def __init__(self, a, way=None, jaw=None, yaw=0, weight='normal'):
+    def __init__(self, a, way=None, jaw=None, yaw=0, weight='normal', top=None, sole=(), boxy=False):
         """way: walks, crawls, swims or flies. What stands on legs walks unless told otherwise. jaw: the joint that opens its mouth, if it has one. yaw: how far its head is turned.
-        weight: light, normal or heavy, how it carries itself."""
+        weight: light, normal or heavy, how it carries itself. top: the joint of what it carries on its back, such as a shell. sole: the joints
+        along its belly, from front to back. boxy: its body is a stiff box with a lid, so it can't bend to move."""
         self.weight, self.light, self.heavy = weight, weight == 'light', weight == 'heavy'
-        self.jaw, self.side = jaw, turn(0, yaw)
+        self.jaw, self.side, self.top, self.sole = jaw, turn(0, yaw), top, list(sole)
         self.way = way or ('walks' if a.legs else 'crawls')
         # one on many legs walks on them, also when it is said to crawl
         self.many, self.creeps = self.way in ('walks', 'crawls') and a.many_legs(), self.way == 'crawls'
@@ -85,6 +86,8 @@ class Mover:
         self.still = self.settle()
         self.hinge_wings()
         self.h = np.median([self.J[l['joints'][0], 2] for l in self.legs]) if self.legs else 0.4 * a.size.max()
+        # on stubs of legs a box hops
+        self.hops = boxy and bool(self.legs) and self.h < 0.35 * a.tall
         # what it turns about: above its feet, or in water its middle
         feet = np.mean([l['goal'] for l in self.legs], 0) if self.legs else a.v.mean(0)
         self.pivot = np.array([0, feet[1], feet[2] if self.way == 'swims' else self.h])
@@ -222,7 +225,7 @@ class Mover:
         """Leaves each point of the skin to the four joints that move it most. Those inside the body that never bend by themselves count as
         the one they follow, or they would take the place of joints that do. Returns them."""
         a = self.a
-        bend = {a.root, self.jaw, *self.back, *self.spine, *self.neck, *self.tail, *self.wings} | {k for part in a.legs + self.limbs + self.bits for k in part.joints}
+        bend = {a.root, self.jaw, self.top, *self.sole, *self.back, *self.spine, *self.neck, *self.tail, *self.wings} | {k for part in a.legs + self.limbs + self.bits for k in part.joints}
         # a wave goes through all of them
         still = [k for k in self.order if k not in bend and self.way in ('walks', 'flies')]
         for k in still[::-1]:
@@ -286,6 +289,10 @@ class Mover:
                 g[k] = turn(-swing * share, 0, -limb.side * up * share)
         if self.jaw is not None:
             g[self.jaw] = self.side @ turn(c['jaw']) @ self.side.T
+        if self.top is not None:
+            g[self.top] = turn(*c['load'])
+        if c['reach']:
+            self.stretch(g, c['reach'])
         R = turn(*c['turn'])
         for k in self.order:
             if k == self.a.root:
@@ -296,6 +303,10 @@ class Mover:
                 M = np.eye(4)
                 M[:3, :3], M[:3, 3] = g[k], J[k] - g[k] @ J[k]
                 A[k] = A[self.a.par[k]] @ M
+        for i, k in enumerate(self.sole):
+            # waves run along it from back to front, and it grips the ground between them
+            p = 2 * np.pi * (c['time'] + 2 * i / (len(self.sole) - 1))
+            A[k, :3, 3] += c['ripple'] * self.a.size[1] * np.array([0, np.cos(p), 0.5 * (1 + np.sin(p))]) * [0, 0.5, 1]
         if self.wings:
             self.flap(A, *c['wings'], c['turn'][0])
         if self.back:
@@ -306,9 +317,28 @@ class Mover:
         self.hips = np.array([(lambda B: B[:3, :3] @ J[leg['joints'][0]] + B[:3, 3])(A[max(self.a.par[leg['joints'][0]], 0)]) for leg in self.legs])
         A[:, :3, 3] += self.pulled(A, c['feet'])
         self.miss = 0
+        if c['hop'] is not None:
+            # it rocks on its feet or leaves the ground with all of them
+            for leg in self.legs:
+                self.follow(A, leg['joints'][0])
+            A[:, 2, 3] += c['hop'] * self.a.tall - self.skin([A])[0, :, 2].min()
+            return A
         for leg, (off, tip, free) in zip(self.legs, c['feet']):
             self.place(A, leg, np.array(off) * self.h, tip, free, c['hang'], c['above'])
         return A
+
+    def stretch(self, g, far):
+        """Straightens its neck towards what is ahead: 1 goes all the way, and less than 0 draws it back into a tighter curve. Its head stays level."""
+        line = [k for k in self.neck]
+        ends = [self.J[b] - self.J[a] for a, b in zip(line, line[1:])]
+        held = np.eye(3)
+        for i, (k, way) in enumerate(zip(line, ends)):
+            x = between(way, [0, -1, 0.9 * (1 - i / len(ends))])
+            axis = np.array([x[2, 1] - x[1, 2], x[0, 2] - x[2, 0], x[1, 0] - x[0, 1]])
+            R = spin(unit(axis), far * np.arccos(np.clip((np.trace(x) - 1) / 2, -1, 1))) if np.linalg.norm(axis) > 1e-6 else np.eye(3)
+            g[k] = held.T @ R @ g[k]
+            held = R
+        g[line[-1]] = held.T @ g[line[-1]]
 
     def winding(self, c, rank):
         """How the back is turned at this pair of legs."""
@@ -453,7 +483,7 @@ class Mover:
     # the clips
 
     def calm(self, **more):
-        return dict(move=(0, 0, 0), turn=(0, 0, 0), spine=(0, 0), neck=(0, 0), head=(0, 0, 0), tail=(0, 0), wag=0, time=0, sway=0, rear=0, over=0, jaw=0, wings=self.rest, high=0, above=False, bear=1, limbs=[(0, 0)] * len(self.limbs), hang=(0, 0, 0, 0),
+        return dict(move=(0, 0, 0), turn=(0, 0, 0), spine=(0, 0), neck=(0, 0), head=(0, 0, 0), tail=(0, 0), wag=0, time=0, load=(0, 0, 0), ripple=0, reach=0, hop=None, sway=0, rear=0, over=0, jaw=0, wings=self.rest, high=0, above=False, bear=1, limbs=[(0, 0)] * len(self.limbs), hang=(0, 0, 0, 0),
             feet=[((0, 0, 0), 0, 0)] * len(self.legs)) | more
 
     def slack(self, low):
@@ -591,16 +621,18 @@ class Mover:
                 a, b = at[j - 1], at[j]
                 c[name] = mix(key[a], key[b], step((t - a) / (b - a)))
             free = c.pop('free', (0,))[0]
-            for one in ('jaw', 'high', 'sway', 'rear', 'over'):
+            for one in ('jaw', 'high', 'sway', 'rear', 'over', 'reach', 'ripple'):
                 c[one] = c.pop(one, (0,))[0]
             c['bear'] = c.pop('bear', (1,))[0]
+            c['hop'] = c['hop'][0] if 'hop' in c else None
             arm = c.pop('arms', (0, 0))
             c['limbs'] = self.feeling(0) if self.many else [arm if self.hangs(l) else (arm[0] * 0.6 + arm[1] * 0.4, 0) for l in self.limbs]
             c['feet'] = [((0, 0, 0), 0, free)] * len(self.legs)
             if self.way == 'crawls':
                 # its front rises, the rest stays on the ground
                 c['turn'] = np.array(c['turn']) * [0.25, 1, 1] if abs(c['turn'][2]) < 10 else c['turn']
-                c['tail'] = max(0.3 * c['tail'][0], 0), c['tail'][1]
+                up, aside = c.get('tail', (0, 0))
+                c['tail'] = max(0.3 * up, 0), aside
             out.append(self.calm(**c))
         return out
 
@@ -737,6 +769,13 @@ class Mover:
             for name, frames, stride, duty, lift in (('Crawl' if self.creeps else 'Walk', self.paced(24), 1.3, 0.68, 0.3), ('Dash' if self.creeps else 'Run', self.paced(13), 1.7, 0.55, 0.36)):
                 poses, speed = self.gait(frames, stride, duty, lift, 0.05, 0)
                 out[name] = poses, True, speed
+        elif self.hops:
+            out['Walk'] = self.hopping(self.paced(22), 0.16, 0.05, 7), True, 0.16 * self.a.size[1] * FPS / self.paced(22)
+            out['Run'] = self.hopping(self.paced(17), 0.7, 0.2, 13), True, 0.7 * self.a.size[1] * FPS / self.paced(17)
+        elif self.sole:
+            for name, frames, far in (('Crawl', 48, 0.3), ('Dash', 26, 0.42)):
+                frames = self.paced(frames)
+                out[name] = self.glide(frames, 1 if name == 'Crawl' else 1.5), True, far * self.a.size[1] * FPS / frames
         elif self.legs:
             two = len(self.legs) == 2
             poses, speed = self.gait(self.paced(26), 1.0, 0.68 if self.heavy else 0.64, 0.16, 0.05, 0.03 if self.light else 0.012)
@@ -764,6 +803,10 @@ class Mover:
         if self.many:
             out |= self.reared()
         out['Hit'] = self.keyed(18, move={0: z, 3: (0.05, 0.14, -0.10), 18: z}, turn={0: z, 3: (-6, -9, 6), 9: (2, 3, -2), 18: z}, spine={0: o, 3: (-4, -8), 18: o}, wings={0: rest, 3: wing(45, 20, 0.5), 9: wing(-10 + 20 * self.folds, -10, 0.8), 18: rest}, neck={0: o, 3: (-16, 18), 9: (5, -5), 18: o}, tail={0: o, 4: (10, -30), 11: (0, 10), 18: o}, jaw={0: (0,), 3: (20,), 10: (4,), 18: (0,)}, arms={0: o, 3: (14, 20), 18: o}), False, 0
+        if self.hops:
+            out |= self.snapping()
+        if self.sole and len(self.neck) > 2:
+            out |= self.striking()
         # a tall body falls on its side, a flat one rolls on its back
         roll = {0: z, 5: (-6, -5, -6), 14: (3, 0, 40), 25: (0, 4, 182), 29: (0, 4, 174), 33: (0, 4, 178), 40: (0, 4, 178)} if self.flat else {0: z, 5: (-6, -5, -6), 14: (4, 0, 30), 23: (0, 4, 88), 27: (0, 4, 84), 31: (0, 4, 87), 40: (0, 4, 87)}
         fall = dict(turn=roll, move={0: z, 5: (0, 0.08, 0.02), 14: (0.02, 0.05, -0.25), 24: (0.05, 0.05, -0.35), 40: (0.05, 0.05, -0.35)}, neck={0: o, 5: (-20, 14), 20: (10, 0), 26: (4, 0), 40: (6, 0)},
@@ -798,6 +841,49 @@ class Mover:
             c['feet'] = [((*np.multiply((0.4 * l['side'], 0.2) if l['goal'][1] > middle else (0.1 * l['side'], -0.3), out_), 0), 0, 0) if self.kneels else ((0, 0, 0), 0, step((t - at) / 7)) for l, at in zip(self.legs, first)]
         out['Death'] = poses, False, 0
         return out
+
+    def hopping(self, frames, far, high, tip):
+        """Hops of this many lengths of its body, each this high, in which it rocks by tip degrees. It stays where it lands until it leaves again."""
+        poses, ground = [], 0.4
+        for t in range(frames + 1):
+            p = t / frames
+            u = max(p - ground, 0) / (1 - ground)
+            # the clip stays in place while the ground moves on evenly
+            y = (p - step(0.5 * (u + u * u * (3 - 2 * u)))) * far * self.a.size[1] / self.h
+            air = 4 * u * (1 - u)
+            # back before it leaves, forward as it comes down
+            rock = -tip * np.sin(np.pi * np.clip((p - 0.15) / 0.55, 0, 1)) + 0.8 * tip * np.sin(np.pi * np.clip((p - 0.7) / 0.3, 0, 1)) + 0.5 * tip * np.sin(np.pi * np.clip(p / 0.15, 0, 1))
+            poses.append(self.calm(move=(0, y, 0), turn=(rock, 0, 0), hop=high * air, jaw=max(2.2 * tip * np.sin(np.pi * np.clip((p - 0.3) / 0.6, 0, 1)), 0), time=p))
+        return poses
+
+    def snapping(self):
+        """What a box with a lid does: it rears up, leaps and snaps shut on what it caught, or claps its lid."""
+        z, far = (0, 0, 0), self.a.size[1] / self.h
+        bite = self.keyed(38, move={0: z, 9: (0, 0.10 * far, 0), 15: (0, -0.5 * far, 0), 26: (0, -0.5 * far, 0), 33: z, 38: z}, hop={0: (0,), 10: (0,), 13: (0.28,), 16: (0,), 26: (0,), 30: (0.07,), 33: (0,), 38: (0,)},
+            turn={0: z, 9: (-17, 0, 0), 13: (-6, 0, 0), 16: (11, 0, 0), 19: (5, 11, 0), 22: (5, -11, 0), 25: (3, 6, 0), 30: (-5, 0, 0), 38: z}, jaw={0: (0,), 9: (34,), 14: (58,), 17: (-5,), 26: (-5,), 30: (8,), 38: (0,)}), False, 0
+        warn = self.keyed(60, move={0: z, 60: z}, hop={0: (0,), 60: (0,)}, turn={0: z, 10: (5, 0, 0), 17: (-13, 0, 0), 25: (-11, 8, 5), 33: (-11, -8, -5), 41: (-11, 6, 4), 49: (3, 0, 0), 60: z},
+            jaw={0: (0,), 10: (-5,), 17: (55,), 22: (12,), 26: (52,), 31: (12,), 35: (52,), 42: (40,), 49: (-5,), 60: (0,)}), False, 0
+        hit = self.keyed(20, move={0: z, 4: (0, 0.12 * far, 0), 20: z}, hop={0: (0,), 2: (0.04,), 5: (0,), 20: (0,)}, turn={0: z, 4: (-14, -8, 7), 11: (5, 2, -2), 20: z}, jaw={0: (0,), 4: (30,), 9: (-4,), 20: (0,)}), False, 0
+        return {'Attack': bite, 'Threat': warn, 'Hit': hit}
+
+    def glide(self, frames, much):
+        """It slides on the waves of its sole, its neck swings from side to side, and what it carries rocks a little later."""
+        poses = []
+        for t in range(frames + 1):
+            p = t / frames
+            s = lambda late=0, beats=1: np.sin(2 * np.pi * (beats * p - late))
+            poses.append(self.calm(move=(0, 0.03 * much * s(), 0), ripple=0.018, time=2 * p, load=(2.2 * much * s(0.2, 2), 1.5 * s(0.25), 3.5 * much * s(0.3)),
+                neck=(5 * much * s(0.1, 2) + 8 * (much - 1), 24 * s()), head=(-4 * much * s(0.1, 2) - 6 * (much - 1), -19 * s(0.06), 3 * s()), reach=0.12 * (much - 1) + 0.07 * much * s(0.1, 2), tail=(0, 8 * s(0.4))))
+        return poses
+
+    def striking(self):
+        """A long neck on a body that stays put: it coils and shoots forward, or rises and sways."""
+        o, z = (0, 0), (0, 0, 0)
+        bite = self.keyed(38, move={0: z, 11: (0, 0.07, 0), 15: (0, -0.16, 0), 20: (0, -0.14, 0), 38: z}, turn={0: z, 38: z}, load={0: z, 11: (-4, 0, 0), 16: (5, 0, 0), 23: (-1.5, 0, 0), 38: z}, reach={0: (0,), 5: (-0.08,), 11: (-0.34,), 15: (0.9,), 18: (0.84,), 38: (0,)},
+            head={0: o, 11: (-10, 0), 14: (-16, 0), 17: (6, 0), 19: (4, 10), 22: (2, -10), 38: o}, jaw={0: (0,), 10: (14,), 14: (48,), 17: (2,), 24: (2,), 38: (0,)}), False, 0
+        warn = self.keyed(64, move={0: z, 14: (0, 0.06, 0), 50: (0, 0.06, 0), 64: z}, turn={0: z, 64: z}, load={0: z, 14: (-3, 0, 0), 26: (-3, 0, 3), 38: (-3, 0, -3), 50: (-2, 0, 1), 64: z}, reach={0: (0,), 14: (-0.3,), 50: (-0.26,), 64: (0,)},
+            neck={0: o, 14: o, 24: (0, 24), 36: (0, -24), 47: (0, 12), 64: o}, head={0: o, 14: (-6, 0), 24: (-6, -14), 36: (-6, 14), 47: (-6, -6), 64: o}, jaw={0: (0,), 12: (4,), 18: (44,), 46: (38,), 54: (8,), 64: (0,)}), False, 0
+        return {'Attack': bite, 'Threat': warn}
 
     def reared(self):
         """What one on many legs does with its front half off the ground: it draws back and strikes, or stands and sways."""
