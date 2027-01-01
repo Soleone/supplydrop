@@ -6,6 +6,9 @@ import { fakeCodex, fixture, lid, mesh, seeingCodex } from './mesh-fixture.js';
 
 const seen = (usable, more) => ({ pictures: [{ image: 1, shows: '', usable, reason: usable ? 'whole' : 'cropped' }], pick: Number(usable), redraw: usable ? '' : 'a flat slab', glows: false, ...more });
 
+// A picture from behind that fits the one from the front.
+const back = mesh(true);
+
 test('generate.colors: a new asset gets the colors of its picture until they are turned off', async t => {
   const { meshes } = fixture(t);
   const { id } = await meshes.draft({ action: 'new', kind: 'prop', prompt: 'Stool', size: 0.5, imageModel: 'flux2', auto: true });
@@ -37,7 +40,7 @@ test('generate.holes: a build in one go tries again while the mesh has holes and
 
 test('generate.check, generate.estimate: in one go, a wrong picture is drawn again and a wrong mesh is built again', async t => {
   const { directory, meshes, pack } = fixture(t);
-  seeingCodex(t, directory, [seen(false), seen(true, { glows: true }), { glows: 'the runes', colors: [1] }, mesh(false),
+  seeingCodex(t, directory, [seen(false), seen(true, { glows: true }), { glows: 'the runes', colors: [1] }, mesh(false), back,
     { glows: 'the runes', colors: [1] }, mesh(true, 'The handle is far paler')]);
   await meshes.draft({ ...lid, auto: true, pack: pack.pack });
   await meshes.wait();
@@ -76,7 +79,7 @@ test('generate.check: without an answer about its colors, nothing glows', async 
 
 test('generate.check: when only the meshes of the last picture failed, the error is about a mesh', async t => {
   const { directory, meshes } = fixture(t);
-  seeingCodex(t, directory, [seen(false), seen(false), seen(true), mesh(false), mesh(false)]);
+  seeingCodex(t, directory, [seen(false), seen(false), seen(true), mesh(false), back, mesh(false)]);
   await meshes.draft({ ...lid, auto: true });
   await meshes.wait();
   assert.match(meshes.drafts().drafts[0].error.message, /^No mesh passed the check. The last one: a hole/);
@@ -84,7 +87,7 @@ test('generate.check: when only the meshes of the last picture failed, the error
 
 test('generate.check: a picture the user picked stays, and step by step the check is only a hint', async t => {
   const { directory, meshes } = fixture(t);
-  seeingCodex(t, directory, [seen(false, { glows: true }), mesh(false), mesh(false)]);
+  seeingCodex(t, directory, [seen(false, { glows: true }), mesh(false), back, mesh(false)]);
   const { id } = await meshes.draft(lid);
   await meshes.wait();
   while (meshes.drafts().checking.length) await new Promise(done => setTimeout(done, 10));
@@ -96,6 +99,20 @@ test('generate.check: a picture the user picked stays, and step by step the chec
   const [draft] = meshes.drafts().drafts;
   assert.match(draft.error.message, /No mesh of this picture passed the check. The last one: a hole/);
   assert.deepEqual([draft.takes.image.length, draft.takes.mesh.length], [1, 2]);
+});
+
+test('generate.back: what was drawn from behind is checked too, and without a right one the next mesh has another seed', async t => {
+  const { directory, meshes } = fixture(t);
+  seeingCodex(t, directory, [seen(true), mesh(false), mesh(false), mesh(false), mesh(true)]);
+  await meshes.draft({ ...lid, auto: true });
+  await meshes.wait();
+  const [draft] = meshes.drafts().drafts;
+  assert.equal(draft.error, undefined);
+  const [, second] = draft.takes.cutout;
+  assert.equal(second.back, undefined);
+  assert.match(second.warnings[0], /no drawing of it was right. a hole/);
+  assert.equal(new Set(draft.takes.mesh.map(take => take.seed)).size, 2);
+  assert.equal(draft.takes.finish.at(-1).review.ok, true);
 });
 
 test('generate.lanes: a picture is drawn online while the GPU builds another asset', async t => {
@@ -117,7 +134,7 @@ test('generate.check: a character that breaks in its test poses is built again',
     hands: ['left', 'right'].map(hand => ({ hand, fingers: '', closed: !problem, torn: false, problem: problem ?? '' })), grips: true, drawnFace: {}, face: {}, headTorn: false, headProblem: '' });
   process.env.FAKE_PREVIEW_SIZE = '1024';
   t.after(() => { delete process.env.FAKE_PREVIEW_SIZE; });
-  seeingCodex(t, directory, [seen(true), mesh(true), held('the fingers stay open'), mesh(true), held()]);
+  seeingCodex(t, directory, [seen(true), back, mesh(true), held('the fingers stay open'), mesh(true), held()]);
   await meshes.draft({ action: 'new', kind: 'character', prompt: 'A giant', size: 3, imageModel: 'flux2', takes: 1, check: true, auto: true });
   await meshes.wait();
   const [draft] = meshes.drafts().drafts;
@@ -131,7 +148,7 @@ test('generate.moves: a creature that breaks when it moves is built again, and o
   const moving = (broken, flat = '') => ({ body: 'wood', clips: ['Idle', 'Walk', 'Attack', 'Death'].map(clip =>
     ({ clip, shows: '', broken: clip === broken, problem: clip === broken ? 'its planks bend' : '', flat: clip === flat })) });
   // A fault needs a second look, and here the first mesh fails it, the next one only a first.
-  seeingCodex(t, directory, [seen(true), mesh(true), moving('Attack'), moving('Attack'), mesh(true), moving('Walk'), moving(undefined, 'Attack')]);
+  seeingCodex(t, directory, [seen(true), mesh(true), moving('Attack'), moving('Attack'), back, mesh(true), moving('Walk'), moving(undefined, 'Attack')]);
   await meshes.draft({ action: 'new', kind: 'creature', prompt: 'a mimic', size: 1, build: 'wolf', imageModel: 'flux2', takes: 1, check: true, auto: true });
   await meshes.wait();
   const [draft] = meshes.drafts().drafts;

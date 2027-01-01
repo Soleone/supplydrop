@@ -355,8 +355,9 @@ test('generate.fix: another mesh of a right picture is judged by what was wrong,
   await meshes.draft({ action: 'set', id, check: true });
   const [first] = asset().takes.finish;
 
-  // The first new mesh still has it, and the second doesn't.
-  seeingCodex(t, directory, [mesh(false), mesh(true)]);
+  // The first new mesh still has it, and the second doesn't. That one is made with a back, which is checked first.
+  const back = mesh(true);
+  seeingCodex(t, directory, [mesh(false), back, mesh(true)]);
   await meshes.draft({ action: 'fix', id, change: ' a torn handle ' });
   await meshes.wait();
   let { error, takes, pick, saved } = asset();
@@ -367,7 +368,7 @@ test('generate.fix: another mesh of a right picture is judged by what was wrong,
   assert.equal(pick.finish, takes.finish[2].id);
   assert.deepEqual(saved.map(({ take }) => take), [first.id], 'the new one waits to be saved');
 
-  seeingCodex(t, directory, [mesh(true)]);
+  seeingCodex(t, directory, [back, mesh(true)]);
   await meshes.draft({ action: 'change', id, change: 'a flatter lid', auto: true });
   await meshes.wait();
   ({ error, takes, pick } = asset());

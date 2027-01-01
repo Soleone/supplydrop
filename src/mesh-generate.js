@@ -14,7 +14,7 @@ import { nativePath } from './windows.js';
 import { creatureParts, drawWithGemini, drawWithOpenAI, imageSizes, pictureBrief } from './openai-images.js';
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
-import { hardParts, judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
+import { hardParts, judgeBack, judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
 import { buildWithLlm, llmOf } from './llm-builder.js';
 import { anyShape, creatureBuilds, draftStore, paintersOf, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, stepsFor, wanted } from './drafts.js';
 import { finishedNote } from './finished-note.js';
@@ -458,13 +458,24 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     };
     const run = async (draft, { step, auto }) => {
       queue.plan(job, stepsOf(job, step));
-      try { await drafts.run(draft.id, step, auto, tools); }
+      try { await drafts.run(draft.id, step, auto, { ...tools, drawBack }); }
       catch (error) {
         // A game mesh that can't be finished is the mesh's fault, so another one is tried.
         if (job.step !== 'finish') throw error;
         signalOf(job).throwIfAborted();
         drafts.note(draft.id, { error: { step: 'finish', message: error.message } });
       }
+    };
+    const drawBack = async asked => {
+      let fault;
+      for (const seed of [0, 1]) {
+        const back = await tools.drawBack({ ...asked, seed });
+        if (back.warning) return back;
+        const { usable, reason } = await judgeBack(decide('back'), { kind, prompt: wanted(drafts.get(job.draft)) }, readFileSync(asked.over), back.bytes);
+        if (usable) return back;
+        fault = reason;
+      }
+      return { warning: `Its back will be made up, because no drawing of it was right. ${fault}` };
     };
     // The project's notes stay with a design that is put in other words.
     const notes = direction?.effective.startsWith(prompt.trim()) ? direction.effective.slice(prompt.trim().length) : '';

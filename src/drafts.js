@@ -378,7 +378,9 @@ export function draftStore(root) {
       // Only a place of an earlier mesh changes, so the new one is made like that one.
       const meshModel = before?.model ?? draft.settings.meshModel;
       const quality = draft.skinOf ? undefined : before?.quality ?? draft.settings.quality;
-      const same = draft.takes.mesh.filter(take => !take.touched && !take.painted && take.from === cutout.id && take.model === meshModel && take.quality === quality);
+      // Cut out again without a back, the same picture needs another seed for another mesh.
+      const alike = cutout.back ? [cutout.id] : draft.takes.cutout.filter(take => take.from === cutout.from && !take.back).map(take => take.id);
+      const same = draft.takes.mesh.filter(take => !take.touched && !take.painted && alike.includes(take.from) && take.model === meshModel && take.quality === quality);
       const built = [];
       for (;;) {
         const number = same.length + built.length;
