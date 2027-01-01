@@ -3,6 +3,7 @@ blender -b -P figure.py -- out.png '{"tubes": [{"mirrored": true, "points": [[x,
 import json, math, sys
 from pathlib import Path
 import bpy
+from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
 import pose
@@ -25,7 +26,10 @@ def main(out, plan):
     for box in plan['boxes']:
         for side in sides(box):
             x, y, z = (c * scale for c in box['center'])
-            bpy.ops.mesh.primitive_cube_add(size=1, location=(side * x, y, z), rotation=(math.radians(box['tilt']), 0, 0))
+            # It tips about its lower back edge, like a lid on its hinge.
+            turn = Matrix.Rotation(-math.radians(box['tilt']), 3, 'X')
+            edge = Vector((side * x, y + box['size'][1] * scale / 2, z - box['size'][2] * scale / 2))
+            bpy.ops.mesh.primitive_cube_add(size=1, location=edge + turn @ (Vector((side * x, y, z)) - edge), rotation=turn.to_euler())
             bpy.context.object.scale = [s * scale for s in box['size']]
             bpy.context.object.data.materials.append(clay)
     pose.render(out)
