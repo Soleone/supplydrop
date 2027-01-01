@@ -43,7 +43,7 @@ export async function buildUntilGood(item, kind, { find, post, run, draw, pictur
     }
     if (finish && !finish.review && (glow?.colors ?? []).join() !== (finish.glow?.colors ?? []).join()) { await run(draft, { action: 'run', step: 'finish' }); continue; }
     if (finish && !finish.review) {
-      const { usable, reason, colors } = await judgeMesh(decide('mesh'), { kind, prompt: wanted(draft) }, await picture(draft, image), await picture(draft, finish));
+      const { usable, reason, colors } = await judgeMesh(decide('mesh'), { kind, prompt: wanted(draft) }, await picture(draft, image), await picture(draft, finish), finish.poses && { sheet: await picture(draft, finish, 'poses'), stiff: finish.built.pose.stiff_hands });
       console.error(`${usable ? 'Passed' : 'Rejected'}: ${reason}`);
       await review(draft, finish, usable, reason, colors);
       continue;

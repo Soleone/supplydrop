@@ -9,10 +9,13 @@ The Generate page and `supplydrop draft` turn a description into a game-ready me
 4. Blender unwraps the low-poly mesh with xatlas and bakes base color, normal, roughness and metallic maps.
    It adds collision, in up to 16 convex parts ([CoACD](https://github.com/SarahWeiii/CoACD), MIT) where a single hull would close an
    arch or a crate, and writes FBX for Unreal, GLB for Browse and a preview render.
-5. For characters, `rig.py` transfers mannequin skin weights, smooths them along connected edges, limits them to eight
-   influences and tests both legs in bent poses. A stretch spike over 10 cm, a forearm offset over 2 cm or a failed
-   reference alignment becomes a warning on the take. `stretched_edges` counts edges growing by over 2 cm in either pose.
-   These are heuristics, not a cloth or animation simulation. The published `.glb.json` keeps them under `pose`.
+5. For characters, `rig.py` transfers mannequin skin weights, smooths them along connected edges and limits them to eight
+   influences. `pose_test.py` then puts the result through a guard, a punch, raised arms and a lunge with closed fists. It
+   measures the skin and draws `<name>-poses.png`, with close-ups of the hands and the head. A stretch over 20 cm on a body of
+   1.8 m, a hand that can't close, a forearm offset over 2 cm or a failed reference alignment becomes a warning on the take.
+   `stretched_edges` counts edges growing by over 2 cm in any pose. The published `.glb.json` keeps them under `pose`.
+   The check in `src/checks.js` refuses a character that looks right standing but breaks in these poses, and a build in one go
+   tries another mesh. It is no cloth or animation simulation.
    Bulky coats stay on the body when an arm lifts, while wide sleeves and shoulder plates follow the arm.
    `clothing_vertices` in the rig JSON counts what was moved off the arms. A sleeve the mesh model fused to the coat still stretches.
    On a body much broader than the mannequin the shoulder joints first move out to where its arms start (`shoulders_out_cm`),

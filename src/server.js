@@ -544,7 +544,7 @@ async function route(db, previewDir, embedder, fetching, adds, importing, select
     if (!file) return sendJson(res, 404, { error: 'That head no longer exists' });
     return sendFile(res, file, 'image/png', forever);
   }
-  const draftFile = url.pathname.match(/^\/api\/drafts\/([\w-]+)\/([\w-]+)\/(picture|scene|back|side)$/);
+  const draftFile = url.pathname.match(/^\/api\/drafts\/([\w-]+)\/([\w-]+)\/(picture|scene|back|side|poses)$/);
   if (meshes && req.method === 'GET' && draftFile) {
     const file = meshes.draftFile(...draftFile.slice(1));
     if (!file) return sendJson(res, 404, { error: 'That take no longer exists' });

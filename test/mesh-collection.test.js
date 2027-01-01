@@ -9,7 +9,7 @@ import { fakeCodex, fixture, startJobs } from './mesh-fixture.js';
 function collectionServer(meshes, packs) {
   const api = async (_, route, body) => route === 'drafts' ? body ? { draft: await meshes().draft(body) } : structuredClone({ ...meshes().list(), ...meshes().drafts(), models: offered.models })
     : body ? { pack: packs.create(body.name) } : { packs: packs.list() };
-  return [api, (_, draft, take) => readFileSync(meshes().draftFile(draft, take, 'picture'))];
+  return [api, (_, draft, take, type) => readFileSync(meshes().draftFile(draft, take, type))];
 }
 // Several designs are made at once, so they are found by name.
 const named = (meshes, ...names) => names.map(name => meshes.drafts().drafts.find(({ prompt }) => prompt.startsWith(name)));

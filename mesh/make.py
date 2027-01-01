@@ -684,7 +684,7 @@ def replay(kind, out, archive, target, route):
     extra = 3000 if kind == "creature" else 1000 if settings["opens"] else 0
     if not 0 < result["delivery"]["triangles"] <= (target * 1.05 + extra) * settings["heads"]:
         raise ValueError("Invalid export triangle count")
-    if kind == "character" and (take["forearm_cm"] > 2 or take["max_stretch_mm"] > 100):
+    if kind == "character" and (take["forearm_cm"] > 2 or take["torn"]):
         raise ValueError("Unsafe character deformation; keeping previous delivery")
     finish(out, "winner", result)
 
@@ -728,12 +728,19 @@ def clean(kind, out, take, cutout, measure, settings):
             blender("human_assemble.py", assembly, mh_head, mh_body, folder / f"{take}_{tris}.fbx", out / "rig")
         else:
             blender("rig.py", MANNEQUIN, folder / f"{take}_{tris}.fbx", out / "rig")
+            step("Trying attacks on the character")
+            blender("pose_test.py", out / "rig" / f"{take}_rigged.fbx", out / "rig", take)
     except subprocess.CalledProcessError as error:
         raise ValueError("The rig didn't fit this mesh, often because an arm or leg is missing. Try another mesh take.") from error
     rig = json.loads((out / "rig" / f"{take}.json").read_text())
+    # human_assemble.py measures milder poses itself, and its hands are the MetaHuman's.
+    poses = json.loads((out / "rig" / f"{take}-poses.json").read_text()) if assembly == "freeform" else rig
     return {"open_edges": edges, "height": stats["height_m"], "reference_detail": stats["reference_detail"],
             "forearm_cm": max(rig["limb_offset_cm"][f"lowerarm_{s}"] for s in ("l", "r")),
-            "max_stretch_mm": rig["max_stretch_mm"], "stretched_edges": rig["stretched_edges"]}
+            "max_stretch_mm": poses["max_stretch_mm"], "stretched_edges": poses["stretched_edges"],
+            "torn": poses["max_stretch_mm"] > (200 if assembly == "freeform" else 100),
+            # A fist reaches about .7 times as far as the open hand.
+            "stiff_hands": [{"l": "left", "r": "right"}[side] for side, reach in poses.get("fist", {}).items() if reach > .9]}
 
 
 def weight_of(settings):
@@ -919,12 +926,17 @@ def deliver(kind, out, pick, measured, cutout, settings, route):
             warnings.append("Reference alignment failed; kept baked color.")
         if measured["forearm_cm"] > 2:
             warnings.append("Forearm offset exceeds 2 cm.")
-        if measured["max_stretch_mm"] > 100:
-            warnings.append("Pose test stretched an edge by more than 10 cm.")
-        result["pose"] = {key: measured[key] for key in ("forearm_cm", "max_stretch_mm", "stretched_edges")}
+        if measured["torn"]:
+            warnings.append("Its clothes or skin stretch far in the test poses.")
+        if measured["stiff_hands"]:
+            warnings.append(f"It can't close its {' or '.join(measured['stiff_hands'])} hand.")
+        result["pose"] = {key: measured[key] for key in ("forearm_cm", "max_stretch_mm", "stretched_edges", "stiff_hands")}
         result["reference_detail"] = measured["reference_detail"]
         result["fbx"] = str(out / "rig" / f"{pick}_rigged.fbx")
         result["rig"] = str(out / "rig" / f"{pick}.json")
+        poses = out / "rig" / f"{pick}-poses.png"
+        if poses.exists():
+            result["poses"] = str(poses)
         hands_fbx = out / "rig" / f"{pick}_hands.fbx"
         if hands_fbx.exists():
             result["hands"] = str(hands_fbx)

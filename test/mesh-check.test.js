@@ -110,3 +110,18 @@ test('generate.lanes: a picture is drawn online while the GPU builds another ass
   await meshes.wait();
   assert.deepEqual([drawn.state, stuck.state], ['done', 'stopped']);
 });
+
+test('generate.check: a character that breaks in its test poses is built again', async t => {
+  const { directory, meshes } = fixture(t);
+  const held = problem => ({ poses: [1, 2, 3, 4].map(pose => ({ pose, sides: '', joints: '', broken: false, problem: '' })),
+    hands: ['left', 'right'].map(hand => ({ hand, fingers: '', closed: !problem, torn: false, problem: problem ?? '' })), grips: true, drawnFace: {}, face: {}, headTorn: false, headProblem: '' });
+  process.env.FAKE_PREVIEW_SIZE = '1024';
+  t.after(() => { delete process.env.FAKE_PREVIEW_SIZE; });
+  seeingCodex(t, directory, [seen(true), mesh(true), held('the fingers stay open'), mesh(true), held()]);
+  await meshes.draft({ action: 'new', kind: 'character', prompt: 'A giant', size: 3, imageModel: 'flux2', takes: 1, check: true, auto: true });
+  await meshes.wait();
+  const [draft] = meshes.drafts().drafts;
+  assert.equal(draft.error, undefined);
+  assert.deepEqual(draft.takes.finish.map(take => [take.review.ok, take.review.reason]), [[false, "Its left hand doesn't make a fist: the fingers stay open"], [true, 'fine']]);
+  assert.ok(draft.takes.finish.every(take => take.poses && !take.warnings.some(text => /Nothing checked/.test(text))));
+});

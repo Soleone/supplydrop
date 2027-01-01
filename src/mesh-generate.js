@@ -440,7 +440,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
   // when none is what was asked for. Without the check the build still goes on.
   async function buildChecked(job, tools) {
     const { kind, prompt, direction, pick } = drafts.get(job.draft);
-    const picture = (draft, take) => readFileSync(drafts.file(draft.id, take.id, 'picture'));
+    const picture = (draft, take, type = 'picture') => readFileSync(drafts.file(draft.id, take.id, type));
     const ask = look(signalOf(job));
     const decide = () => async (...question) => {
       begin(job, 'Checking the result');
@@ -542,7 +542,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
         if (glows && drafts.get(id).settings.glow === undefined) drafts.update(id, { glow: { strength: glowStrength } });
       } else {
         const finish = drafts.picked(draft, 'finish');
-        const { usable, reason, colors } = await judgeMesh(ask, asked, picture(drafts.picked(draft, 'image')), picture(finish));
+        const { usable, reason, colors } = await judgeMesh(ask, asked, picture(drafts.picked(draft, 'image')), picture(finish), finish.poses && { sheet: readFileSync(drafts.file(id, finish.id, 'poses')), stiff: finish.built.pose.stiff_hands });
         drafts.review(id, finish.id, { ok: usable, reason, colors });
       }
     } catch (error) { console.error(`No check: ${error.message}`); }

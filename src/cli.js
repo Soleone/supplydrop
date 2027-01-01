@@ -225,8 +225,8 @@ async function serverJson(port, route, body, tries = 3) {
   return result;
 }
 
-async function serverPicture(port, draft, take) {
-  const response = await fetch(`http://127.0.0.1:${port}/api/drafts/${draft}/${take}/picture`, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
+async function serverPicture(port, draft, take, type) {
+  const response = await fetch(`http://127.0.0.1:${port}/api/drafts/${draft}/${take}/${type}`, { redirect: 'error', signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`Server returned ${response.status}`);
   return Buffer.from(await response.arrayBuffer());
 }

@@ -424,9 +424,9 @@ export function draftStore(root) {
         ...(build ? ['--build', build] : []), ...(heads > 1 ? ['--heads', heads] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(weight !== 'auto' ? ['--weight', weight] : []),
         ...(glow ? ['--glow', glow.strength, ...(glow.colors ? ['--glow-colors', ...glow.colors] : [])] : [])]);
       const inside = file => relative(dir, file).replaceAll('\\', '/');
-      const files = Object.fromEntries(['glb', 'fbx', 'hands', 'preview', 'stats', 'rig', 'master'].flatMap(key => built[key] ? [[key, inside(built[key])]] : []));
+      const files = Object.fromEntries(['glb', 'fbx', 'hands', 'preview', 'poses', 'stats', 'rig', 'master'].flatMap(key => built[key] ? [[key, inside(built[key])]] : []));
       const textures = built.textures ? Object.fromEntries(Object.entries(built.textures).map(([k, v]) => [k, inside(v)])) : undefined;
-      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(opens && { opens, clips: ['Open'], lid: built.delivery.opens }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), ...(weight !== 'auto' && { weight }), ...(built.delivery.weight && { weighs: built.delivery.weight }), ...(built.clips && { clips: Object.keys(built.clips) }), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview,
+      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(opens && { opens, clips: ['Open'], lid: built.delivery.opens }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), ...(weight !== 'auto' && { weight }), ...(built.delivery.weight && { weighs: built.delivery.weight }), ...(built.clips && { clips: Object.keys(built.clips) }), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview, ...(files.poses && { poses: files.poses }),
         files, ...(textures && { textures }), warnings: built.delivery.warnings, built: { ...built, ...files, image: undefined } }];
     },
   };
@@ -567,7 +567,7 @@ export function draftStore(root) {
       }
     },
     file(id, take, type) {
-      const found = Object.values(get(id).takes).flat().find(entry => entry.id === take)?.[oneOf('a file', type, ['picture', 'scene', 'back', 'side'])];
+      const found = Object.values(get(id).takes).flat().find(entry => entry.id === take)?.[oneOf('a file', type, ['picture', 'scene', 'back', 'side', 'poses'])];
       return found && join(folder(id), found);
     },
     /** One of the heads built for a mesh, or "picture" for what they were built from. */

@@ -140,7 +140,7 @@ export async function collection(args, root, defaultPort, api, readPicture, { de
       console.error(`${draft.error.message}; treating it as a usage limit`);
       throw new UsageLimit(imageModels[imageModel].label);
     })));
-    const tools = name => ({ find, post, run, draw, picture: (draft, take) => readPicture(port, draft.id, take.id), decide: stage => measure(look, stage, name) });
+    const tools = name => ({ find, post, run, draw, picture: (draft, take, type = 'picture') => readPicture(port, draft.id, take.id, type), decide: stage => measure(look, stage, name) });
     // The picture of a whole that parts are drawn from. The first part to need it draws it, the others wait.
     const wholes = new Map([...new Set(state.items.flatMap(({ whole }) => whole ?? []))].map(prompt => {
       let drawn;

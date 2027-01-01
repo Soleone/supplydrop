@@ -144,7 +144,7 @@ async function execute([step, kind, out, ...rest]) {
     const low = join(out, 'fake_5000');
     writeFileSync(`${low}.glb`, process.env.FAKE_INVALID_GLB ? 'invalid' : await scene());
     writeFileSync(`${low}.fbx`, 'fbx');
-    writeFileSync(`${low}-preview.png`, await png('#404040'));
+    writeFileSync(`${low}-preview.png`, await sharp(await png('#404040')).resize(Number(process.env.FAKE_PREVIEW_SIZE ?? 8)).png().toBuffer());
     const result = { kind, delivery: { triangles: 1, seed: 42, warnings: ['Test warning'] }, image: join(out, basename(image)), open_edges: 3,
       glb: `${low}.glb`, preview: `${low}-preview.png`, fbx: `${low}.fbx` };
     const option = name => rest.includes(name) ? rest[rest.indexOf(name) + 1] : undefined;
@@ -175,8 +175,10 @@ async function execute([step, kind, out, ...rest]) {
     }
     if (kind === 'character') {
       result.reference_detail = false;
-      result.pose = { forearm_cm: 0.8, max_stretch_mm: 31, stretched_edges: 16 };
+      result.pose = { forearm_cm: 0.8, max_stretch_mm: 31, stretched_edges: 16, stiff_hands: [] };
       result.rig = join(out, 'rig.json');
+      result.poses = join(out, 'poses.png');
+      writeFileSync(result.poses, await sharp(await png('#505050')).resize(64).png().toBuffer());
       writeFileSync(result.rig, JSON.stringify({ span_ratio: 1.01, limb_offset_cm: { lowerarm_l: 0.8 } }));
     }
     console.log(JSON.stringify(result));

@@ -2,8 +2,7 @@
 
 usage: blender -b --python rig.py -- SKM_Manny_Simple.fbx character.fbx out_dir
 character.fbx is a cleanup.py result (meters, feet at the origin, facing -Y like the mannequin). It keeps its height. Writes
-<out_dir>/<name>_rigged.fbx (armature + mesh, for import onto SK_Mannequin), <name>-poses.png (rest pose and a
-test pose from the front and side) and <name>.json.
+<out_dir>/<name>_rigged.fbx (armature + mesh, for import onto SK_Mannequin) and <name>.json. pose_test.py then tries it out.
 """
 import heapq, json, math, sys, time
 from pathlib import Path
@@ -11,7 +10,7 @@ from pathlib import Path
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Euler, Matrix, Quaternion, Vector
+from mathutils import Matrix, Quaternion, Vector
 from mathutils.bvhtree import BVHTree
 from mathutils.interpolate import poly_3d_calc
 from mathutils.kdtree import KDTree
@@ -771,83 +770,15 @@ armature.select_set(True)
 character.select_set(True)
 
 
-def resize(factor):
-    # The bones themselves, not a scale on the root: animations set that one back to 1.
-    for data in (armature.data, character.data):
-        data.transform(Matrix.Scale(factor, 4))
-
-
-# Delivered at its own height. The checks after it look at every character at the mannequin's.
-resize(1 / scale)
+# Delivered at its own height. The bones themselves, not a scale on the root: animations set that one back to 1.
+for data in (armature.data, character.data):
+    data.transform(Matrix.Scale(1 / scale, 4))
 bpy.ops.export_scene.fbx(
     filepath=str(out / f"{name}_rigged.fbx"), use_selection=True, object_types={"ARMATURE", "MESH"},
     add_leaf_bones=False, bake_anim=False, mesh_smooth_type="FACE", path_mode="COPY", embed_textures=True,
     armature_nodetype="NULL", primary_bone_axis="Y", secondary_bone_axis="X",
 )
-resize(scale)
 stats["armature_scale"] = [round(s, 4) for s in armature.scale]
-
-# Preview: rest pose, then a test pose that bends arms, legs and spine, each from the front and the side.
-scene = bpy.context.scene
-scene.render.engine = "CYCLES"
-scene.cycles.samples = 16
-scene.render.resolution_x, scene.render.resolution_y = 384, 512
-world = bpy.data.worlds.new("grey")
-world.node_tree.nodes["Background"].inputs[0].default_value = (0.5, 0.5, 0.52, 1)
-scene.world = world
-sun = bpy.data.objects.new("sun", bpy.data.lights.new("sun", "SUN"))
-sun.data.energy = 3
-sun.rotation_euler = (math.radians(55), 0, math.radians(-30))
-scene.collection.objects.link(sun)
-cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
-cam.data.type = "ORTHO"
-cam.data.ortho_scale = 2.4
-scene.collection.objects.link(cam)
-scene.camera = cam
-TEST_POSE = {
-    "upperarm_l": (0, 0, 50), "upperarm_r": (0, 0, -50), "lowerarm_l": (0, 0, 60), "lowerarm_r": (0, 0, -60),
-    "thigh_l": (0, 0, 45), "calf_l": (0, 0, -70), "spine_03": (0, 25, 0), "head": (20, 0, 0),
-}
-
-
-def set_pose(pose):
-    for bone in armature.pose.bones:
-        bone.rotation_mode = "XYZ"
-        bone.rotation_euler = Euler([math.radians(a) for a in pose.get(bone.name, (0, 0, 0))])
-    bpy.context.view_layer.update()
-
-
-# Measure actual deformation after skinning. A few badly weighted edges can stretch across an entire leg.
-a, b = np.array([e.vertices[:] for e in character.data.edges]).T
-rest = np.linalg.norm(char_points[a] - char_points[b], axis=1)
-growth = np.zeros_like(rest)
-for pose in (TEST_POSE, {"thigh_r": (0, 0, 45), "calf_r": (0, 0, -70)}):
-    set_pose(pose)
-    posed = character.evaluated_get(bpy.context.evaluated_depsgraph_get())
-    points = np.array([(posed.matrix_world @ v.co)[:] for v in posed.data.vertices])
-    growth = np.maximum(growth, np.linalg.norm(points[a] - points[b], axis=1) - rest)
-stats["max_stretch_mm"] = round(float(growth.max()) * 1000, 1)
-stats["stretched_edges"] = int((growth > 0.02).sum())
-
-tiles = []
-for pose in ({}, TEST_POSE):
-    set_pose(pose)
-    for yaw in (0, 90):
-        direction = Vector((math.sin(math.radians(yaw)), -math.cos(math.radians(yaw)), 0))
-        cam.location = Vector((0, 0, 0.95)) + direction * 5
-        cam.rotation_euler = (math.radians(90), 0, math.radians(yaw))
-        tile = out / f"_{name}_tile{len(tiles)}.png"
-        scene.render.filepath = str(tile)
-        bpy.ops.render.render(write_still=True)
-        image = bpy.data.images.load(str(tile))
-        tiles.append(np.array(image.pixels[:]).reshape(512, 384, 4))
-        bpy.data.images.remove(image)
-        tile.unlink()
-sheet = bpy.data.images.new("sheet", 384 * 4, 512)
-sheet.pixels = np.concatenate(tiles, 1).ravel()
-sheet.filepath_raw = str(out / f"{name}-poses.png")
-sheet.file_format = "PNG"
-sheet.save()
 
 (out / f"{name}.json").write_text(json.dumps(stats, indent=2))
 print(json.dumps(stats))
