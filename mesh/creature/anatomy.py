@@ -2,6 +2,7 @@
 head, which one trails behind. No animal has a name here, so one with three legs or none works like any other. It faces -Y."""
 import numpy as np
 from collections import namedtuple
+from weights import unit
 
 # joints: from where the part leaves the body to its tip. kind: leg, head, tail, limb (an arm, a wing or a fin) or bit (an ear, a horn).
 # side: 1 left, -1 right, 0 middle
@@ -215,11 +216,23 @@ class Anatomy:
         under = [self.v[on & (abs(self.v[:, 1] - y) < 0.02 * self.size.max()), 2].min(initial=self.tall) for y in places]
         return np.median(under) > 0.15 * self.tall
 
-    def find_feelers(self):
-        """The first pair of many legs is feelers when both reach further ahead than all that isn't leg, and clearly more to the front than the pair behind them."""
+    def girth(self, leg):
+        """How thick the skin is around the bones of a leg."""
+        out = []
+        for k, end in zip(leg.joints, leg.joints[1:]):
+            on = self.w[:, k] > 0.5
+            if on.any():
+                off, way = self.v[on] - self.at[k], unit(self.at[end] - self.at[k])
+                out.append(np.median(np.linalg.norm(off - np.outer(off @ way, way), axis=1)))
+        return np.median(out) if out else 0
+
+    def find_arms(self):
+        """The first pair of many legs is feelers, and that of a few is claws if it is thicker than the others, when both reach further
+        ahead than all that isn't leg, and clearly more to the front than the pair behind them. Returns whether there is one."""
         rows = sorted(((i, j) for i, j in enumerate(pairs(self)) if j is not None and i < j), key=lambda ij: sum(self.at[self.legs[i].joints[0], 1] for i in ij))
-        if len(rows) < 5:
-            return
+        thick = lambda row: np.mean([self.girth(self.legs[i]) for i in row])
+        if len(rows) < 3 or len(rows) < 5 and thick(rows[0]) < 1.25 * max(map(thick, rows[1:])):
+            return False
         body = np.isin(self.w.argmax(1), [k for leg in self.legs for k in self.below(leg.joints[0])], invert=True)
         def ahead(i):
             way = self.at[self.legs[i].joints[-1]] - self.at[self.legs[i].joints[0]]
@@ -228,6 +241,8 @@ class Anatomy:
         if all(self.at[self.legs[i].joints[-1], 1] < self.v[body, 1].min() for i in first) and min(ahead(i) for i in first) > max(ahead(i) for i in second) + 15:
             self.parts += [Part('limb', self.legs[i].joints, self.legs[i].side) for i in first]
             self.legs = [leg for i, leg in enumerate(self.legs) if i not in first]
+            return True
+        return False
 
     def release_legs(self):
         """What doesn't walk has fins where another has legs."""

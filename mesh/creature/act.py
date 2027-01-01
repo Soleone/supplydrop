@@ -35,11 +35,13 @@ class Mover:
         self.weight, self.light, self.heavy = weight, weight == 'light', weight == 'heavy'
         self.jaw, self.side, self.top, self.sole = jaw, turn(0, yaw), top, list(sole)
         self.way = way or ('walks' if a.legs else 'crawls')
+        claws = self.way in ('walks', 'crawls') and a.find_arms()
         # one on many legs walks on them, also when it is said to crawl
         self.many, self.creeps = self.way in ('walks', 'crawls') and a.many_legs(), self.way == 'crawls'
+        # those of a few legs are claws, which it carries instead of swinging them like arms
+        self.claws = claws and not self.many
         if self.many:
             self.way = 'walks'
-            a.find_feelers()
         if self.way != 'walks' and (self.way != 'flies' or len(a.legs) < 2):
             a.release_legs()
         if self.way == 'crawls':
@@ -561,7 +563,7 @@ class Mover:
             # small arms of one that carries its body level only bob along
             far = 26 if duty > 0.55 else 40
             far = 8 if two and not self.upright else far
-            arms = [(0, far * x) if self.hangs(limb) else (4 * up, 0) for limb, x in zip(self.limbs, swings)]
+            arms = [self.lifted(limb, 14 + 4 * up) if self.claws else (0, far * x) if self.hangs(limb) else (4 * up, 0) for limb, x in zip(self.limbs, swings)]
             if self.many:
                 arms = self.feeling(p)
             poses.append(self.calm(**c, wag=5, time=p, limbs=arms, feet=feet, wings=np.add(self.rest, (2 * up, 0, 0, 0))))
@@ -569,11 +571,12 @@ class Mover:
 
     def feeling(self, p, up=0):
         """Feelers held up off the ground, wherever they point, that take turns to reach higher."""
-        out = []
-        for limb in self.limbs:
-            way = unit((self.ends[limb.joints[-1]] - self.J[limb.joints[0]])[:2])
-            out.append((20 + up + 9 * np.sin(2 * np.pi * p + limb.side)) * np.array([abs(way[0]), -way[1]]))
-        return out
+        return [self.lifted(limb, 20 + up + 9 * np.sin(2 * np.pi * p + limb.side)) for limb in self.limbs]
+
+    def lifted(self, limb, much):
+        """Raises a limb by this many degrees, whichever way it points."""
+        way = unit((self.ends[limb.joints[-1]] - self.J[limb.joints[0]])[:2])
+        return much * np.array([abs(way[0]), -way[1]])
 
     def hangs(self, limb):
         way = unit(self.ends[limb.joints[-1]] - self.J[limb.joints[0]])

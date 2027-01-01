@@ -271,6 +271,20 @@ P = prober.deliver()['Crawl'][1]
 assert P[:, probing.v[:, 1] < -1.4, 2].min() > .015, P[:, probing.v[:, 1] < -1.4, 2].min()
 
 
+# The thick front pair of a crab are claws that it carries and strikes with. As thin as the others, they are legs.
+def crab(thick):
+    legs = [(s, y, s * .55, y * 1.6) for y in (-.05, .15, .35) for s in (-1, 1)]
+    return rigged(*creature(((0, -.25, .35), (0, .45, .35), .2), *(tube_ for s in (-1, 1) for tube_ in (((s * .12, -.3, .35), (s * .25, -.6, .35), thick), ((s * .25, -.6, .35), (s * .22, -.95, .06), thick))),
+        *(tube_ for s, y, x, far in legs for tube_ in (((s * .15, y, .35), (x, far, .4), .035), ((x, far, .4), (x * 1.25, far * 1.1, .04), .035)))))
+for thick, claws in ((.075, 2), (.035, 0)):
+    walker = Mover(crab(thick), 'walks')
+    assert (len(walker.legs), len(walker.limbs)) == (8 - claws, claws), (thick, len(walker.legs), len(walker.limbs))
+    if claws:
+        clips_, pinch = walker.deliver(), walker.a.v[:, 1] < -.85
+        assert clips_['Walk'][1][:, pinch, 2].min() > .05
+        assert np.ptp(clips_['Attack'][1][:, pinch, 2].mean(1)) > .1
+
+
 def patched(v, f, owner, parts, crawls=False):
     """Its rig, with these parts of it hard. owner: which tube each point is of."""
     from hard import on_skin
