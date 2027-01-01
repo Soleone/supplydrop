@@ -38,6 +38,18 @@ const posed = ({ broken, left = {}, grips = true, pupils = 1, headTorn = false }
   grips, drawnFace: { eyes: 1, pupils: 1, mouths: 1 }, face: { eyes: 1, pupils, mouths: 1 }, headTorn, headProblem: headTorn ? 'a hole in the brow' : '',
 });
 
+test('generate.check: a creature is picked by how well its body can move, before how fine it looks', async () => {
+  const fields = {};
+  const decide = async (question, schema, images) => {
+    fields[/one game (\w+)/.exec(question)[1]] = Object.keys(schema.properties);
+    return { pictures: images.map((_, i) => ({ image: i + 1, usable: true, reason: '' })), pick: 2, redraw: '', glows: false };
+  };
+  const pictures = await Promise.all([1, 2].map(() => sharp({ create: { width: 64, height: 64, channels: 3, background: 'grey' } }).png().toBuffer()));
+  assert.equal((await judgePictures(decide, { kind: 'creature', prompt: 'a snail', build: 'crawler' }, pictures)).pick, 1);
+  await judgePictures(decide, { kind: 'prop', prompt: 'a mug' }, pictures);
+  assert.ok(fields.creature.includes('moves') && fields.creature.includes('compared') && !fields.prop.includes('moves'));
+});
+
 test('generate.check: a character that looks right standing is refused for what breaks in its test poses', async () => {
   const sheet = (width, height) => sharp({ create: { width, height, channels: 3, background: 'grey' } }).png().toBuffer();
   const [drawing, preview, poses] = await Promise.all([sheet(64, 64), sheet(1024, 1024), sheet(2048, 2048)]);
