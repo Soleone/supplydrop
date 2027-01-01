@@ -35,8 +35,8 @@ class Leg:
     """Folds and stretches a chain of joints in the plane in which it bends at rest, so that its knee keeps its side. All its bends grow
     and shrink together, which keeps the zigzag of a hock."""
 
-    def __init__(self, line, like=None):
-        """like: the leg across from it, which shows better how both bend."""
+    def __init__(self, line, like=None, fore=False):
+        """like: the leg across from it, which shows better how both bend. fore: a front leg of four, which bends back at its elbow and ahead at its wrist."""
         self.line, self.bones = line, np.diff(line, axis=0)
         size = np.linalg.norm(self.bones, axis=1)
         chord = line[-1] - line[0]
@@ -59,7 +59,9 @@ class Leg:
             return
         most = abs(self.bends).max(initial=0)
         # how much each joint takes part in folding: as it is bent already, or the one in the middle
-        if weak or most < np.radians(8):
+        if weak and fore and len(self.bends) == 2:
+            self.fold = np.array([-0.8, 1])
+        elif weak or most < np.radians(8):
             self.fold = np.zeros(len(self.bends))
             if len(self.fold):
                 knee = abs(np.cumsum(size)[:-1] - size.sum() / 2).argmin()

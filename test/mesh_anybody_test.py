@@ -103,6 +103,11 @@ for line in ([(0, 0, 1), (0, .02, .5), (0, 0, 0)], [(0, 0, 1), (0, -.1, .6), (0,
         bends = [np.cross(a, b) @ hinge for a, b in zip(np.diff(x, axis=0), np.diff(x, axis=0)[1:])]
         assert all(b * k > -1e-6 for b, k in zip(bends, leg.fold)), (bends, leg.fold)
 
+# A front leg that stands nearly straight folds back at its elbow and ahead at its wrist, whichever way it happens to lean.
+for lean in (-.01, 0, .01):
+    x = Leg(np.array([(0, 0, 1), (0, lean, .64), (0, -lean, .32), (0, 0, 0)], float), fore=True).solve(np.zeros(3), np.array([0, 0, -.8]), np.eye(3))[0]
+    assert x[1, 1] > .05 and x[2, 1] < -.05, x
+
 # Without legs it crawls or swims, and an arm is not taken for a leg.
 snake = rigged(*creature(((0, -.9, .1), (0, .9, .1), .1)))
 assert not snake.legs and 'Crawl' in Mover(snake).deliver()

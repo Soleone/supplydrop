@@ -27,8 +27,8 @@ def ankle_height(a, leg):
             return z[i]
     return 0
 
-def bent(lines, hock=True):
-    """The shares of the way from hip to ankle at which these legs bend: at a knee, or at a knee and a hock."""
+def bent(lines, hock=True, fore=False):
+    """The shares of the way from hip to ankle at which these legs bend: at a knee, or at a knee and a hock. fore: at an elbow and a wrist."""
     s = np.linspace(0, 1, PLACES + 1)
     dense = [on(line, s * lengths(line)[-1]) for line in lines]
     def off(i, j):
@@ -43,9 +43,9 @@ def bent(lines, hock=True):
     n, short, thigh = PLACES, PLACES // 5, round(0.3 * PLACES)
     one = min(range(round(0.38 * PLACES), n - short + 1), key=lambda i: off(0, i) + off(i, n))
     rough = np.sqrt((off(0, one) + off(one, n)) / n / len(lines))
-    # one that is nearly straight bends in its middle
+    # one that is nearly straight bends in its middle, or where the front leg of an animal does
     if np.sqrt(off(0, n) / n / len(lines)) < 0.025:
-        return [0.5]
+        return [0.36, 0.68] if fore else [0.5]
     if not hock or one <= 0.62 * n and rough < 0.025:
         return [min(one / n, 0.62)]
     knee, hock = min(((i, j) for i in range(thigh, n - 2 * short + 1) for j in range(i + short, n - short + 1)), key=lambda p: off(0, p[0]) + off(*p) + off(p[1], n))
@@ -133,8 +133,10 @@ def down_to(line, h):
     return np.r_[line[:k + 1], [line[k] + t * (line[k + 1] - line[k])]]
 
 def give_knees(a):
-    """Rebuilds all legs. Returns for each which of its joints is the ankle and which leg stands across from it."""
+    """Rebuilds all legs. Returns for each which of its joints is the ankle, which leg stands across from it and whether it is a front leg of four."""
     across = pairs(a)
+    foot = [a.at[leg.joints[-1], 1] for leg in a.legs]
+    fore = [len(a.legs) == 4 and j is not None and max(foot[i], foot[j]) < np.mean(foot) for i, j in enumerate(across)]
     high = [ankle_height(a, leg) for leg in a.legs]
     line = lambda leg, h: down_to(a.at[leg.joints], h)
     bends = [None] * len(a.legs)
@@ -144,16 +146,16 @@ def give_knees(a):
         both = [i] if j is None else [i, j]
         high[i] = max(high[k] for k in both)
         lines = [line(a.legs[k], high[i]) for k in both]
-        bends[i] = bent(lines)
+        bends[i] = bent(lines, fore=fore[i])
         if len(bends[i]) > 1:
             ends = [bends[i][-1] * lengths(l)[-1] for l in lines]
             # one that is shorter below its hock than thick has its ankle there
             if all(lengths(l)[-1] - s < 1.2 * thick(a, a.legs[k].joints, s) for k, l, s in zip(both, lines, ends)):
                 high[i] = max(on(l, s)[2] - a.at[a.legs[k].joints, 2].min() for k, l, s in zip(both, lines, ends))
-                bends[i] = bent([line(a.legs[k], high[i]) for k in both], False)
+                bends[i] = bent([line(a.legs[k], high[i]) for k in both], False, fore[i])
         if j is not None:
             high[j], bends[j] = high[i], bends[i]
     for i, leg in enumerate(a.legs):
         a.legs[i] = leg._replace(joints=rebuild(a, leg, lengths(line(leg, high[i]))[-1], bends[i]))
     a.measure()
-    return [(len(b) + 1, j) for b, j in zip(bends, across)]
+    return [(len(b) + 1, j, front) for b, j, front in zip(bends, across, fore)]

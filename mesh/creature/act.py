@@ -70,8 +70,8 @@ class Mover:
         self.along_back()
         self.wings, self.raised = self.spread() if self.way == 'flies' else ({}, 0)
         self.limbs, self.bits = ([p for p in parts if not self.wings.keys() & p.joints] for parts in (self.limbs, self.bits))
-        self.legs, self.cruise, self.across = [], 0, [j for _, j in knees]
-        for leg, (k, _) in zip(a.legs, knees):
+        self.legs, self.cruise, self.across = [], 0, [j for _, j, _ in knees]
+        for leg, (k, _, fore) in zip(a.legs, knees):
             line = self.J[leg.joints]
             # skin at the height of the foot doesn't bend with the shin, or it would sink into the ground
             shin = [j for j in a.below(leg.joints[0]) if j not in a.below(leg.joints[k])]
@@ -81,11 +81,11 @@ class Mover:
             foot = np.flatnonzero(a.w[:, a.below(leg.joints[k])].sum(1) > 0.5)
             if not len(foot):
                 foot = np.argsort(np.linalg.norm(a.v - line[k], axis=1))[:20]
-            bend = Leg(line[:k + 1])
+            bend = Leg(line[:k + 1], fore=fore)
             self.legs.append(dict(joints=leg.joints, k=k, foot=foot, bend=bend, side=leg.side, goal=line[k], long=bend.long))
-        # the one of a pair that is bent more shows how both bend
-        for l, (_, j) in zip(self.legs, knees):
-            if j is not None and self.legs[j]['bend'].bow > l['bend'].bow:
+        # the one of a pair that is bent more shows how both bend, or the first one if neither is
+        for i, (l, (_, j, _)) in enumerate(zip(self.legs, knees)):
+            if j is not None and (self.legs[j]['bend'].bow, i) > (l['bend'].bow, j):
                 l['bend'] = Leg(l['bend'].line, self.legs[j]['bend'])
                 l['long'] = l['bend'].long
         # legs in front fold tighter in the air than those that trail behind, and one with a hock would curl up if it weren't stretched
