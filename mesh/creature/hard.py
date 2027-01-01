@@ -4,7 +4,7 @@ import numpy as np
 from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components, dijkstra
 from scipy.spatial import cKDTree
-from weights import step
+from weights import step, unit
 
 # how far from a hard part the flesh still goes with it, as a share of the creature's size
 GRIP = 0.035
@@ -210,6 +210,25 @@ def hinge_axis(v, f, sides):
     along = (ways @ n.T) ** 2
     return ways[((along * (1 - along)) @ area / area.sum() + 0.2 * ways[:, 1] ** 2).argmin()]
 
+def around(p, out, rise):
+    """How many degrees up from straight ahead each point is, and for a lid that reaches down behind its hinge more than 180."""
+    return (np.degrees(np.arctan2(p @ rise, p @ out)) + 135) % 360 - 135
+
+def hinge_at(seam, top, box, axis):
+    """Where of all places at which a lid touches what is under it the two part best, when it turns there, and the ways out from there and up. Patches that
+    were given to the wrong one of them touch the other too, but elsewhere."""
+    both, lid = np.concatenate([top, box]), np.arange(len(top) + len(box)) < len(top)
+    ahead = unit(np.array([0, -1.0, 0]) + axis[1] * axis)
+    rise = np.cross(axis, ahead)
+    rise = rise * np.sign(rise @ (top.mean(0) - box.mean(0)))
+    def parted(at, out):
+        order = lid[np.argsort(around(both - at, out, rise))]
+        # all up to some angle is the lower one, all above it the lid, which more likely opens ahead and has its hinge at its end
+        back = (both @ out).max() - at @ out
+        return ((~order).cumsum() + order[::-1].cumsum()[::-1]).max() / len(both) + 0.05 * back / np.ptp(both @ out) + 0.15 * (out is ahead)
+    places = seam[np.linspace(0, len(seam) - 1, 150).astype(int)]
+    return *max(((at, out) for at in places for out in (ahead, -ahead)), key=lambda one: parted(*one)), rise
+
 def sides(flat, v, f, on, axis):
     """Points all over the side walls of a part, as seen along the hinge. Teeth face every way, so they are left out."""
     f = f[on[f].all(1)]
@@ -239,6 +258,31 @@ def grown_on(v, f, some, other):
     e = np.concatenate([e, e[:, ::-1]])
     return some & np.isin(island, island[e[some[e[:, 0]] & other[e[:, 1]], 0]])
 
+def room(x, r, a, lid, share, near):
+    """How many degrees a lid can turn down before something under it, like a long tooth, comes out of its roof. x, r, a: where each point is along the
+    hinge, how far from it and at what angle."""
+    cell = np.round(x / (3 * near)).astype(int) * 1000 + np.round(r / (3 * near)).astype(int)
+    cells, cell = np.unique(cell, return_inverse=True)
+    roof = np.full(len(cells), -np.inf)
+    np.maximum.at(roof, cell[lid], a[lid])
+    under = ~lid & (share < 0.9) & (a < 180) & (r > 5 * near) & np.isfinite(roof[cell])
+    # what hangs on the lid by a share goes down with it by that much
+    left = (roof[cell] - a - np.degrees(near / np.maximum(r, near)))[under] / (1 - share[under])
+    return max(left.min(initial=np.inf), 0)
+
+def behind(v, f, part, near):
+    """Of which part the skin on the other side of the same wall is, for each point, and -1 where the wall is thicker than some length."""
+    n = np.zeros_like(v)
+    for k in range(3):
+        np.add.at(n, f[:, k], np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]))
+    n /= np.maximum(np.linalg.norm(n, axis=1), 1e-12)[:, None]
+    # the closest skin that faces the other way: a tooth in front of a wall has its own far side there, not the wall
+    at = cKDTree(np.c_[v, n * near]).query(np.c_[v, -n * near], k=12, distance_upper_bound=near)[1]
+    far_side = ((v[np.minimum(at, len(v) - 1)] - v[:, None]) * n[:, None]).sum(2) < 0
+    far_side &= at < len(v)
+    first = at[np.arange(len(v)), far_side.argmax(1)]
+    return np.where(far_side.any(1), part[np.minimum(first, len(v) - 1)], -1)
+
 def lid(v, f, part, parts):
     """The part that swings open on another one: its share in each point of the skin, a point on its hinge, the axis about which it opens,
     how many degrees it was modelled open, and which part each point is of now. None if there is none."""
@@ -248,29 +292,20 @@ def lid(v, f, part, parts):
         return None
     under = [p['name'] for p in parts].index(parts[i]['hingedOn'])
     top, box, big = v[part == i], v[part == under], np.ptp(v, 0).max()
-    gap = cKDTree(box).query(top)[0]
-    seam = top[gap <= max(0.02 * big, np.quantile(gap, 0.01))]
-    # where it was modelled closed the whole rim touches, and the hinge is at the back
-    seam = seam[seam[:, 1] > seam[:, 1].max() - 0.12 * np.ptp(top[:, 1])]
-    hinge = np.median(seam, 0)
     axis = hinge_axis(v, f, [part == i, part == under])
-    ahead = top.mean(0) - hinge
-    ahead -= ahead @ axis * axis
-    # as seen along the hinge: how far out and how high up each point is, from the middle of the lower part
-    out = (top.mean(0) + box.mean(0)) / 2 - hinge
-    out[2] = 0
-    out -= out @ axis * axis
-    out /= np.linalg.norm(out)
-    rise = np.cross(axis, out)
-    axis, rise = (axis, rise) if rise @ ahead > rise @ (box.mean(0) - hinge) else (-axis, -rise)
-    polar = lambda p: (np.hypot((p - hinge) @ out, (p - hinge) @ rise), np.degrees(np.arctan2((p - hinge) @ rise, (p - hinge) @ out)))
+    gap = cKDTree(box).query(top)[0]
+    # as seen along the hinge: how far out and how high up each point is
+    hinge, out, rise = hinge_at(top[gap <= max(0.02 * big, np.quantile(gap, 0.01))], top, box, axis)
+    axis = np.cross(out, rise)
+    def polar(p):
+        return np.hypot((p - hinge) @ out, (p - hinge) @ rise), around(p - hinge, out, rise)
     # the lower one may carry legs or handles that stand out from its sides, the lid hardly does
     ends = np.quantile((top - hinge) @ axis, (0.005, 0.995))
     def walls(p):
         x = (p - hinge) @ axis
         return np.minimum(abs(x - ends[0]), abs(x - ends[1])) < 0.06 * np.ptp(ends)
     # at how many degrees the side walls of the lower one end, where no teeth stick out
-    r, a = polar(box[walls(box)])
+    r, a = polar(box[walls(box) & ((box - hinge) @ out > 0)])
     rows = [a[(r > s * r.max()) & (r <= (s + 0.1) * r.max())] for s in (0.4, 0.5, 0.6, 0.7)]
     below = np.median([np.percentile(row, 97) for row in rows if len(row) > 3])
     flat = np.c_[(v - hinge) @ out, (v - hinge) @ rise]
@@ -283,7 +318,11 @@ def lid(v, f, part, parts):
     # no teeth there, which may well reach across
     edge = (v - hinge) @ out < 0.2 * np.ptp((box - hinge) @ out)
     edge[both] |= walls(v[both])
-    part[edge & (part == under) & (a > middle) & (r > 0.03 * big)] = i
-    a, b = far(v, f, part == under), far(v, f, part == i)
-    share = step((a / np.maximum(a + b, 1e-9) - 0.25) / 0.6)
-    return dict(hinge=hinge, axis=axis, lid=np.where(part == i, 1, np.where(part >= 0, 0, share)), open=opened, part=part)
+    part[edge & (part == under) & (a > middle) & (a < 180) & (r > 0.03 * big)] = i
+    # the lining of the lid goes with its outside, whatever it was taken for
+    part[(part != i) & (behind(v, f, part, 0.08 * big) == i) & (a > middle) & (a < 180)] = i
+    low, high = far(v, f, part == under), far(v, f, part == i)
+    share = step((low / np.maximum(low + high, 1e-9) - 0.25) / 0.6)
+    share = np.where(part == i, 1, np.where(part >= 0, 0, share))
+    opened = min(opened, room((v - hinge) @ axis, r, a, part == i, share, 0.02 * big))
+    return dict(hinge=hinge, axis=axis, lid=share, open=opened, part=part)

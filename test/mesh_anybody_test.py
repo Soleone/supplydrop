@@ -381,6 +381,22 @@ for extra, of in ((handles, [0, 0]), ([fang], [1])):
     ahead = v_[:, 1] < found['hinge'][1] - .1
     assert (found['part'] == whose)[ahead].all(), (of, v_[ahead & (found['part'] != whose)])
 
+# Half the back wall of the lid was taken for a piece of the chest: the lid still turns at its back edge and gets its wall back.
+torn = part.copy()
+torn[lid_ & (d['v'][:, 1] > .33) & (d['v'][:, 0] > 0)] = 0
+found = lid(d['v'], f, torn, parts)
+assert abs(found['hinge'] - d['hinge'])[1:].max() < .03, (found['hinge'], d['hinge'])
+assert (found['part'] == part)[lid_].mean() > .95, (found['part'] == part)[lid_].mean()
+# So does its lining, which nothing but the wall between them ties to it.
+inner, in_faces = solid((0, 0, .8), (.36, .36, .06))
+inner = (inner - [0, .4, .68]) @ opened.T + [0, .4, .68]
+found = lid(np.concatenate([v, inner]), np.concatenate([f, in_faces[:, ::-1] + len(v)]), np.r_[part, np.full(len(inner), -1)], parts)
+assert (found['part'][len(v):] == 1).mean() > .95, (found['part'][len(v):] == 1).mean()
+# A tooth that would stand out of the roof of the lid keeps it from shutting all the way.
+tooth = tube((.2, -.3, .6), (.2, -.3, .93), .02)
+found = lid(np.concatenate([v, tooth[0]]), np.concatenate([f, tooth[1] + len(v)]), np.r_[part, np.zeros(len(tooth[0]), int)], parts)
+assert 5 < found['open'] < d['open'] - 5, (found['open'], d['open'])
+
 # A mouth that cuts through a hard part takes all of it along or nothing, and the flesh beside it follows.
 from hard import on_one_side
 block, sides_ = solid((0, 0, 0), (.5, .1, .1), 24)

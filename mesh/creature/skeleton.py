@@ -378,6 +378,10 @@ def fit(v, f, hard=None, crawls=False, faces='unknown', head=None):
         joints, parents, skin, feet, sockets, *carried = laid
         carried = dict(zip(('carried', 'load'), carried))
     opens = hard and lid(v, f, *hard) or open_mouth(v, f, joints, parents, skin, feet, sockets, carried.get('skull')) or {}
+    if 'lid' in opens:
+        # the lining that turned out to be the lid's is as stiff as the rest of it
+        stiff = opens['part'] >= 0
+        skin[stiff & (hard[0] < 0)] = skin[np.argmax(stiff & (hard[0] >= 0) & (opens['lid'] == 1))]
     if hard and 'jaw' in opens:
         opens = opens | dict(jaw=on_one_side(v, f, hard[0], opens['jaw']))
     return dict(v=v, joints=joints, parents=parents, skin=skin, feet=np.array(feet, int), sockets=np.array(sockets, int).reshape(-1, 2), **((dict(part=hard[0]) if hard else {}) | opens | carried))
