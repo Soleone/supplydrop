@@ -113,6 +113,41 @@ def carry(v, joints, parents, skin, feet, sockets, part):
     to[list(one)] = first
     return *merge(to, joints, parents, skin, feet, sockets), int((to[:first] == np.arange(first)).sum()), int(shell)
 
+def faces(v, f, on):
+    """The way the triangles between these points face, and their areas."""
+    n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])[on[f].all(1)]
+    area = np.linalg.norm(n, axis=1)
+    return n[area > 0] / area[area > 0, None], area[area > 0]
+
+def hinge_axis(v, f, sides, out):
+    """The level line that a lid turns about: the walls of both parts lie along it or stand across it, and it runs across the way out from the hinge."""
+    n, area = (np.concatenate(x) for x in zip(*(faces(v, f, on) for on in sides)))
+    yaw, tilt = (x.ravel() for x in np.meshgrid(np.radians(np.arange(0, 180, 2)), np.radians(np.arange(-16, 17, 2))))
+    ways = np.c_[np.cos(yaw) * np.cos(tilt), np.sin(yaw) * np.cos(tilt), np.sin(tilt)]
+    along = (ways @ n.T) ** 2
+    flat = out[:2] / np.linalg.norm(out[:2])
+    return ways[((along * (1 - along)) @ area / area.sum() + 0.2 * (ways[:, :2] @ flat) ** 2).argmin()]
+
+def sides(flat, v, f, on, axis):
+    """Points all over the side walls of a part, as seen along the hinge. Teeth face every way, so they are left out."""
+    f = f[on[f].all(1)]
+    n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
+    area = np.linalg.norm(n, axis=1)
+    wall = abs(n @ axis) > 0.9 * area
+    dice = np.random.default_rng(0)
+    pick = dice.choice(np.flatnonzero(wall), 4000, p=area[wall] / area[wall].sum())
+    w = dice.dirichlet((1, 1, 1), len(pick))
+    return (flat[f[pick]] * w[:, :, None]).sum(1)
+
+def shuts(top, box, near):
+    """How many degrees a lid can turn down before its side walls are in those of what it lies on."""
+    walls = cKDTree(box)
+    def inside(angle):
+        c, s = np.cos(np.radians(-angle)), np.sin(np.radians(-angle))
+        return (walls.query(top @ np.array([[c, s], [-s, c]]))[0] < near).mean()
+    first = inside(0)
+    return float(next((angle - 1 for angle in range(1, 91) if inside(angle) > first + 0.04), 0))
+
 def lid(v, f, part, parts):
     """The part that swings open on another one: its share in each point of the skin, a point on its hinge, the axis about which it opens,
     how many degrees it was modelled open, and which part each point is of now. None if there is none."""
@@ -127,8 +162,7 @@ def lid(v, f, part, parts):
     # where it was modelled closed the whole rim touches, and the hinge is at the back
     seam = seam[seam[:, 1] > seam[:, 1].max() - 0.12 * np.ptp(top[:, 1])]
     hinge = np.median(seam, 0)
-    axis = np.linalg.svd(seam - seam.mean(0), full_matrices=False)[2][0]
-    axis = axis if abs(axis[2]) < 0.5 else np.array([1.0, 0, 0])
+    axis = hinge_axis(v, f, [part == i, part == under], (top.mean(0) + box.mean(0)) / 2 - hinge)
     ahead = top.mean(0) - hinge
     ahead -= ahead @ axis * axis
     # as seen along the hinge: how far out and how high up each point is, from the middle of the lower part
@@ -142,13 +176,13 @@ def lid(v, f, part, parts):
     def walls(p):
         x = (p - hinge) @ axis
         return np.minimum(x - x.min(), x.max() - x) < 0.06 * np.ptp(x)
-    def rim(p, low):
-        """At how many degrees its side walls end, where no teeth stick out."""
-        r, a = polar(p[walls(p)])
-        rows = [a[(r > s * r.max()) & (r <= (s + 0.1) * r.max())] for s in (0.4, 0.5, 0.6, 0.7)]
-        return np.median([np.percentile(row, 3 if low else 97) for row in rows if len(row) > 3])
-    over, below = rim(top, True), rim(box, False)
-    opened = float(np.clip(over - below, 0, 90))
+    # at how many degrees the side walls of the lower one end, where no teeth stick out
+    r, a = polar(box[walls(box)])
+    rows = [a[(r > s * r.max()) & (r <= (s + 0.1) * r.max())] for s in (0.4, 0.5, 0.6, 0.7)]
+    below = np.median([np.percentile(row, 97) for row in rows if len(row) > 3])
+    flat = np.c_[(v - hinge) @ out, (v - hinge) @ rise]
+    opened = shuts(*(sides(flat, v, f, part == k, axis) for k in (i, under)), 0.01 * big)
+    over = below + opened
     # a patch may reach across the gap beside the hinge
     (r, a), middle, both = polar(v), (over + below) / 2, np.isin(part, [i, under])
     part = part.copy()

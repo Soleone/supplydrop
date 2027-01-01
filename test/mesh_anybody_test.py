@@ -321,6 +321,8 @@ from anybody import bent, build
 rig, clips, _ = build(d, f, 'walks')
 assert 'Jaw' in rig.names
 chest, lid_ = part == 0, part == 1
+# shut, it lies on the chest and not in it
+assert rig.v[lid_, 2].min() > rig.v[chest, 2].max() - 0.03 * np.ptp(rig.v, 0).max(), (rig.v[lid_, 2].min(), rig.v[chest, 2].max())
 for name, clip in clips.items():
     P = np.array(clip[1])
     assert max(bent(rig.v[on], P[:, on]) for on in (chest, lid_)) < 0.001, name
