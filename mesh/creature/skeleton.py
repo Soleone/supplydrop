@@ -360,7 +360,7 @@ def fit(v, f, hard=None, crawls=False, faces='unknown'):
     joints, parents, skin, feet, sockets = skeleton(v, f)
     if hard:
         from hard import carry, lid, off_legs, on_one_side, stiffen
-        hard = off_legs(hard[0], parents, skin, feet), hard[1]
+        hard = off_legs(v, hard[0], parents, skin, feet), hard[1]
         joints, parents, skin, feet, sockets = stiffen(v, f, joints, parents, skin, feet, sockets, *hard)
     v, joints = level(v, joints, feet)
     # its middle over the origin, its soles on the ground

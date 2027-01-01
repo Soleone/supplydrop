@@ -43,9 +43,9 @@ def far(v, f, on):
     web = coo_matrix((np.linalg.norm(v[e[:, 0]] - v[e[:, 1]], axis=1) + 1e-9, (spot[e[:, 0]], spot[e[:, 1]])), (spot.max() + 1,) * 2).tocsr()
     return np.minimum(dijkstra(web, False, np.unique(spot[on]), min_only=True)[spot], np.ptp(v, 0).max())
 
-def off_legs(part, parents, skin, feet):
+def off_legs(v, part, parents, skin, feet):
     """The part of each point without the pieces of legs that came along with it, as a patch may reach from a body onto a leg. A leg that is hard all over stays so."""
-    part, forks = part.copy(), np.bincount(parents[1:], minlength=len(parents)) > 1
+    was, part, forks = part, part.copy(), np.bincount(parents[1:], minlength=len(parents)) > 1
     for foot in feet:
         leg = [foot]
         while parents[leg[-1]] >= 0 and not forks[parents[leg[-1]]]:
@@ -54,6 +54,10 @@ def off_legs(part, parents, skin, feet):
         on = skin[:, leg[:-1]].sum(1) > 0.5
         if on.any() and (part[on] >= 0).mean() < 0.7:
             part[on] = -1
+    # the joints of short legs also move some of the body, which lies within the rest of it
+    for i in np.unique(part[part >= 0]):
+        box, lost = v[part == i], (was == i) & (part < 0)
+        part[lost & (v >= box.min(0) - 1e-6).all(1) & (v <= box.max(0) + 1e-6).all(1)] = i
     return part
 
 def stiffen(v, f, joints, parents, skin, feet, sockets, part, parts):

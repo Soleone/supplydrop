@@ -10,7 +10,7 @@ from act import Mover
 from anatomy import Anatomy
 from gape import mouth
 from controls import Leg, spin
-from skeleton import facing, skeleton
+from skeleton import facing, fit, skeleton
 
 
 def tube(a, b, r, n=16):
@@ -107,6 +107,14 @@ for line in ([(0, 0, 1), (0, .02, .5), (0, 0, 0)], [(0, 0, 1), (0, -.1, .6), (0,
 snake = rigged(*creature(((0, -.9, .1), (0, .9, .1), .1)))
 assert not snake.legs and 'Crawl' in Mover(snake).deliver()
 assert 'Swim' in Mover(rigged(*creature(((0, -.5, .5), (0, .5, .5), .2), ((-.7, 0, .5), (.7, 0, .5), .04))), 'swims').deliver()
+# A worm that lies in a curve has a tail, though that ends beside it, and strikes with its front raised while its tail stays down.
+way = [(x, y, .2) for x, y in ((-.3, -.95), (-.3, -.5), (-.3, -.1), (-.15, .2), (.15, .45), (.5, .65))]
+worm = rigged(*creature(*((a, b, r) for a, b, r in zip(way, way[1:], (.12, .2, .17, .13, .09)))))
+assert any(part.kind == 'tail' for part in worm.parts), str(worm)
+threat = Mover(worm, 'crawls').deliver()['Threat'][1]
+first, last = worm.v[:, 1] < -.9, worm.v[:, 0] > .45
+rise = np.ptp(threat[:, first, 2].mean(1))
+assert rise > .3 and np.ptp(threat[:, last, 2].mean(1)) < .5 * rise
 # Water has no floor: it moves the same wherever it is.
 fish = lambda high: Mover(rigged(*creature(((0, -.5, .5 + high), (0, .5, .5 + high), .2), ((-.7, 0, .5 + high), (.7, 0, .5 + high), .04), ((0, .5, .5 + high), (0, 1, .6 + high), .05))), 'swims').deliver()
 here, up = fish(0), fish(.5)
@@ -288,7 +296,6 @@ for thick, claws in ((.075, 2), (.035, 0)):
 def patched(v, f, owner, parts, crawls=False):
     """Its rig, with these parts of it hard. owner: which tube each point is of."""
     from hard import on_skin
-    from skeleton import fit
     part = on_skin(v, dict(v=v, f=f, patch=owner + 1), parts)
     return fit(v, f, (part, parts), crawls), part
 
@@ -372,13 +379,18 @@ for cut, goes in ((.45, 0), (.1, 1)):
     assert (jaw[plate == 0] == goes).all(), (cut, goes)
     assert abs(jaw[(plate < 0) & (block[:, 0] < -.2)]).max() == 0
 
-# A patch of the chest that runs on down a leg doesn't glue that leg to it.
-slip = np.where((owner == 1) & (v[:, 2] < .15), 0, part)
-loose = fit(v, f, (slip, parts))
-assert (loose['part'] == part).all() and len(loose['feet']) == 4
+# A patch of a body that runs on down a leg doesn't glue that leg to it. What the leg moves of the body itself stays hard, and so does an all hard leg.
+from hard import off_legs
+body_, leg_ = solid((0, 0, 1), (.5, .5, .2))[0], solid((.8, 0, .5), (.05, .05, .5), 24)[0]
+both, out_ = np.r_[body_, leg_], np.r_[(body_[:, 0] > .4) & (abs(body_[:, 1]) < .2), np.full(len(leg_), True)]
+skin = np.c_[~out_, np.zeros(len(both)), out_, np.zeros(len(both))].astype(float)
+on_leg = np.arange(len(both)) >= len(body_)
+for down, left in ((.7, 0), (-1, 1)):
+    kept = off_legs(both, np.where(~on_leg | (both[:, 2] > down), 0, -1), np.array([-1, 0, 1, 2]), skin, np.array([3]))
+    assert (kept[~on_leg] == 0).all() and (kept[on_leg] == 0).mean() == left, (down, (kept[on_leg] == 0).mean())
 
 # Told where its face is, it ends up looking ahead however it stood, also where nothing in its shape says which end that is.
-from skeleton import fit, turned
+from skeleton import turned
 chest_, faces_ = v, f
 ahead_ = fit(chest_, faces_, (part, parts))
 assert ahead_['hinge'][1] > .3

@@ -132,7 +132,9 @@ def build(d, f, way, weight='normal'):
     if glides and a.head is not None:
         a.parts = [p._replace(joints=a.path(a.skull)[1:] or p.joints) if p.kind == 'head' else p for p in a.parts]
     top, sole = give_load(a, d) if glides else (None, [])
-    if way == 'crawls' and top is None and not a.many_legs() and (line := snake.middle(a)) is not None:
+    stiff = 'part' in d and (d['part'] >= 0).any()
+    # a snake bends everywhere
+    if way == 'crawls' and top is None and not stiff and not a.many_legs() and (line := snake.middle(a)) is not None:
         return snake.build(a, f, *line, jaw, PACE[weight])
     mover = Mover(a, way, jaw, d['yaw'] if 'jaw' in d else 0, weight, top, sole, 'lid' in d)
     if 'lid' in d:
@@ -142,7 +144,7 @@ def build(d, f, way, weight='normal'):
     if way == 'flies' and {np.sign(a.at[k, 0]) for k in mover.wings} != {-1, 1}:
         raise Reject('No wings stand out on both sides of this mesh')
     clips = mover.deliver()
-    for i in np.unique(d['part'][d['part'] >= 0]) if 'part' in d else ():
+    for i in np.unique(d['part'][d['part'] >= 0]) if stiff else ():
         on = d['part'] == i
         for name, clip in clips.items():
             if bent(a.v[on], np.array(clip[1])[:, on]) > BENDS * a.size.max():

@@ -141,7 +141,12 @@ class Anatomy:
             back = [i for i in free if i not in spine]
             if back:
                 tail = max(back, key=behind)
-                if behind(tail) > (max(self.at[leg.joints[0], 1] for leg in self.legs) if self.legs else base[1]) + 0.08 * big:
+                # the body of a worm may lie in a curve, and then ends beside it
+                far = lambda i: np.linalg.norm(np.diff(self.at[[k for k in self.path(i) if k not in spine[1:]]], axis=0), axis=1).sum()
+                curved = [i for i in back if not self.legs and twin.get(i) is None and self.at[i, 1] > base[1] + 0.08 * big and far(i) > 0.5 * big]
+                if curved:
+                    self.tail = max(curved, key=far)
+                elif behind(tail) > (max(self.at[leg.joints[0], 1] for leg in self.legs) if self.legs else base[1]) + 0.08 * big:
                     self.tail = tail
         self.trunk = sorted(body)
         if self.head is not None:

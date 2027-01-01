@@ -40,6 +40,10 @@ class Mover:
         self.many, self.creeps = self.way in ('walks', 'crawls') and a.many_legs(), self.way == 'crawls'
         # those of a few legs are claws, which it carries instead of swinging them like arms
         self.claws = claws and not self.many
+        # a long one without legs or a sole has a back that can rise too, whichever way it lies
+        _, (long, wide), lies = np.linalg.svd(a.v[:, :2] - a.v[:, :2].mean(0), full_matrices=False)
+        self.lies = lies[0] * (np.sign(lies[0, 1]) or 1)
+        self.worm = self.way == 'crawls' and not a.legs and not self.many and not self.sole and long > 1.8 * wide
         if self.many:
             self.way = 'walks'
         if self.way != 'walks' and (self.way != 'flies' or len(a.legs) < 2):
@@ -116,13 +120,19 @@ class Mover:
         self.kneels = self.way == 'flies' and tall <= long
 
     def along_back(self):
-        """The joints of a long back, wherever its root is, and how far along each is: 0 at the first pair of legs, 1 at the next one."""
+        """The joints of a long back, wherever its root is, and how far along each is: 0 at the first pair of legs, 1 at the next one.
+        One without legs is measured as if it had five pairs from end to end."""
         self.back, self.rank = [], {}
-        if not self.many:
+        if not (self.many or self.worm):
             return
         a = self.a
         # a wide body has more than one line of joints side by side
-        self.back = sorted({*a.trunk, *self.neck, *self.tail[:1]})
+        self.back = sorted({*a.trunk, *self.neck, *self.tail[:None if self.worm else 1]})
+        if self.worm:
+            self.rows = 5
+            skin = a.v[:, :2] @ self.lies
+            self.rank = dict(enumerate((self.J[:, :2] @ self.lies - skin.min()) / np.ptp(skin) * (self.rows - 1)))
+            return
         hips = np.sort([self.J[l.joints[0], 1] for l in a.legs])
         # of both legs of each pair together
         rows = max(sum(l.side == s for l in a.legs) for s in (-1, 1))
@@ -807,7 +817,7 @@ class Mover:
             out['Threat'] = self.keyed(72, move={0: z, 14: (0, 0.10 * lunge, 0.02), 22: (0, -0.25 * lunge, -0.08), 48: (0, -0.2 * lunge, -0.07), 72: z}, turn={0: z, 14: (-8, 0, 0), 22: (2, 0, 0), 48: (0, 0, 0), 72: z}, spine={0: o, 14: (-5, 0), 22: (3, 0), 48: (2, 0), 72: o},
                 wings={0: rest, 10: wing(14, 0, 0.9), 26: wing(46, 10, 0.1), 34: wing(36, -4, 0.15), 42: wing(44, 6, 0.1), 52: wing(38, 0, 0.2), 72: rest}, neck={0: o, 14: (-24, 0), 22: (14, 0), 28: (10, 8), 36: (10, -8), 44: (8, 4), 52: (4, 0), 72: o},
                 head={0: o, 14: (12, 0), 22: (-14, 0), 28: (-12, 5), 36: (-12, -5), 48: (-10, 0), 72: o}, tail={0: o, 16: (6, 0), 30: (14, 16), 42: (12, -16), 54: (8, 6), 72: o}, jaw={0: (0,), 12: (4,), 15: (6,), 21: (36,), 28: (31,), 33: (36,), 40: (32,), 46: (34,), 56: (6,), 72: (0,)}), False, 0
-        if self.many:
+        if self.many or self.worm:
             out |= self.reared()
         out['Hit'] = self.keyed(18, move={0: z, 3: (0.05, 0.14, -0.10), 18: z}, turn={0: z, 3: (-6, -9, 6), 9: (2, 3, -2), 18: z}, spine={0: o, 3: (-4, -8), 18: o}, wings={0: rest, 3: wing(45, 20, 0.5), 9: wing(-10 + 20 * self.folds, -10, 0.8), 18: rest}, neck={0: o, 3: (-16, 18), 9: (5, -5), 18: o}, tail={0: o, 4: (10, -30), 11: (0, 10), 18: o}, jaw={0: (0,), 3: (20,), 10: (4,), 18: (0,)}, arms={0: o, 3: (14, 20), 18: o}), False, 0
         if self.hops:
