@@ -64,10 +64,10 @@ export async function buildUntilGood(item, kind, { find, post, run, draw, pictur
     const failedFrom = take => failed.filter(({ from }) => cutoutOf.get(from) === take.id).length;
     if (failed.length >= most.meshes) throw new Error(`No mesh passed the check. The last one: ${rejected?.reason}`);
     if (rejected && failedFrom(image) < most.meshesPerPicture) {
-      // Most of what is wrong with a prop is on the side the picture doesn't show, such as a second lock, and comes back
-      // with every seed. So the next mesh is shown the back as well.
+      // Most of what is wrong is on the side the picture doesn't show, such as a second lock or a hole in a shell, and comes
+      // back with every seed. So the next mesh is shown the back as well.
       const { back, meshModel } = draft.settings;
-      const turned = kind === 'prop' && !back && !draft.skinOf && Boolean(meshModels[meshModel]?.back);
+      const turned = kind !== 'character' && !back && !draft.skinOf && Boolean(meshModels[meshModel]?.back);
       if (turned) await post({ action: 'set', id: draft.id, back: true });
       await build(draft, turned ? 'cutout' : 'mesh');
       continue;

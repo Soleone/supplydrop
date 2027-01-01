@@ -137,6 +137,8 @@ test('generate.moves: a creature that breaks when it moves is built again, and o
   const [draft] = meshes.drafts().drafts;
   assert.equal(draft.error, undefined);
   assert.deepEqual(draft.takes.finish.map(take => [take.review.ok, take.review.reason]), [[false, 'In Attack: its planks bend'], [true, 'fine It hardly moves in Attack.']]);
+  // The second mesh is shown the side that the first had to make up.
+  assert.deepEqual(draft.takes.cutout.map(({ back }) => Boolean(back)), [false, true]);
 });
 
 test('generate.hard: the parts of a creature that cannot bend are found once for each mesh', async t => {
