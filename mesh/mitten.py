@@ -19,12 +19,17 @@ HALF = .5
 BENDS = (.4, .72), (.45, .75)
 
 
-def along_skin(points, triangles, starts):
-    """How far each point is from the starts over the skin. Shells closer than 3 mm count as joined."""
+def tree_of(points):
     tree = KDTree(len(points))
     for i, point in enumerate(points):
         tree.insert(point, i)
     tree.balance()
+    return tree
+
+
+def along_skin(points, triangles, starts):
+    """How far each point is from the starts over the skin. Shells closer than 3 mm count as joined."""
+    tree = tree_of(points)
     links = [[(j, apart) for _, j, apart in tree.find_range(point, .003)] for point in points]
     for a, b in np.unique(np.sort(np.concatenate([triangles[:, [0, 1]], triangles[:, [1, 2]], triangles[:, [2, 0]]]), 1), axis=0):
         apart = float(np.linalg.norm(points[a] - points[b]))
@@ -138,7 +143,10 @@ def mitten(points, triangles, wrist):
             left -= near_by
             piece += near_by
         pieces.append(np.array(piece))
-    pieces = [piece for piece in pieces if len(piece) > .01 * len(points)]
+    # Scraps of skin from inside the hand, and bumps on it, point anywhere.
+    pieces = [piece for piece in pieces if len(piece) > .05 * len(points)]
+    if not pieces:
+        return None
     thumb = min(pieces, key=lambda piece: far[piece].max())
     far, finger = far / long, np.ones(len(points), bool)
     if len(pieces) > 1 and far[thumb].max() < .88:
@@ -157,6 +165,13 @@ def mitten(points, triangles, wrist):
     share[:, 1] = steps[0] - steps[1]
     share[:, 2] = steps[1] - steps[2]
     share[:, 3] = steps[2]
+    # Loose shells inside a finger, which the walk over the skin reached by another way, bend with the skin around them.
+    tree = tree_of(points)
+    around = np.array([[i for _, i, _ in tree.find_n(point, 12)] for point in points])
+    bent = share @ np.arange(4)
+    typical = around[np.arange(len(points)), np.argsort(bent[around], 1)[:, around.shape[1] // 2]]
+    loose = abs(bent - bent[typical]) > .6
+    share[loose] = share[typical[loose]]
     # Between the thumb and the fingers the skin stretches instead of tearing.
     for _ in range(3):
         share = blurred(share, links)
