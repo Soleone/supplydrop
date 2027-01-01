@@ -2,7 +2,8 @@ import { judgeGlow, judgeMesh, judgePictures } from './checks.js';
 import { wanted } from './drafts.js';
 import { meshModels } from './generation-models.js';
 
-// How often a design is tried before it is left for the user: rounds of pictures, meshes from one picture, meshes in all.
+// How often a design is tried before it is left for the user: rounds of pictures, meshes from one picture while another
+// can still be drawn, meshes in all.
 const most = { rounds: 3, meshesPerPicture: 2, meshes: 4 };
 // How strongly things glow until someone changes it.
 export const glowStrength = 3;
@@ -72,7 +73,7 @@ export async function buildUntilGood(item, kind, { find, post, run, draw, pictur
       await build(draft, turned ? 'cutout' : 'mesh');
       continue;
     }
-    if (item.approved) throw new Error(`No mesh of this picture passed the check. The last one: ${rejected?.reason}`);
+    if (item.approved) { await build(draft, 'mesh'); continue; }
     const fresh = draft.takes.image.filter(take => !take.review);
     if (fresh.length) {
       const { verdicts, pick, redraw, glows } = await judgePictures(decide('picture'), { kind, prompt: wanted(draft), build: draft.settings.build, assembly: draft.settings.assembly }, await Promise.all(fresh.map(take => picture(draft, take))));
@@ -85,7 +86,11 @@ export async function buildUntilGood(item, kind, { find, post, run, draw, pictur
     }
     const untried = draft.takes.image.find(take => take.review.ok && !failedFrom(take));
     if (untried) { await post({ action: 'pick', id: draft.id, step: 'image', take: untried.id }); continue; }
-    if (item.rounds >= most.rounds) throw new Error(rejected ? `No mesh passed the check. The last one: ${rejected.reason}` : `No picture passed the check. The last one: ${draft.takes.image.at(-1)?.review.reason}`);
-    await draw(item);
+    if (item.rounds < most.rounds) { await draw(item); continue; }
+    // No more pictures, so the meshes that are left come from a good one.
+    const good = draft.takes.image.find(take => take.review.ok);
+    if (!good) throw new Error(`No picture passed the check. The last one: ${draft.takes.image.at(-1)?.review.reason}`);
+    if (good.id === image?.id) await build(draft, 'mesh');
+    else await post({ action: 'pick', id: draft.id, step: 'image', take: good.id });
   }
 }

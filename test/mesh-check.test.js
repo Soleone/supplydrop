@@ -77,17 +77,28 @@ test('generate.check: without an answer about its colors, nothing glows', async 
   assert.match(finish.warnings.at(-1), /^Nothing checked this, and nothing glows/);
 });
 
-test('generate.check: when only the meshes of the last picture failed, the error is about a mesh', async t => {
+test('generate.check: the only good picture, found in the last round, gets all the meshes that are left', async t => {
   const { directory, meshes } = fixture(t);
-  seeingCodex(t, directory, [seen(false), seen(false), seen(true), mesh(false), back, mesh(false)]);
+  seeingCodex(t, directory, [seen(false), seen(false), seen(true), mesh(false), back, mesh(false), mesh(false), mesh(false)]);
   await meshes.draft({ ...lid, auto: true });
   await meshes.wait();
   assert.match(meshes.drafts().drafts[0].error.message, /^No mesh passed the check. The last one: a hole/);
+  assert.equal(meshes.drafts().drafts[0].takes.mesh.length, 4);
+});
+
+test('generate.check: once nothing more can be drawn, an earlier good picture is built again', async t => {
+  const { directory, meshes } = fixture(t);
+  seeingCodex(t, directory, [seen(true), mesh(false), back, mesh(false), seen(false), seen(false), mesh(true)]);
+  await meshes.draft({ ...lid, auto: true });
+  await meshes.wait();
+  const [draft] = meshes.drafts().drafts;
+  assert.equal(draft.error, undefined);
+  assert.deepEqual([draft.takes.image.length, draft.takes.mesh.length], [3, 3]);
 });
 
 test('generate.check: a picture the user picked stays, and step by step the check is only a hint', async t => {
   const { directory, meshes } = fixture(t);
-  seeingCodex(t, directory, [seen(false, { glows: true }), mesh(false), back, mesh(false)]);
+  seeingCodex(t, directory, [seen(false, { glows: true }), mesh(false), back, mesh(false), mesh(false), mesh(false)]);
   const { id } = await meshes.draft(lid);
   await meshes.wait();
   while (meshes.drafts().checking.length) await new Promise(done => setTimeout(done, 10));
@@ -97,8 +108,8 @@ test('generate.check: a picture the user picked stays, and step by step the chec
   await meshes.draft({ action: 'run', id, step: 'cutout', auto: true });
   await meshes.wait();
   const [draft] = meshes.drafts().drafts;
-  assert.match(draft.error.message, /No mesh of this picture passed the check. The last one: a hole/);
-  assert.deepEqual([draft.takes.image.length, draft.takes.mesh.length], [1, 2]);
+  assert.match(draft.error.message, /No mesh passed the check. The last one: a hole/);
+  assert.deepEqual([draft.takes.image.length, draft.takes.mesh.length], [1, 4]);
 });
 
 test('generate.back: what was drawn from behind is checked too, and without a right one the next mesh has another seed', async t => {
