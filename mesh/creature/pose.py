@@ -6,16 +6,26 @@ from mathutils import Matrix, Vector
 RAISED = ((0, .40, .76, .035), (0, .55, .80, .03), (0, .70, .83, .026), (0, .86, .88, .018))
 STUB = ((0, .40, .76, .05), (0, .46, .76, .05), (0, .54, .74, .035))
 HANGING = ((0, .39, .77, .04), (0, .52, .72, .045), (0, .63, .56, .05), (0, .70, .38, .045), (0, .76, .22, .02))
-SOFT = bpy.data.metaballs.new('Soft')
 
 
-def tube(*points):
+def soft(name, clay):
+    """Clay that what is added to it melts together in."""
+    ball = bpy.data.metaballs.new(name)
+    ball.resolution = ball.render_resolution = .012
+    ball.threshold = .1
+    ball.materials.append(clay)
+    bpy.context.scene.collection.objects.link(bpy.data.objects.new(name, ball))
+    return ball
+
+
+def tube(*points, into=None):
     """Through points of (x, y, z, radius)."""
+    into = into or SOFT
     for a, b in zip(points, points[1:]):
         steps = max(2, int((Vector(a[:3]) - Vector(b[:3])).length / .012))
         for i in range(steps + 1):
             x, y, z, r = (p + (q - p) * i / steps for p, q in zip(a, b))
-            ball = SOFT.elements.new()
+            ball = into.elements.new()
             ball.co, ball.radius, ball.stiffness = (x, y, z), 1.25 * r, 1
 
 
@@ -210,7 +220,7 @@ def render(out):
     camera.rotation_euler, camera.data.lens = back.to_track_quat('Z', 'Y').to_euler(), 125
     bpy.context.view_layer.update()
     seen = bpy.context.evaluated_depsgraph_get()
-    corners = [x for thing in scene.objects if thing.type in ('MESH', 'META') for v in thing.evaluated_get(seen).to_mesh().vertices for x in v.co]
+    corners = [x for thing in scene.objects if thing.type in ('MESH', 'META') for v in thing.evaluated_get(seen).to_mesh().vertices for x in thing.matrix_world @ v.co]
     camera.location = camera.camera_fit_coords(seen, corners)[0]
     # and some room around it
     camera.location += back * .12 * camera.location.length
@@ -222,17 +232,21 @@ HEAVY = ('bear', 'bull', 'boar', 'badger')
 RAISES = ('deer', 'rat', 'boar', 'badger')
 
 
-def main(out, build, *parts):
+def studio():
+    """An empty scene and the clay for what goes into it."""
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete()
     clay = bpy.data.materials.new('Clay')
     clay.use_nodes = True
     surface = clay.node_tree.nodes['Principled BSDF'].inputs
     surface['Base Color'].default_value, surface['Roughness'].default_value = (.75, .75, .75, 1), .7
-    SOFT.resolution = SOFT.render_resolution = .012
-    SOFT.threshold = .1
-    SOFT.materials.append(clay)
-    bpy.context.scene.collection.objects.link(bpy.data.objects.new('Soft', SOFT))
+    return clay
+
+
+def main(out, build, *parts):
+    global SOFT
+    clay = studio()
+    SOFT = soft('Soft', clay)
     rump, crown, shoulder, mouth = heavy() if build in HEAVY else slim()
     own = {'scorpion-tail': scorpion_tail, 'snake-tail': snake_tail}
     grow = next((own[part] for part in parts if part in own), None)

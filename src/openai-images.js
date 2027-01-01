@@ -110,6 +110,7 @@ export const skinBrief = (kind, look) => {
   const thing = kind === 'prop' ? 'object' : kind;
   return `Repaint this ${thing} as: ${look}. Change only the colors and materials. Keep the exact same ${thing}, outline, position, size, camera angle and every shape detail. Plain light grey background, flat even lighting.`;
 };
+const figureBrief = (subject, style = defaultStyle) => `Turn the grey clay figure into this creature: ${subject}. Keep exactly the same pose, size and position in the frame, and the same three-quarter view. The clay is only a rough sketch of its form: give it the real shapes, surface and detail of what is described. Plain light grey background, soft even neutral studio lighting, no cast shadows, no text. Game creature${withStyle(style)}. Realistic PBR materials.`;
 const changeBrief = change => `Change this picture: ${change}. Keep everything else exactly as it is: the same subject, shapes, colors, materials, pose, position, size in the frame, camera angle and light. The whole subject stays in frame on its plain light grey background. No text.`;
 const imageChangeBrief = change => `Change this picture: ${change}. Keep everything else as it is: the same subject, composition, colors, style and light.`;
 const markedBrief = 'Image 1 is the picture to change. Image 2 is the same picture with the area to change tinted red. What is new fills that area and stays inside it. Never draw the red tint. ';
@@ -135,16 +136,17 @@ export const isGarment = ({ kind, assembly }) => kind === 'character' && assembl
 // says which one a creature has, with parts the ones it has from other animals. over is a picture to change as the
 // prompt says, with marked the same picture showing where, with part the whole that the prompt is a part of, with back
 // the front of what to draw from behind, and original the asset a skin is for.
+// figure is the grey picture a creature of any shape is painted over instead of its usual brief.
 // reference is a picture to look at, for props drawn by OpenAI only and never with examples.
-export function pictureBrief({ kind, prompt, style, assembly, body, build, heads, parts, over, marked, closeUp, part, back, original, reference, examples = [] }) {
+export function pictureBrief({ kind, prompt, style, assembly, body, build, heads, parts, over, marked, closeUp, part, back, original, figure, reference, examples = [] }) {
   if (back) return backBrief(kind);
   if (over) return part ? partBrief(prompt) : closeUp ? closeUpBrief(prompt) : (marked ? markedBrief : '') + (!marked && kind === 'image' ? imageChangeBrief(prompt) : changeBrief(prompt));
   if (original) return skinBrief(kind, prompt);
-  const asked = brief[isGarment({ kind, assembly }) ? 'garment' : kind](prompt, style, body, heads, parts, build);
+  const asked = figure ? figureBrief(prompt, style) : brief[isGarment({ kind, assembly }) ? 'garment' : kind](prompt, style, body, heads, parts, build);
   if (reference) return referenceBrief + asked;
   if (!examples.length) return asked;
   // FLUX.2 follows a word like realistic over the pictures.
-  return exampleBrief(examples.length, ['prop', 'image'].includes(kind) || ['any', 'winged'].includes(body) ? 1 : 2) + asked.replace(' Realistic PBR materials.', '');
+  return exampleBrief(examples.length, ['prop', 'image'].includes(kind) || (['any', 'winged'].includes(body) && !figure) ? 1 : 2) + asked.replace(' Realistic PBR materials.', '');
 }
 
 // Draws with the ChatGPT plan's image model and returns PNG bytes. pose is the picture a new character or creature is

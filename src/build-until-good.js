@@ -76,8 +76,8 @@ export async function buildUntilGood(item, kind, { find, post, run, draw, pictur
     if (item.approved) { await build(draft, 'mesh'); continue; }
     const fresh = draft.takes.image.filter(take => !take.review);
     if (fresh.length) {
-      const { verdicts, pick, redraw, glows } = await judgePictures(decide('picture'), { kind, prompt: wanted(draft), build: draft.settings.build, assembly: draft.settings.assembly }, await Promise.all(fresh.map(take => picture(draft, take))));
-      item.redraw = redraw;
+      const { verdicts, pick, redraw, miscounted, glows } = await judgePictures(decide('picture'), { kind, prompt: wanted(draft), build: draft.settings.build, assembly: draft.settings.assembly }, await Promise.all(fresh.map(take => picture(draft, take))));
+      Object.assign(item, { redraw, miscounted });
       if (glows && draft.settings.glow === undefined) item.glows = true;
       // The best one is picked first, so an interruption between the reviews doesn't lose the choice.
       if (pick >= 0) await post({ action: 'pick', id: draft.id, step: 'image', take: fresh[pick].id });

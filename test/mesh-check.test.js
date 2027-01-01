@@ -110,6 +110,18 @@ test('generate.check: pictures that only slipped are drawn again in the same wor
   assert.equal(new Set(draft.takes.image.map(take => take.seed)).size, 5);
 });
 
+test('generate.check: a creature drawn with too many legs is painted over a figure with the right ones', async t => {
+  const { directory, meshes } = fixture(t);
+  const leg = { name: 'leg', mirrored: true, points: [[0.2, 0, 1, 0.1], [0.5, 0, 0, 0.05]] };
+  const counted = (usable, miscounted) => seen(usable, { redraw: '', miscounted });
+  seeingCodex(t, directory, [counted(false, false), counted(false, true), { look: 'a chest on long legs.', tubes: [leg], boxes: [] }, counted(false, false)]);
+  await meshes.draft({ action: 'new', kind: 'creature', prompt: 'A chest on six legs', size: 1, imageModel: 'flux2', build: 'walker', check: true, takes: 1, auto: true });
+  await meshes.wait();
+  const [draft] = meshes.drafts().drafts;
+  assert.match(draft.error.message, /No picture passed/);
+  assert.deepEqual(draft.takes.image.map(take => take.prompt), ['A chest on six legs', ...Array(4).fill('A chest on six legs'), ...Array(4).fill('a chest on long legs')]);
+});
+
 test('generate.check: a picture the user picked stays, and step by step the check is only a hint', async t => {
   const { directory, meshes } = fixture(t);
   seeingCodex(t, directory, [seen(false, { glows: true }), mesh(false), back, mesh(false), mesh(false), mesh(false)]);

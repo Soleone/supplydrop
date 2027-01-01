@@ -14,7 +14,7 @@ import { nativePath } from './windows.js';
 import { creatureParts, drawWithGemini, drawWithOpenAI, imageSizes, pictureBrief } from './openai-images.js';
 import { planAssets, worldOf } from './asset-plan.js';
 import { buildUntilGood, glowStrength } from './build-until-good.js';
-import { hardParts, judgeBack, judgeBuilt, judgeMesh, judgePictures, judgeSize } from './checks.js';
+import { hardParts, judgeBack, judgeBuilt, judgeMesh, judgePictures, judgeSize, planFigure } from './checks.js';
 import { buildWithLlm, llmOf } from './llm-builder.js';
 import { anyShape, creatureBuilds, draftStore, paintersOf, partPlaces, partNames, foxBodies, headCounts, headFrom, medium, oneHeaded, steps, stepsFor, wanted } from './drafts.js';
 import { finishedNote } from './finished-note.js';
@@ -335,12 +335,12 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // Gives each picture to onPicture as soon as it is drawn.
   async function drawLocally(job, directory, { model: painter, takes, seed = 0, ...asked }, onPicture) {
-    const { kind, aspect, over, marked, original, build, parts = [], examples = [] } = asked;
+    const { kind, aspect, over, marked, original, figure, build, parts = [], examples = [] } = asked;
     const [width, height] = aspect && aspect !== 'square' ? imageSizes[aspect] : [];
     let drawn = 0;
     await make(job, ['images', kind, directory, pictureBrief({ ...asked, closeUp: Boolean(marked), body: creatureBuilds[build] }), '--model', painter, '--takes', takes, '--seed', seed,
       ...(width ? ['--width', width, '--height', height] : []),
-      ...(build ? ['--build', build] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(over ? ['--over', over, ...(marked ? ['--marked', marked] : [])] : original ? ['--skin-of', original] : examples.length ? ['--examples', ...examples] : [])],
+      ...(build ? ['--build', build] : []), ...(parts.length ? ['--parts', ...parts] : []), ...(over ? ['--over', over, ...(marked ? ['--marked', marked] : [])] : original ? ['--skin-of', original] : [...(figure ? ['--over', figure] : []), ...(examples.length ? ['--examples', ...examples] : [])])],
       ({ image }) => onPicture({ bytes: readFileSync(nativePath(image)), seed: seed + drawn++ }));
   }
 
@@ -361,7 +361,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       return results.map(result => Object.fromEntries(Object.entries(result).map(([key, value]) => [key, mapPaths(value)])));
     };
     const draw = async (asked, onPicture) => {
-      const { kind, model: painter, build, parts = [], takes, back, parallel } = asked;
+      const { kind, model: painter, build, parts = [], takes, back, parallel, figure } = asked;
       const emit = picture => { onPicture(picture); notify(); };
       const steps = back ? [backStep(painter)] : pictureSteps(painter, takes);
       if (!imageModels[painter]?.online) {
@@ -375,7 +375,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       if (parts.length && !asked.over) await useGpu(job, () => make(job, ['pose', hybridPose, '--build', build, '--parts', ...parts]));
       return online(async () => {
         begin(job, `Drawing with ${label}`);
-        const paint = () => paintOnline({ ...asked, body: creatureBuilds[build], signal: signalOf(job), pose: asked.over ? undefined : parts.length ? readFileSync(hybridPose) : posePicture(kind, build) });
+        const paint = () => paintOnline({ ...asked, body: creatureBuilds[build], signal: signalOf(job), pose: asked.over ? undefined : figure ? readFileSync(figure) : parts.length ? readFileSync(hybridPose) : posePicture(kind, build) });
         try {
           const drawn = parallel ? await paint() : await timed(job, steps[0], paint);
           for (const bytes of drawn) emit({ bytes });
@@ -407,7 +407,7 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
       const tools = { run, build, draw, drawBack, change: job.change, clipsOnly: job.clipsOnly, llm: job.llm, marks: job.marks, touch: job.touch, head: job.head, paint: job.paint, refinish: job.refinish, estimateSize: (draft, picture) => estimateSize(job, draft, picture), findHard: (...asked) => findHard(job, ...asked), onStep: step => { job.step = step; } };
       const current = drafts.get(job.draft);
       if (job.check && current.kind !== 'image' && (job.clipsOnly || current.settings.llm)) await writeChecked(job, tools);
-      else if (job.check && current.kind !== 'image' && job.auto) await buildChecked(job, tools);
+      else if (job.check && current.kind !== 'image' && job.auto) await buildChecked(job, work, tools);
       else {
         await drafts.run(job.draft, job.step, job.auto, tools);
         if (job.check && current.kind !== 'image' && ['image', 'finish'].includes(job.step)) void hint({ ...job });
@@ -447,11 +447,11 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
 
   // A build in one go has nobody looking at it, so a vision model picks the picture and the mesh, and has others made
   // when none is what was asked for. Without the check the build still goes on.
-  async function buildChecked(job, tools) {
+  async function buildChecked(job, work, tools) {
     const { kind, prompt, direction, pick } = drafts.get(job.draft);
     const picture = (draft, take, type = 'picture') => readFileSync(drafts.file(draft.id, take.id, type));
     const decide = stage => async (...question) => {
-      begin(job, 'Checking the result');
+      begin(job, stage === 'figure' ? 'Planning its body' : 'Checking the result');
       const ask = look(signalOf(job), stage === 'glow' ? 'small' : 'taste');
       try { return await timed(job, checkStep, () => ask(...question)); }
       catch (error) { signalOf(job).throwIfAborted(); throw new Unchecked(error.message); }
@@ -480,10 +480,18 @@ export function meshJobs(db, previews, packs, { meshModels, audioModels, llms = 
     // The project's notes stay with a design that is put in other words.
     const notes = direction?.effective.startsWith(prompt.trim()) ? direction.effective.slice(prompt.trim().length) : '';
     const item = { draft: job.draft, prompt, approved: job.step === 'image' ? undefined : pick.image, rounds: 0 };
-    const draw = async ({ draft, redraw }) => {
+    const draw = async ({ draft, redraw, miscounted }) => {
       item.rounds++;
+      const { settings, ...asked } = drafts.get(draft);
+      let figure;
+      if (miscounted && anyShape(settings.build)) {
+        const plan = await planFigure(decide('figure'), wanted({ settings, ...asked }));
+        redraw = plan.look;
+        figure = join(work, `figure-${item.rounds}.png`);
+        await useGpu(job, () => make(job, ['figure', figure, JSON.stringify(plan.figure)]));
+      }
       queue.plan(job, stepsOf(job, 'image'));
-      await drafts.run(draft, 'image', false, { ...tools, wording: redraw && redraw + notes, more: item.rounds > 1 });
+      await drafts.run(draft, 'image', false, { ...tools, wording: redraw && redraw + notes, figure, more: item.rounds > 1 });
     };
     const actions = { set: drafts.update, pick: (id, { step, take }) => drafts.pick(id, step, take), review: (id, { take, ...review }) => drafts.review(id, take, review) };
     try {

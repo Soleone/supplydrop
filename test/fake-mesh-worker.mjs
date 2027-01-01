@@ -62,6 +62,7 @@ async function execute([step, kind, out, ...rest]) {
     return console.log(JSON.stringify({ triangles: 1, clips: { Idle: { frames: 97 }, Reach: { frames: 61 } } }));
   }
   if (step === 'motion') return motion(kind, rest);
+  if (step === 'figure') { JSON.parse(out); return writeFileSync(kind, await png('#b0b0b0')); }
   if (step === 'cutout') {
     console.log('step: Cutting out the reference');
     mkdirSync(dirname(out), { recursive: true });

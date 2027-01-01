@@ -1019,6 +1019,10 @@ def execute(argv):
     elif args.step == "pose":
         step("Putting its pose together")
         pose_of(args.build, args.parts, args.out)
+    elif args.step == "figure":
+        step("Modelling a figure to paint over")
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        blender("creature/figure.py", args.out, args.plan)
     elif args.step == "cutout":
         cut_out(args.image, args.out, args.skin_of)
     elif args.step == "mesh" and args.skin_of:
@@ -1101,6 +1105,9 @@ p = sub.add_parser("pose")
 p.add_argument("out", type=Path)
 p.add_argument("--build", choices=BUILDS, required=True)
 p.add_argument("--parts", nargs="+", choices=PARTS, required=True)
+p = sub.add_parser("figure")
+p.add_argument("out", type=Path)
+p.add_argument("plan", help="JSON, the tubes and boxes it is made of, as in creature/figure.py")
 p = sub.add_parser("cutout")
 p.add_argument("image", type=Path)
 p.add_argument("out", type=Path)
