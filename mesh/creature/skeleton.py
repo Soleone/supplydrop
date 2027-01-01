@@ -326,7 +326,7 @@ def fit(v, f, hard=None, crawls=False):
     v = v @ np.array([[np.cos(a), np.sin(a), 0], [-np.sin(a), np.cos(a), 0], [0, 0, 1]])
     joints, parents, skin, feet, sockets = skeleton(v, f)
     if hard:
-        from hard import carry, lid, stiffen
+        from hard import carry, lid, on_one_side, stiffen
         joints, parents, skin, feet, sockets = stiffen(v, f, joints, parents, skin, feet, sockets, *hard)
     v, joints = level(v, joints, feet)
     # its middle over the origin, its soles on the ground
@@ -337,6 +337,8 @@ def fit(v, f, hard=None, crawls=False):
         joints, parents, skin, feet, sockets, *carried = laid
         carried = dict(zip(('carried', 'load'), carried))
     opens = hard and lid(v, f, *hard) or open_mouth(v, f, joints, parents, skin, feet, sockets) or {}
+    if hard and 'jaw' in opens:
+        opens = opens | dict(jaw=on_one_side(v, f, hard[0], opens['jaw']))
     return dict(v=v, joints=joints, parents=parents, skin=skin, feet=np.array(feet, int), sockets=np.array(sockets, int).reshape(-1, 2), **((dict(part=hard[0]) if hard else {}) | opens | carried))
 
 if __name__ == '__main__':

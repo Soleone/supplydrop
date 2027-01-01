@@ -113,6 +113,17 @@ def carry(v, joints, parents, skin, feet, sockets, part):
     to[list(one)] = first
     return *merge(to, joints, parents, skin, feet, sockets), int((to[:first] == np.arange(first)).sum()), int(shell)
 
+def on_one_side(v, f, part, jaw):
+    """The share of each point of the skin in the jaw, with no hard part cut in two: most of it says where all of it goes."""
+    jaw, flesh = jaw.copy(), part < 0
+    for i in np.unique(part[part >= 0]):
+        on = part == i
+        goes = float(jaw[on].mean() > 0.5)
+        near = 1 - step(far(v, f, on) / (GRIP * np.ptp(v, 0).max()))
+        jaw[on] = goes
+        jaw[flesh] += (near * (goes - jaw))[flesh]
+    return jaw
+
 def faces(v, f, on):
     """The way the triangles between these points face, and their areas."""
     n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])[on[f].all(1)]

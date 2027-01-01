@@ -53,6 +53,9 @@ class Mover:
         self.tail = kinds['tail'][0].joints if kinds['tail'] else []
         self.limbs, self.bits = kinds['limb'], kinds['bit']
         path = a.path(self.neck[0]) if self.neck else []
+        # how far a swimmer bends: a slim one all the way, a plump one less, or its flanks would fold. Fins count little in the middle of the widths
+        front = a.v[a.v[:, 1] < a.v[:, 1].min() + a.size[1] / 2]
+        self.supple = min(1, (0.06 * a.size[1] / np.median(abs(front[:, 0]))) ** 0.5) if self.way == 'swims' else 1
         # the part of the trunk between the hips and the neck
         self.spine = [k for k in path[1:] if k not in self.neck]
         self.along_back()
@@ -91,9 +94,9 @@ class Mover:
         # what it turns about: above its feet, or in water its middle
         feet = np.mean([l['goal'] for l in self.legs], 0) if self.legs else a.v.mean(0)
         self.pivot = np.array([0, feet[1], feet[2] if self.way == 'swims' else self.h])
-        # how hard each joint is pulled to its place and how much of its speed it keeps: muscles hold an arm, a tail swings
+        # how hard each joint is pulled to its place and how much of its speed it keeps: muscles hold an arm, a tail swings. In water every joint lags behind the one before it, so those of a long row are pulled harder
         ground_bit = lambda p: self.way == 'walks' and a.under[p.joints[0]].any() and a.v[a.under[p.joints[0]], 2].min() < 0.025 * a.size.max()
-        self.loose = {k: how for kind, how, parts in (('tail', (0.5, 0.15) if self.way == 'swims' else (0.4, 0.45), kinds['tail']), ('limb', (0.7, 0.2), self.limbs), ('bit', (0.7, 0.2), self.bits)) for p in parts if kind != 'bit' or (self.long(p) > 0.15 * a.size.max() and not ground_bit(p)) for k in p.joints}
+        self.loose = {k: how for kind, how, parts in (('tail', (1 - 0.5 ** max(len(self.tail) / 3, 1), 0.15) if self.way == 'swims' else (0.4, 0.45), kinds['tail']), ('limb', (0.7, 0.2), self.limbs), ('bit', (0.7, 0.2), self.bits)) for p in parts if kind != 'bit' or (self.long(p) > 0.15 * a.size.max() and not ground_bit(p)) for k in p.joints}
         self.ends = {k: self.J[a.kids[k]].mean(0) if a.kids[k] else self.tip(k) for k in range(self.n)}
         self.thick = {k: self.around(k) for k in range(self.n)}
         fixed = [k for k in range(self.n) if k not in self.wings and not any(k in a.below(j) for j in self.loose) and not any(k in a.below(l['joints'][0]) for l in self.legs)]
@@ -269,11 +272,11 @@ class Mover:
         g = {k: np.eye(3) for k in range(self.n)}
         # a heavy one with a long neck carries its head high
         bear = (self.heavy and self.proud) * c['bear']
-        for part, (pitch, yaw) in ((self.spine, c['spine']), (self.neck, np.add(c['neck'], (-44 * bear, 0)))):
+        for part, (pitch, yaw) in ((self.spine, c['spine']), (self.neck, np.multiply(c['neck'], self.supple) + (-44 * bear, 0))):
             for k in part:
                 g[k] = turn(pitch / len(part), yaw / len(part))
         if self.neck:
-            g[self.neck[-1]] = turn(24 * bear) @ turn(*c['head']) @ g[self.neck[-1]]
+            g[self.neck[-1]] = turn(24 * bear) @ turn(*np.multiply(c['head'], self.supple)) @ g[self.neck[-1]]
         for i, k in enumerate(self.tail):
             wave = c['wag'] * np.sin(2 * np.pi * (c['time'] - 0.12 * i)) * (i + 1) / len(self.tail)
             g[k] = turn(c['tail'][0] / len(self.tail), c['tail'][1] / len(self.tail) + wave)
@@ -581,7 +584,8 @@ class Mover:
         A long one winds from side to side, a flat wide one beats its sides, and a short one creeps along on ripples."""
         wide, long, tall = self.a.size
         front = self.a.v[:, 1].min()
-        s = (self.J[:, 1] - front) / long
+        # a joint may lie a little ahead of the skin
+        s = np.maximum((self.J[:, 1] - front) / long, 0)
         out = []
         for t in range(frames + 1):
             p = 2 * np.pi * beat * t / frames
@@ -596,7 +600,7 @@ class Mover:
                     A[k, :3, :3], A[k, :3, 3] = R, self.J[k] + [0, 0, up[k]] - R @ self.J[k]
             elif self.way != 'crawls' or long > 3.2 * wide:
                 # the curve of the body, and the way it points at each place
-                k_, size = (2 * np.pi * 1.1, reach * long * (0.25 + 0.75 * s ** 1.3)) if self.way != 'crawls' else (2 * np.pi * 1.5, reach * long * (0.55 + 0.45 * np.minimum(3 * s, 1)))
+                k_, size = (2 * np.pi * 1.1 * self.supple, reach * long * (0.25 + 0.75 * s ** 1.3)) if self.way != 'crawls' else (2 * np.pi * 1.5, reach * long * (0.55 + 0.45 * np.minimum(3 * s, 1)))
                 x = size * np.sin(k_ * s - p)
                 yaw = -np.degrees(np.arctan(size * k_ / long * np.cos(k_ * s - p)))
                 x = x - x.mean()

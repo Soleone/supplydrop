@@ -337,6 +337,15 @@ try:
 except Exception as reason:
     assert 'hard part' in str(reason), reason
 
+# A mouth that cuts through a hard part takes all of it along or nothing, and the flesh beside it follows.
+from hard import on_one_side
+block, sides_ = solid((0, 0, 0), (.5, .1, .1), 24)
+plate = np.where(block[:, 0] > 0, 0, -1)
+for cut, goes in ((.45, 0), (.1, 1)):
+    jaw = on_one_side(block, sides_, plate, (block[:, 0] > cut).astype(float))
+    assert (jaw[plate == 0] == goes).all(), (cut, goes)
+    assert abs(jaw[(plate < 0) & (block[:, 0] < -.2)]).max() == 0
+
 # A snail: its shell rides on a sole that lies on the ground, and its neck strikes ahead of it.
 pieces = [solid((0, .1, .1), (.22, .75, .1), 24), solid((0, .2, .6), (.4, .5, .45), 20), tube((0, -.5, .15), (0, -.95, .75), .11), tube((0, -.95, .75), (0, -1.15, .78), .12)]
 v = np.concatenate([p[0] for p in pieces])
