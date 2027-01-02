@@ -444,8 +444,60 @@ export function draftStore(root) {
       const inside = file => relative(dir, file).replaceAll('\\', '/');
       const files = Object.fromEntries(['glb', 'fbx', 'hands', 'preview', 'poses', 'stats', 'rig', 'master'].flatMap(key => built[key] ? [[key, inside(built[key])]] : []));
       const textures = built.textures ? Object.fromEntries(Object.entries(built.textures).map(([k, v]) => [k, inside(v)])) : undefined;
-      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(opens && { opens, clips: ['Open'], lid: built.delivery.opens }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), ...(weight !== 'auto' && { weight }), ...(built.delivery.weight && { weighs: built.delivery.weight }), ...(built.clips && { clips: Object.keys(built.clips) }), glow: built.delivery.glow ?? null, palette: built.palette, seconds: (Date.now() - started) / 1000, scene: files.glb, picture: files.preview, ...(files.poses && { poses: files.poses }),
-        files, ...(textures && { textures }), warnings: [...built.delivery.warnings, ...(warning ? [warning] : [])], built: { ...built, ...files, image: undefined } }];
+      const finishSeconds = (Date.now() - started) / 1000;
+      const imageTake = picked(draft, 'image');
+      const cutoutTake = picked(draft, 'cutout');
+      const drawnStages = [
+        imageTake && {
+          id: 'image',
+          label: 'Concept image',
+          compute: imageModels[imageTake.model]?.online ? 'paid_image' : 'local_gpu',
+          provider: imageTake.model ?? 'supplied',
+          model: imageTake.model ?? 'supplied',
+          ...(imageTake.seconds !== undefined && { seconds: Math.round(imageTake.seconds * 10) / 10 }),
+          ...(imageTake.prompt && { prompt: imageTake.prompt }),
+          context: [
+            ...(draft.style ? [{ label: 'Style', source: draft.style }] : []),
+            ...(draft.reference ? [{ label: 'Reference picture', source: referenceName }] : []),
+          ],
+        },
+        cutoutTake && {
+          id: 'cutout',
+          label: cutoutTake.back ? 'Cutout & back view' : 'Background cutout',
+          compute: cutoutTake.back && imageModels[imageTake?.model]?.online ? 'paid_image' : 'local_gpu',
+          provider: 'local',
+          model: cutoutTake.model ?? 'rembg',
+          ...(cutoutTake.seconds !== undefined && { seconds: Math.round(cutoutTake.seconds * 10) / 10 }),
+        },
+        mesh && {
+          id: 'mesh',
+          label: `3D mesh (${mesh.model ?? draft.settings.meshModel})`,
+          compute: 'local_gpu',
+          provider: 'local',
+          model: mesh.model ?? draft.settings.meshModel,
+          ...(mesh.seconds !== undefined && { seconds: Math.round(mesh.seconds * 10) / 10 }),
+          context: [
+            ...(mesh.quality ? [{ label: 'Quality', source: mesh.quality }] : []),
+            ...(cutoutTake?.back ? [{ label: 'Multi-view', source: 'front + back cutout' }] : []),
+          ],
+        },
+        {
+          id: 'finish',
+          label: draft.kind === 'creature' ? `Auto-rig & clean (${build})` : 'Clean & export game mesh',
+          compute: 'local_cpu',
+          provider: 'blender',
+          model: draft.kind === 'creature' ? `mesh/creature (${build})` : 'blender-5.3',
+          seconds: Math.round(finishSeconds * 10) / 10,
+          context: [
+            ...(hard ? [{ label: 'Hard-part vision mask', source: `${hard.length} rigid parts` }] : []),
+            ...(match ? [{ label: 'Color match', source: 'Concept image projection' }] : []),
+          ],
+          metrics: { triangles: built.delivery?.triangles },
+        },
+      ].filter(Boolean);
+      const trace = { pipeline: 'drawn', stages: drawnStages };
+      return [{ id, from: mesh.id, triangles, size, pivot, sizeCm: built.delivery.sizeCm, underside: underside || undefined, ...(match && { match }), ...(glassy && { glassy }), ...(opens && { opens, clips: ['Open'], lid: built.delivery.opens }), ...(mode && { assembly: mode }), build, ...(heads > 1 && { heads }), ...(parts.length && { parts }), ...(weight !== 'auto' && { weight }), ...(built.delivery.weight && { weighs: built.delivery.weight }), ...(built.clips && { clips: Object.keys(built.clips) }), glow: built.delivery.glow ?? null, palette: built.palette, seconds: finishSeconds, scene: files.glb, picture: files.preview, ...(files.poses && { poses: files.poses }),
+        files, ...(textures && { textures }), warnings: [...built.delivery.warnings, ...(warning ? [warning] : [])], trace, built: { ...built, ...files, image: undefined } }];
     },
   };
 
@@ -455,7 +507,7 @@ export function draftStore(root) {
     const earlier = change && picked(draft, 'finish');
     // A creature the app rigged itself. Its first game mesh stays what every later change to its animations starts from.
     const rigged = !draft.settings.llm && (earlier.animated?.rigged ?? earlier.files.glb);
-    const { files, moves, report, model, seconds, usd } = await build({ spec: llm, dir, change, clipsOnly,
+    const { files, moves, report, model, seconds, usd, tokens, trace } = await build({ spec: llm, dir, change, clipsOnly,
       ...(rigged ? { creature: join(dir, rigged), from: earlier.animated && join(dir, earlier.animated.code) } : { from: earlier && join(dir, earlier.files.master) }),
       reference: draft.reference && join(dir, referenceName), examples: clipsOnly ? undefined : draft.examples?.map(file => join(dir, file)),
       request: rigged ? `A creature for a game: ${draft.prompt}` : assetRequest({ kind: draft.kind, prompt: draft.direction?.effective ?? draft.prompt, style: draft.style, size: draft.size, triangles }) });
@@ -484,12 +536,17 @@ export function draftStore(root) {
       const { review, metahuman, ...rest } = earlier;
       const { master: code, ...delivered } = kept;
       const files = { ...earlier.files, ...delivered };
-      return [{ ...rest, ...made, id, files, animated: { by: llm, rigged, code, seconds, usd },
+      const combinedTrace = trace ? {
+        pipeline: 'hybrid',
+        stages: [...(earlier.trace?.stages ?? []), ...trace.stages],
+      } : earlier.trace;
+      return [{ ...rest, ...made, id, files, animated: { by: llm, rigged, code, seconds, usd, ...(tokens && { tokens }) },
+        ...(combinedTrace && { trace: combinedTrace }),
         built: { ...earlier.built, ...delivered, clips, animatedBy: llm } }];
     }
     const warnings = report.triangles > triangles ? [`It has ${report.triangles.toLocaleString('en')} triangles, more than asked for.`] : [];
     const delivery = { triangles: report.triangles, requestedTriangles: triangles, route: 'llm', sizeCm, model, warnings, ...(report.glows && { glow: { strength: 3 } }) };
-    return [{ ...made, id, model: llm, triangles, size: Math.max(...sizeCm) / 100, sizeCm, seconds, usd, files: kept, warnings, built: { delivery, llm, ...(moves && { clips }) } }];
+    return [{ ...made, id, model: llm, triangles, size: Math.max(...sizeCm) / 100, sizeCm, seconds, usd, ...(tokens && { tokens }), ...(trace && { trace }), files: kept, warnings, built: { delivery, llm, ...(moves && { clips }) } }];
   }
 
   return {

@@ -5,7 +5,7 @@ export type Method = "drawn" | "written";
 export type Methods = Record<Method, boolean>;
 
 export const lastMethod = (): Method =>
-  localStorage.getItem("buildMethod") === "written" ? "written" : "drawn";
+  localStorage.getItem("buildMethod") === "drawn" ? "drawn" : "written";
 
 /** How an asset is built, where there is a choice. */
 export function MethodField({
@@ -21,10 +21,10 @@ export function MethodField({
   return (
     <div className="flex flex-col gap-1.5">
       <Segments
-        label="Built by"
+        label="Pipeline"
         items={[
-          { value: "drawn", label: "Mesh model" },
-          { value: "written", label: "Language model" },
+          { value: "written", label: "Language model (Recommended)" },
+          { value: "drawn", label: "Mesh model (Local GPU)" },
         ]}
         value={value}
         onChange={(next) => {
@@ -34,8 +34,8 @@ export function MethodField({
       />
       <p className="text-xs text-muted-foreground">
         {value === "written"
-          ? "Writes Blender code, looks at what it makes and improves it. Needs no graphics card. Best at hard surfaces, moving parts and animals."
-          : "Draws a picture first and builds it in 3D on your graphics card."}
+          ? "Paid LLM writes Blender code, bakes PBR textures, rigs and animates with QA checks. Highest quality, no local GPU needed."
+          : "Draws a picture and builds the mesh on your local GPU with low token spend. You can still add LLM animations afterwards."}
       </p>
     </div>
   );

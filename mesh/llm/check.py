@@ -234,6 +234,9 @@ def rest():
 
 def facts():
     rows = []
+    unweighted_verts = 0
+    over4_verts = 0
+    used_bones = set()
     for o in low:
         e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
         mesh = e.data
@@ -244,27 +247,134 @@ def facts():
         np.add.at(uses, edge, 1)
         row = dict(name=o.name, triangles=len(mesh.loop_triangles), open_edges=int((uses == 1).sum()), bad_edges=int((uses > 2).sum()))
         if rig and any(m.type == "ARMATURE" for m in o.modifiers):
-            row["unweighted"] = sum(not any(g.weight > 0 for g in v.groups) for v in mesh.vertices)
+            vnames = [vg.name for vg in o.vertex_groups]
+            unweighted = 0
+            over4 = 0
+            for v in mesh.vertices:
+                gs = [g for g in v.groups if g.weight > 0.01]
+                if not gs:
+                    unweighted += 1
+                else:
+                    if len(gs) > 4:
+                        over4 += 1
+                    for g in gs:
+                        if g.group < len(vnames):
+                            used_bones.add(vnames[g.group])
+            row["unweighted"] = unweighted
+            row["over4"] = over4
+            unweighted_verts += unweighted
+            over4_verts += over4
+        elif rig and o.parent == rig and o.parent_type == "BONE" and o.parent_bone:
+            used_bones.add(o.parent_bone)
         rows.append(row)
     lowest, highest = stage.bounds(low)
-    return dict(triangles=sum(r["triangles"] for r in rows), size_m=(highest - lowest).round(3).tolist(),
-                lowest_z=round(float(lowest[2]), 4), parts=rows if len(rows) <= 40 else f"{len(rows)} objects")
+    out = dict(triangles=sum(r["triangles"] for r in rows), size_m=(highest - lowest).round(3).tolist(),
+               lowest_z=round(float(lowest[2]), 4), parts=rows if len(rows) <= 40 else f"{len(rows)} objects")
+    if rig:
+        out["unweighted_verts"] = unweighted_verts
+        out["over4_verts"] = over4_verts
+        out["dead_bones"] = [b.name for b in rig.data.bones if b.name not in used_bones and b.name.lower() != "root"]
+    return out
+
+
+def _paired_part_groups():
+    """Distinct mesh objects or L/R paired bone vertex sets to check for animation-induced overlap."""
+    if len(low) > 1:
+        return [(o.name, o, None) for o in low]
+    if not rig or not low:
+        return []
+    o = low[0]
+    vnames = [vg.name for vg in o.vertex_groups]
+    by_bone = {}
+    for vi, v in enumerate(o.data.vertices):
+        gs = [(g.weight, g.group) for g in v.groups if g.weight > 0.5]
+        if gs:
+            _, gi = max(gs)
+            if gi < len(vnames):
+                by_bone.setdefault(vnames[gi], set()).add(vi)
+    # Pair left/right rigid parts (wings, elytra, claws, mandibles) so crossing/overlapping shells are caught.
+    pairs = []
+    seen = set()
+    for name in sorted(by_bone):
+        for a, b in (("_L", "_R"), (".L", ".R"), ("Left", "Right"), ("left", "right")):
+            if name.endswith(a) or name.startswith(a):
+                other = (name[:-len(a)] + b) if name.endswith(a) else (b + name[len(a):])
+                if other in by_bone and (name, other) not in seen:
+                    seen.add((name, other))
+                    pairs.append(((name, o, by_bone[name]), (other, o, by_bone[other])))
+                    break
+    return pairs
+
+
+def _bvh_for(o, verts_filter):
+    e = o.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    mesh = e.data
+    mesh.calc_loop_triangles()
+    pts = world_points(o)
+    if verts_filter is None:
+        tris = [tuple(t.vertices) for t in mesh.loop_triangles]
+    else:
+        tris = [tuple(t.vertices) for t in mesh.loop_triangles if all(v in verts_filter for v in t.vertices)]
+    if not tris:
+        return None
+    return BVHTree.FromPolygons([tuple(p) for p in pts], tris)
 
 
 def clip_facts(action):
-    """The lowest point and the share of edges a clip pulls to over 1.5 times their length."""
+    """Every-frame edge stretch, floor clearance, loop closure, and newly introduced part overlaps."""
     rest()
     pairs = [np.array([tuple(e.vertices) for e in o.evaluated_get(bpy.context.evaluated_depsgraph_get()).data.edges]) for o in low]
     lengths = lambda: np.concatenate([np.linalg.norm(p[e[:, 0]] - p[e[:, 1]], axis=1) for p, e in zip(map(world_points, low), pairs) if len(e)])
     before = lengths()
+    valid = before > 1e-4
+
+    # Check which part pairs are separated at rest so only new animation collisions flag as overlaps.
+    groups = _paired_part_groups()
+    if groups and len(groups[0]) == 3:
+        candidate_pairs = [(groups[i], groups[j]) for i in range(len(groups)) for j in range(i + 1, len(groups))]
+    else:
+        candidate_pairs = groups
+    separated = []
+    for pa, pb in candidate_pairs[:24]:
+        ta, tb = _bvh_for(pa[1], pa[2]), _bvh_for(pb[1], pb[2])
+        if ta and tb and not ta.overlap(tb):
+            separated.append((pa, pb))
+
     play(action)
     first, last = map(int, action.frame_range)
-    worst, lowest = 0, 9
-    for frame in np.linspace(first, last, min(12, last - first + 1)).astype(int):
-        scene.frame_set(int(frame))
-        worst = max(worst, float((lengths() > before * 1.5 + 1e-4).mean()))
-        lowest = min(lowest, min(float(world_points(o)[:, 2].min()) for o in low))
-    return dict(frames=[first, last], stretched_percent=round(worst * 100, 2), lowest_z=round(lowest, 3))
+    worst_share, max_stretch, lowest = 0.0, 1.0, 9.0
+    start_pts, end_pts = None, None
+    overlap_frames = set(np.linspace(first, last, min(8, max(1, last - first + 1))).astype(int).tolist())
+    overlaps = set()
+
+    for frame in range(first, last + 1):
+        scene.frame_set(frame)
+        pts_list = [world_points(o) for o in low]
+        now = np.concatenate([np.linalg.norm(p[e[:, 0]] - p[e[:, 1]], axis=1) for p, e in zip(pts_list, pairs) if len(e)])
+        if valid.any():
+            ratios = now[valid] / before[valid]
+            worst_share = max(worst_share, float((ratios > 1.5).mean()))
+            max_stretch = max(max_stretch, float(ratios.max()))
+        lowest = min(lowest, min(float(p[:, 2].min()) for p in pts_list))
+        if frame == first:
+            start_pts = np.concatenate(pts_list)
+        if frame == last:
+            end_pts = np.concatenate(pts_list)
+        if separated and frame in overlap_frames:
+            for pa, pb in separated:
+                label = f"{pa[0]}<>{pb[0]}"
+                if label in overlaps:
+                    continue
+                ta, tb = _bvh_for(pa[1], pa[2]), _bvh_for(pb[1], pb[2])
+                if ta and tb and ta.overlap(tb):
+                    overlaps.add(label)
+
+    loop_err = float(np.linalg.norm(end_pts - start_pts, axis=1).max()) if (start_pts is not None and end_pts is not None and len(start_pts) == len(end_pts)) else 0.0
+    out = dict(frames=[first, last], stretched_percent=round(worst_share * 100, 2), max_stretch=round(max_stretch, 3),
+               lowest_z=round(lowest, 3), loop_err_m=round(loop_err, 4))
+    if overlaps:
+        out["overlaps"] = sorted(overlaps)
+    return out
 
 
 def ground_speed(action):

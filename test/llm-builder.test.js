@@ -9,6 +9,7 @@ import { modelHost } from '../src/model-host.js';
 import sharp from 'sharp';
 import { briefStore } from '../src/briefs.js';
 import { onlineQueue } from '../src/generation-queue.js';
+import { assetRequest, buildPrompt, modelHints, parseAgentUsage } from '../src/llm-builder.js';
 import { buildingClaude, fixture, seeingCodex } from './mesh-fixture.js';
 
 const chest = { action: 'new', kind: 'prop', prompt: 'An oak chest', llm: 'claude:claude-sonnet-5-6:medium', triangles: 6000, size: 0.8, style: 'Bright cartoon' };
@@ -274,4 +275,52 @@ echo made > made`, { mode: 0o755 });
   assert.equal(execFileSync(program, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }), '');
   assert.equal(readFileSync(join(work, 'made'), 'utf8'), 'made\n');
   assert.deepEqual(readdirSync(join(directory, 'models')), ['blender']);
+});
+
+test('parseAgentUsage extracts Claude and Codex token counts', () => {
+  assert.deepEqual(
+    parseAgentUsage('claude', {
+      type: 'result',
+      usage: { input_tokens: 1200, output_tokens: 450, cache_read_input_tokens: 8000, cache_creation_input_tokens: 500 },
+    }),
+    { input: 1200, output: 450, cached: 8500 },
+  );
+  assert.deepEqual(
+    parseAgentUsage('codex', {
+      type: 'turn.completed',
+      usage: { input_tokens: 3400, cached_input_tokens: 2100, output_tokens: 610 },
+    }),
+    { input: 3400, output: 610, cached: 2100 },
+  );
+  assert.equal(parseAgentUsage('claude', { type: 'result' }), undefined);
+});
+
+test('modelHints keeps flagship models uncluttered and adds targeted guardrails for lighter models', () => {
+  assert.deepEqual(modelHints('claude-opus-5-6').lines, []);
+  const gemini = modelHints('gemini-4-neon');
+  assert.ok(gemini.keys.includes('gemini'));
+  assert.ok(gemini.lines.some(line => line.includes('paired hinge axes')));
+});
+
+test('buildPrompt includes brief, gotchas playbook, optional hints, and explicit context list', () => {
+  const opus = buildPrompt({ request: 'A swamp toad', model: 'claude-opus-5-6', reference: '/tmp/toad.png' });
+  assert.ok(opus.prompt.includes('Blender Asset Playbook'));
+  assert.ok(opus.prompt.includes('A swamp toad'));
+  assert.ok(!opus.prompt.includes('Additional checks for this model'));
+  assert.deepEqual(
+    opus.context.map(item => item.source),
+    ['mesh/llm/brief.md', 'mesh/llm/gotchas.md', 'toad.png'],
+  );
+
+  const neon = buildPrompt({ request: 'A censer scarab', model: 'gemini-4-neon' });
+  assert.ok(neon.prompt.includes('Additional checks for this model'));
+  assert.ok(neon.context.some(item => item.source === 'mesh/llm/hints.json'));
+});
+
+test('assetRequest asks creatures for Idle, Walk, Attack, and one characteristic bonus clip', () => {
+  const text = assetRequest({ kind: 'creature', prompt: 'A censer scarab', triangles: 40000 });
+  assert.ok(text.includes('`Idle`'));
+  assert.ok(text.includes('`Walk`'));
+  assert.ok(text.includes('`Attack`'));
+  assert.ok(text.includes('characteristic bonus clip'));
 });

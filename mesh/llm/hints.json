@@ -1,0 +1,15 @@
+{
+  "default": [],
+  "byModel": {
+    "gemini": [
+      "Do not rely on flat vertex colors alone: build rich procedural Principled BSDF shader detail (noise, bump, patina/wear, roughness variation) so the final bake produces detailed Color, Normal and ORM maps.",
+      "Double-check paired hinge axes (left/right wing cases, wings, jaws, claws) by inspecting both sides in `clips` so paired parts always open outward and never intersect or cross through each other."
+    ],
+    "haiku": [
+      "Keep the armature simple and verify every moving part in `clips` for floor clearance, outward hinge direction and zero self-overlap before calling `final`."
+    ],
+    "sonnet": [
+      "Verify paired moving shells/wings open outward without overlapping in `clips`, and keep joint stretch under 1.5x across every frame."
+    ]
+  }
+}

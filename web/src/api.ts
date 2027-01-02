@@ -331,6 +331,38 @@ export type MetahumanOptions = {
 /** Where the lid of a chest begins, as a share of its height, and the side with its lock. Found by looking without. */
 export type Lid = { seam?: number; front?: "-x" | "x" | "-y" | "y" };
 
+export type PipelineCompute = "local_gpu" | "local_cpu" | "paid_llm" | "paid_image";
+type PipelineTokens = { input: number; output: number; cached?: number };
+type PipelineContext = { label: string; source: string; chars?: number };
+export type PipelineStage = {
+  id: string;
+  label: string;
+  compute: PipelineCompute;
+  provider?: string;
+  model?: string;
+  effort?: string;
+  seconds?: number;
+  tokens?: PipelineTokens;
+  usd?: number;
+  prompt?: string;
+  context?: PipelineContext[];
+  metrics?: {
+    triangles?: number;
+    maxStretch?: number;
+    stretchedPercent?: number;
+    lowestZ?: number;
+    loopErrM?: number;
+    unweightedVerts?: number;
+    over4Verts?: number;
+    deadBones?: number;
+    overlaps?: string[];
+  };
+};
+type PipelineTrace = {
+  pipeline: "drawn" | "hybrid" | "written";
+  stages: PipelineStage[];
+};
+
 export type DraftTake = {
   id: string;
   /** The take of the step before that this one was made from. */
@@ -372,7 +404,7 @@ export type DraftTake = {
   /** The animations in its file. */
   clips?: string[];
   /** Set when a language model added animations to the app's own. */
-  animated?: { by: string; seconds: number; usd?: number };
+  animated?: { by: string; seconds: number; usd?: number; tokens?: PipelineTokens };
   /** Latest Unreal 5.9 MetaHuman preview rendered for an MH Garment take. */
   metahuman?: MetahumanPreview;
   /** The main colors of a game mesh, most common first. */
@@ -380,6 +412,9 @@ export type DraftTake = {
   seconds?: number;
   /** What a language model's work would have cost at API prices. */
   usd?: number;
+  tokens?: PipelineTokens;
+  /** Per-stage compute, time, token, prompt and context ledger for pipeline transparency. */
+  trace?: PipelineTrace;
   seed?: number;
   /** What a picture was drawn from, when its asset's description was put in other words. */
   prompt?: string;

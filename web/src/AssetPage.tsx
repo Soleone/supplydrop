@@ -58,6 +58,7 @@ import { GlowField } from "@/GlowField";
 import { FilterSelect } from "@/FilterSelect";
 import { ImageModelsField } from "@/ImageModelsField";
 import { LlmField, chosenLlm } from "@/LlmField";
+import { PipelineLedger } from "@/PipelineLedger";
 import { isOnlineModel, startNote } from "@/loaded-model";
 import { JobProgress } from "@/JobProgress";
 import {
@@ -749,14 +750,6 @@ export function AssetPage({
                   <Button variant="outline" onClick={() => run("finish")}>
                     {current ? "Build another from scratch" : "Build it"}
                   </Button>
-                  {current?.seconds !== undefined && (
-                    <p className="text-xs text-muted-foreground tabular-nums">
-                      This one took {elapsed(0, current.seconds * 1000)}
-                      {current.usd !== undefined &&
-                        ` and as much of your plan as $${current.usd.toFixed(2)} at API prices`}
-                      .
-                    </p>
-                  )}
                 </>
               )}
               {step === "image" && (
@@ -1098,6 +1091,7 @@ export function AssetPage({
                 </>
               )}
             </fieldset>
+            {step === "finish" && <PipelineLedger take={current} />}
             {step === "finish" &&
               draft.kind === "character" &&
               current?.assembly === "metahuman-garment" &&
