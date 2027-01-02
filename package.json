@@ -1,6 +1,6 @@
 {
   "name": "supplydrop",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "description": "Call in the assets your game needs",
   "license": "MIT",
   "type": "module",
