@@ -24,3 +24,10 @@ turn, and don't ask first. Read `gpu --help` before the first time.
 # Tentacle generation
 
 For the tentacle feature only, resume with the `continuity` skill at `${DATA:-$HOME/data}/plans/supplydrop-tentacles`, stream `generation`. This work is independent of the Motion roadmap.
+
+# Generation lessons & docs
+
+When experiments, bakeoffs, or bug investigations surface transferable lessons about models, prompts, rigging, materials, or QA lints, record them before wrapping up, even if they might only pay off in a later project:
+
+- Put concise, reusable build rules in `mesh/llm/gotchas.md` (shared) or `mesh/llm/hints.json` (model-specific guardrails) without bloating prompts for strong models.
+- Record concrete results, model comparisons, failure modes, and architectural takeaways in `mesh/llm/README.md` or the relevant file under `docs/`.
