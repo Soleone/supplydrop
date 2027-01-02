@@ -10,13 +10,12 @@ supplydrop draft new "An oak chest with iron bands" --kind prop --llm claude:cla
 It needs Blender in the models folder (the app installs it on Windows, else see [mesh/README.md](../README.md)) and Claude Code or Codex,
 signed in. On Linux also bubblewrap.
 
-- `src/llm-builder.js` starts the agent. It gets `brief.md`, the asset, and a folder for `build.py`. It can only read and write files
-  there and call one tool, `look`, which `src/llm-look.js` serves. No shell, no web, none of the user's own settings.
+- `src/llm-builder.js` starts the agent. It gets `brief.md`, `gotchas.md`, optional model-specific guardrails from `hints.json`, the asset request, and a folder for `build.py`. It can only read and write files there and call one tool, `look`, which `src/llm-look.js` serves. No shell, no web, none of the user's own settings.
+- `gotchas.md` and `hints.json` are the hill-climbing levers. `gotchas.md` holds concise, high-signal modeling, rigging and animation lessons shared by every model without over-constraining top models. `hints.json` adds lightweight guardrails only for weaker models (such as Gemini, Haiku, or Sonnet) to prevent recurring mistakes like flat vertex-color output or inward-hinging paired wings.
 - Pictures to go by, a reference or the examples of the project, come through `look` too, so they work the same with every agent.
 - `judgeBuilt` in `src/checks.js` is the check: a small model looks at the four sides and the clips. What it rejects twice is corrected once.
-- `check.py` builds, measures and photographs the scene. `final` bakes one texture set, joins everything into one mesh and writes
-  `asset.glb`. It also measures how fast planted feet slide back in a loop, which is how fast the game has to move the creature.
-  Objects that clips move, such as a lid, get a bone each. `stage.py` is its camera and light.
+- `check.py` builds, measures and photographs the scene. On `clips` and `final`, it runs every-frame stretch checks (`max_stretch`, `stretched_percent`), loop continuity (`loop_err_m`), skinning hygiene (`unweighted_verts`, `over4_verts`, `dead_bones`), floor clearance (`lowest_mm`), and `BVHTree.overlap` animation-induced self-overlap detection between rest-separated parts or left/right paired limbs. `final` bakes one texture set (Color, Normal, Roughness/Metallic, and Emission), joins everything into one mesh and writes `asset.glb`. It also measures how fast planted feet slide back in a loop, which is how fast the game has to move the creature. Objects that clips move, such as a lid, get a bone each. `stage.py` is its camera and light.
+- Every finish take records a unified `trace` (`pipeline`, `stages[]` with `compute`, `model`, `effort`, `seconds`, `tokens`, `usd`, exact `prompt`, injected `context[]`, and QA `metrics`). The **Pipeline ledger** on the Finish step renders this across all three selectable modes (`written` = pure LLM in Blender, default/recommended; `hybrid` = local GPU mesh + LLM animations; `drawn` = local GPU TRELLIS + procedural creature rigger).
 - To add or change only animations, the model writes `clips.py`, which runs after the finished `build.py`. `check.py` refuses it if meshes, materials,
   weights or bones come out different. Both become one `build.py` afterwards, so the next change can be to anything.
 - A creature the app rigged itself gets animations the same way. Its `build.py` is `creature.py`, which only loads the finished GLB, nothing is
@@ -67,3 +66,25 @@ Tried in Unreal: a chest as separate parts with their own collision, a spider an
 one clip, and the guard on his own skeleton. Bind poses are fine.
 
 - Not tried: collision during play, the bigger ChatGPT models, mannequin clips on the guard's own skeleton.
+
+## Results & lessons, 2 January 2027
+
+Following a creature quality audit (where heuristic auto-rigging on TRELLIS meshes still produced generic motion, rigid-part bleed such as stretching a mimic's padlock, and broken source topology like fused legs), we ran controlled bakeoffs across Claude Opus 5.6, GPT-6.3 Astra, and Gemini 4 Neon: first rigging existing TRELLIS meshes from scratch (Shrine Snail, Tomb Scorpion, Plague Bat, Mimic, Bog Toad), then building creatures completely end-to-end in Blender from fresh concept art with no TRELLIS mesh at all, including one creature-specific bonus animation.
+
+### End-to-end pure Blender (no TRELLIS)
+
+| Creature | Model | Triangles | Bones | PBR & Glow | Max Stretch | Time | Notes |
+| --- | --- | ---: | ---: | --- | ---: | ---: | --- |
+| Censer Scarab (armored + `EmberFlare`) | Opus 5.6 | 111k | 48 | 4K/2K baked PBR + emissive | 1.09–1.28× | ~34 min | Best silhouette, shading, and motion; zero horn/chain clash |
+| Censer Scarab | GPT-6.3 Astra | 92k | 42 | 8 baked PBR textures + emissive | 1.003× | ~11 min | Very strong and ~3× faster than Opus, higher token cost |
+| Censer Scarab | Gemini 4 Neon | 47k | 38 | Vertex colors only (1.8 MB) | 1.000× | ~9 min | Clearly weaker visually; elytra opened inward and overlapped |
+| Mire Toad (soft organic + `Bellow`) | Opus 5.6 | 47k | 28 | 4K atlas, clearcoat, 1K `emissiveTexture` | 1.24–1.45× | ~25 min | Clear winner; built via Signed Distance Field (SDF), seamless wet skin |
+| Mire Toad | GPT-6.3 Astra | 154k | 29 | 19 PBR textures, 3 emissive maps | 1.02–1.34× | ~10 min | Good wet look and glow, but higher tri count and visible primitive overlaps |
+
+### Key takeaways
+
+- **Pure LLM-in-Blender is now the recommended default (`written`)** for creatures and props, while `drawn` (local GPU TRELLIS + procedural rigger) and `hybrid` (local mesh + LLM animations) remain selectable for zero-token local runs or faces/skulls.
+- **Model ranking:** **Opus 5.6** is the clearest quality winner across both hard-surface and soft-organic creatures, especially in animation personality (mouths, secondary motion, creature-specific acting). **GPT-6.3 Astra** is a strong, ~3× faster runner-up at higher API cost. **Gemini 4 Neon** lagged noticeably in shader detail, animation liveliness, and spatial hinge accuracy.
+- **SDF solves soft organic meshes:** Opus 5.6 built the Mire Toad as a Signed Distance Field with mathematical mouth-opening, yielding a 47k-tri seamless mesh with folds, warts, webbing, wet clearcoat, and a real PBR `emissiveTexture` glow map (`KHR_materials_emissive_strength`) ready for game lighting/bloom.
+- **Automated lints beat heavy prompts:** Keeping `gotchas.md` short and catching concrete defects in `check.py` (every-frame stretch, 4-weight cap, dead bones, loop error, and `BVHTree.overlap` self-intersection) gives weaker models guardrails without boxing in top models.
+- **Rigging existing TRELLIS meshes hits a ceiling:** Even top LLMs cannot cleanly animate fused TRELLIS legs or missing mouth cavities; building the mesh and rig together in Blender avoids those source defects altogether.
